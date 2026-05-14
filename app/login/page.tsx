@@ -82,8 +82,8 @@ function LoginForm() {
           <Image
             src="/tweekart-logo.png"
             alt="Tweekart"
-            width={197}
-            height={40}
+            width={934}
+            height={190}
             priority
             className="h-10 w-auto"
           />

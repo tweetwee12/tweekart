@@ -15,8 +15,8 @@ export function TopNav() {
           <Image
             src="/tweekart-logo.png"
             alt="Tweekart"
-            width={157}
-            height={32}
+            width={934}
+            height={190}
             priority
             className="h-8 w-auto"
           />
