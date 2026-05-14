@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { ChevronRight, ShieldCheck, RotateCcw, Truck, BadgeCheck, MapPin, Building2, ArrowRight } from "lucide-react";
+import { ChevronRight, ShieldCheck, RotateCcw, Truck, BadgeCheck, Building2, ArrowRight } from "lucide-react";
 import { TopNav } from "@/components/TopNav";
 import { Footer } from "@/components/Footer";
 import { CartProvider } from "@/features/cart/CartProvider";
@@ -9,6 +9,7 @@ import { getProductBySlug } from "@/features/products/queries";
 import { PriceBadge } from "@/features/products/components/PriceBadge";
 import { ProductGallery } from "@/features/products/components/ProductGallery";
 import { AddToCartActions } from "@/features/products/components/AddToCartActions";
+import { PincodeChecker } from "@/features/products/components/PincodeChecker";
 import { rupees, savings } from "@/lib/format";
 
 // Dynamic: the page renders TopNav -> useCart, which needs the per-request
@@ -70,16 +71,7 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
                   </div>
                 )}
 
-                <div className="flex items-center gap-2 mt-4 text-[13px] text-ink-600">
-                  <MapPin size={16} strokeWidth={1.75} />
-                  Deliver to <b className="text-ink-900">110001</b>
-                  <a className="text-orange-600 font-bold cursor-pointer">Change</a>
-                  {inStock && p.delivery_eta_days != null && (
-                    <span className="ml-auto text-success-700 font-semibold">
-                      Delivery in {p.delivery_eta_days} day{p.delivery_eta_days === 1 ? "" : "s"}
-                    </span>
-                  )}
-                </div>
+                <PincodeChecker />
 
                 {!inStock && (
                   <div className="mt-4 px-3 py-2.5 bg-danger-50 text-danger-700 text-sm font-bold rounded-sm">
