@@ -41,10 +41,10 @@ fallback needs `onError`, which is client-only).
 - **Photo:** fills the frame, `object-cover`, rendered via `next/image`.
 - **Label:** unchanged — `text-[13px] font-semibold` below the frame.
 - **Hover:** existing lift / shadow / border-color transition stays.
-- **Layout:** desktop grid changes `md:grid-cols-8` → `md:grid-cols-3`. The
-  8-column grid was sized for the prototype's 8 categories; 3 tiles at 1/8 width
-  look lost. Mobile keeps the horizontal snap-scroll (`overflow-x-auto`, fixed
-  `w-[120px]` tiles).
+- **Layout:** **unchanged.** The existing `md:grid md:grid-cols-8` renders the 3
+  cards left-aligned at ~140px each — the right scale for the arched photo tiles.
+  (`grid-cols-3` would stretch each tile to ~400px.) Mobile keeps the horizontal
+  snap-scroll (`overflow-x-auto`, fixed `w-[120px]` tiles).
 
 ### 1b. New component — `features/cms/components/CategoryTileImage.tsx`
 
@@ -94,7 +94,7 @@ differs.
 
 | File | Change |
 |------|--------|
-| `features/cms/components/CategoryCards.tsx` | Arched photo tile; grid `8` → `3`; renders `CategoryTileImage` |
+| `features/cms/components/CategoryCards.tsx` | Arched photo tile; renders `CategoryTileImage` (layout/grid unchanged) |
 | `features/cms/components/CategoryTileImage.tsx` | **New** — client `next/image` wrapper, falls back to Lucide icon |
 | `features/cms/types.ts` | `image_url?: string` added to `CategoryCardsPayload` cards |
 | `_dbtools/seed.mjs` | `image_url` added to the 3 `category_strip` cards |
