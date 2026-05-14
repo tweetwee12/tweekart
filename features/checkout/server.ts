@@ -235,11 +235,19 @@ export async function createOrderFromCart(
   // Decrement stock per item. Race-condition-prone without a Postgres RPC —
   // production should wrap this in a `select … for update` transaction.
   for (const it of items) {
-    await sb.rpc("decrement_stock", { p_id: it.product_id, p_qty: it.qty }).catch(async () => {
-      // Fallback if the RPC isn't installed yet.
-      const current = productMap.get(it.product_id)!;
-      await sb.from("products").update({ stock: Math.max(0, current.stock - it.qty) }).eq("id", it.product_id);
+    const { error: rpcErr } = await sb.rpc("decrement_stock", {
+      p_id: it.product_id,
+      p_qty: it.qty
     });
+    if (rpcErr) {
+      // Fallback if the RPC isn't installed yet. (Supabase query builders are
+      // thenables but expose no `.catch` — errors come back on the result.)
+      const current = productMap.get(it.product_id)!;
+      await sb
+        .from("products")
+        .update({ stock: Math.max(0, current.stock - it.qty) })
+        .eq("id", it.product_id);
+    }
   }
 
   return {

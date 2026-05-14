@@ -65,7 +65,6 @@ export async function addToDbCart(userId: string, productId: string, qty: number
 
   const desired = (existing?.qty ?? 0) + qty;
   const finalQty = Math.min(desired, product.stock);
-  const capped = finalQty < desired;
 
   if (existing) {
     const { error } = await sb
@@ -80,8 +79,11 @@ export async function addToDbCart(userId: string, productId: string, qty: number
     if (error) throw error;
   }
 
+  // Capping isn't a failure: the row was written at the stock-limited qty and
+  // buildCart() already flags that line with a `qty_capped` issue for the UI.
+  // Returning ok:false here discarded the freshly-computed cart and made the
+  // route reply 409 with no payload, leaving the client cart stale.
   const cart = await readDbCart(userId);
-  if (capped) return { ok: false, reason: "qty_capped", available: product.stock };
   return { ok: true, cart };
 }
 

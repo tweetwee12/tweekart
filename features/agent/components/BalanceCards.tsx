@@ -1,4 +1,4 @@
-import { Coins, Clock, ArrowUpRight, ArrowDownToLine } from "lucide-react";
+import { Coins, Clock, ArrowUpRight, ArrowDownToLine, type LucideIcon } from "lucide-react";
 import type { CoinSummary } from "../types";
 
 function coins(n: number): string {
@@ -22,7 +22,7 @@ function Card({
   value,
   accent
 }: {
-  icon: React.ComponentType<{ size?: number; strokeWidth?: number }>;
+  icon: LucideIcon;
   label: string;
   value: string;
   accent?: "orange" | "success" | "warning";

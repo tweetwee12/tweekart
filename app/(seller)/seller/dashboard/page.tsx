@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { AlertTriangle, Boxes, IndianRupee, Receipt } from "lucide-react";
+import { AlertTriangle, Boxes, IndianRupee, Receipt, type LucideIcon } from "lucide-react";
 import { requireSeller } from "@/features/seller/auth";
 import { getDashboardSummary } from "@/features/seller/server";
 import { rupees } from "@/lib/format";
@@ -92,7 +92,7 @@ function KpiCard({
   label,
   value
 }: {
-  icon: React.ComponentType<{ size?: number; strokeWidth?: number }>;
+  icon: LucideIcon;
   label: string;
   value: string;
 }) {

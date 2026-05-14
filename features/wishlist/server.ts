@@ -22,7 +22,25 @@ export async function listWishlistProducts(userId: string) {
     .eq("user_id", userId)
     .order("added_at", { ascending: false });
   if (error) throw error;
-  return (data ?? []).map((row: { added_at: string; product: { id: string; slug: string; name: string; condition: "new" | "refurbished"; price: number; mrp: number; stock: number; images: string[]; approval_status: string; visible: boolean; brand: { name: string } | null } }) => ({
+  // Supabase types embedded joins as arrays; this !inner join is 1:1, so cast
+  // the row shape rather than threading `product[0]` through everything.
+  type WishlistRow = {
+    added_at: string;
+    product: {
+      id: string;
+      slug: string;
+      name: string;
+      condition: "new" | "refurbished";
+      price: number;
+      mrp: number;
+      stock: number;
+      images: string[];
+      approval_status: string;
+      visible: boolean;
+      brand: { name: string } | null;
+    };
+  };
+  return ((data ?? []) as unknown as WishlistRow[]).map(row => ({
     added_at: row.added_at,
     ...row.product,
     brand: row.product.brand?.name ?? "",

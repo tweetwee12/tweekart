@@ -1,5 +1,5 @@
 "use client";
-import { CreditCard, Banknote, ShieldCheck, ArrowRight, ArrowLeft } from "lucide-react";
+import { CreditCard, Banknote, ShieldCheck, ArrowRight, ArrowLeft, type LucideIcon } from "lucide-react";
 import type { PaymentMethod } from "@/features/orders/types";
 import { rupees } from "@/lib/format";
 
@@ -78,7 +78,7 @@ function MethodOption({
   id: string;
   title: string;
   subtitle: string;
-  Icon: React.ComponentType<{ size?: number; strokeWidth?: number }>;
+  Icon: LucideIcon;
   selected: boolean;
   onSelect: () => void;
   disabled: boolean;

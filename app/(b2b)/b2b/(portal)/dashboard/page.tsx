@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Mail, Phone, Wallet, BarChart2, Clock } from "lucide-react";
+import { Mail, Phone, Wallet, BarChart2, Clock, type LucideIcon } from "lucide-react";
 import { rupees } from "@/lib/format";
 import { requireB2BUser } from "@/features/b2b/auth";
 import { getDashboardSummary } from "@/features/b2b/portal";
@@ -79,7 +79,7 @@ function Kpi({
   label,
   value
 }: {
-  icon: React.ComponentType<{ size?: number; strokeWidth?: number }>;
+  icon: LucideIcon;
   label: string;
   value: string;
 }) {

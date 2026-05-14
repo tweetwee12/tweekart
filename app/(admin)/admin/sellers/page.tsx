@@ -21,7 +21,7 @@ export default async function AdminSellersPage() {
 
       <section className="space-y-3">
         <h2 className="font-display font-extrabold text-lg">All sellers</h2>
-        <SellersTable sellers={sellers as Parameters<typeof SellersTable>[0]["sellers"]} />
+        <SellersTable sellers={sellers as unknown as Parameters<typeof SellersTable>[0]["sellers"]} />
       </section>
     </div>
   );

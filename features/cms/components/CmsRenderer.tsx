@@ -17,10 +17,8 @@ export function CmsRenderer({ sections }: { sections: CmsSection[] }) {
           case "category_strip":
             return <CategoryCards key={s.id} p={s.payload} />;
           case "product_row":
-            // @ts-expect-error async RSC element
             return <ProductRow key={s.id} p={s.payload} />;
           case "flash_sale":
-            // @ts-expect-error async RSC element
             return <FlashSaleRow key={s.id} p={s.payload} />;
           case "brand_spotlight":
             return <BrandSpotlight key={s.id} p={s.payload} />;

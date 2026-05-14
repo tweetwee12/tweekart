@@ -10,6 +10,15 @@ cp .env.local.example .env.local   # fill in Supabase keys
 npm run dev
 ```
 
+### Supabase CLI
+
+Install the CLI (Windows: `scoop install supabase`), then link to the project:
+
+```bash
+supabase login
+supabase link --project-ref kdsiijtirjjtolacmknw   # prompts for the DB password
+```
+
 ## Routes implemented in this slice
 
 - `/` — homepage (ISR 60s, CMS-driven sections)

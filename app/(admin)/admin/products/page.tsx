@@ -59,7 +59,7 @@ export default async function AdminProductsPage({
         </div>
       ) : (
         <ul className="bg-white border border-ink-200 rounded-xl divide-y divide-ink-100">
-          {products.map((p: { id: string; name: string; approval_status: string; rejection_reason: string | null; seller: { business_name: string } | null }) => (
+          {(products as unknown as Array<{ id: string; name: string; approval_status: string; rejection_reason: string | null; seller: { business_name: string } | null }>).map(p => (
             <li key={p.id} className="px-5 py-3 flex items-center justify-between text-sm">
               <div>
                 <div className="font-semibold">{p.name}</div>

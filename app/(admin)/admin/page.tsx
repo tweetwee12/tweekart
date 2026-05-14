@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { AlertTriangle, IndianRupee, ShoppingCart, Clock } from "lucide-react";
+import { AlertTriangle, IndianRupee, ShoppingCart, Clock, type LucideIcon } from "lucide-react";
 import { getAdminDashboard } from "@/features/admin/server";
 import { rupees } from "@/lib/format";
 
@@ -57,7 +57,7 @@ function Kpi({
   value,
   tone
 }: {
-  icon: React.ComponentType<{ size?: number; strokeWidth?: number }>;
+  icon: LucideIcon;
   label: string;
   value: string;
   tone?: "warn";
