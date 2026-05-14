@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import Image from "next/image";
 import { Search, Building2, Package, User, ShoppingCart, LogIn, LogOut } from "lucide-react";
 import { useCart } from "@/features/cart/CartProvider";
 
@@ -10,8 +11,15 @@ export function TopNav() {
   return (
     <header className="sticky top-0 z-50 bg-white border-b border-ink-200 shadow-xs">
       <div className="max-w-[1280px] mx-auto px-6 h-[68px] flex items-center gap-6">
-        <Link href="/" className="font-display font-extrabold text-xl tracking-tight text-navy-800">
-          <span className="text-orange-500">tweek</span>art
+        <Link href="/" className="shrink-0" aria-label="Tweekart home">
+          <Image
+            src="/tweekart-logo.png"
+            alt="Tweekart"
+            width={157}
+            height={32}
+            priority
+            className="h-8 w-auto"
+          />
         </Link>
 
         <form action="/products" className="flex-1 max-w-[560px] relative">

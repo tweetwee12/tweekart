@@ -1,6 +1,7 @@
 "use client";
 import { Suspense, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { readGuestLines, clearGuestLines } from "@/features/cart/guestStore";
@@ -77,11 +78,15 @@ function LoginForm() {
   return (
     <main className="min-h-screen bg-[var(--bg-page)] flex items-center justify-center px-6 py-12">
       <div className="w-full max-w-[400px]">
-        <Link
-          href="/"
-          className="font-display font-extrabold text-2xl tracking-tight text-navy-800 block text-center mb-6"
-        >
-          <span className="text-orange-500">tweek</span>art
+        <Link href="/" className="block mx-auto w-fit mb-6" aria-label="Tweekart home">
+          <Image
+            src="/tweekart-logo.png"
+            alt="Tweekart"
+            width={197}
+            height={40}
+            priority
+            className="h-10 w-auto"
+          />
         </Link>
 
         <div className="bg-white border border-ink-200 rounded-xl p-6 shadow-sm">
