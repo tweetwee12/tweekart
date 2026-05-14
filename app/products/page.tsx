@@ -6,7 +6,7 @@ import { CartDrawer } from "@/features/cart/components/CartDrawer";
 import { getAuthUserId } from "@/features/cart/server";
 import { ProductCard } from "@/features/products/components/ProductCard";
 import { FilterRail } from "@/features/products/components/FilterRail";
-import { listProducts } from "@/features/products/queries";
+import { listProducts, getFilterFacets } from "@/features/products/queries";
 import type { Condition, ListingFilters } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -42,8 +42,15 @@ export default async function ListingPage({
 }) {
   const sp = await searchParams;
   const filters = parseFilters(sp);
-  const { items, total } = await listProducts(filters);
-  const isAuth = !!(await getAuthUserId());
+  const [{ items, total }, facets, isAuthUserId] = await Promise.all([
+    listProducts(filters),
+    getFilterFacets(),
+    getAuthUserId()
+  ]);
+  const isAuth = !!isAuthUserId;
+  const categoryName = filters.category
+    ? facets.categories.find(c => c.slug === filters.category)?.name ?? filters.category
+    : null;
 
   return (
     <CartProvider isAuth={isAuth}>
@@ -55,13 +62,13 @@ export default async function ListingPage({
             <ChevronRight size={12} strokeWidth={1.75} />
             <a>Electronics</a>
             <ChevronRight size={12} strokeWidth={1.75} />
-            <span className="text-ink-900 font-semibold">{filters.category ? filters.category : "All"}</span>
+            <span className="text-ink-900 font-semibold">{categoryName ?? "All"}</span>
           </nav>
 
           <div className="flex justify-between items-baseline mb-5">
             <div>
               <h1 className="font-display font-extrabold text-3xl tracking-tight">
-                {filters.q ? `Results for "${filters.q}"` : filters.category ?? "All products"}
+                {filters.q ? `Results for "${filters.q}"` : categoryName ?? "All products"}
               </h1>
               <p className="text-[13px] text-ink-500 mt-1">
                 {total} {total === 1 ? "product" : "products"} · sorted by {filters.sort}
@@ -89,7 +96,7 @@ export default async function ListingPage({
           </div>
 
           <div className="flex gap-6 items-start">
-            <FilterRail />
+            <FilterRail categories={facets.categories} brands={facets.brands} />
             <div className="flex-1">
               {items.length === 0 ? (
                 <div className="bg-white border border-ink-200 rounded-lg p-12 text-center">

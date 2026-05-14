@@ -38,14 +38,49 @@ function applyStorefrontVisibility<T>(q: T): T {
   return q.eq("approval_status", "approved").eq("visible", true).gt("stock", 0);
 }
 
+export type FilterFacets = {
+  categories: { slug: string; name: string }[];
+  brands: { slug: string; name: string }[];
+};
+
+// Category + brand options for the listing-page filter rail, straight from the DB.
+export async function getFilterFacets(): Promise<FilterFacets> {
+  const sb = await supabaseServer();
+  const [cats, brands] = await Promise.all([
+    sb.from("categories").select("slug, name").order("name"),
+    sb.from("brands").select("slug, name").order("name")
+  ]);
+  return {
+    categories: (cats.data ?? []) as { slug: string; name: string }[],
+    brands: (brands.data ?? []) as { slug: string; name: string }[]
+  };
+}
+
 export async function listProducts(filters: ListingFilters): Promise<{ items: Product[]; total: number }> {
   const sb = await supabaseServer();
+
+  // Resolve slug filters to FK ids. Filtering products.category_id / brand_id is
+  // correct; filtering an embedded join column (`category.slug`) only nulls the
+  // embed, it doesn't drop the parent row.
+  let categoryId: string | null = null;
+  if (filters.category) {
+    const { data } = await sb.from("categories").select("id").eq("slug", filters.category).maybeSingle();
+    categoryId = (data as { id: string } | null)?.id ?? null;
+    if (!categoryId) return { items: [], total: 0 }; // unknown category slug
+  }
+  let brandIds: string[] | null = null;
+  if (filters.brand?.length) {
+    const { data } = await sb.from("brands").select("id").in("slug", filters.brand);
+    brandIds = ((data ?? []) as { id: string }[]).map(b => b.id);
+    if (brandIds.length === 0) return { items: [], total: 0 }; // no matching brands
+  }
+
   let q = sb.from("products").select(SELECT, { count: "exact" });
   q = applyStorefrontVisibility(q);
 
   if (filters.q) q = q.ilike("name", `%${filters.q}%`);
-  if (filters.category) q = q.eq("category.slug", filters.category);
-  if (filters.brand?.length) q = q.in("brand.slug", filters.brand);
+  if (categoryId) q = q.eq("category_id", categoryId);
+  if (brandIds) q = q.in("brand_id", brandIds);
   if (filters.processor?.length) q = q.in("processor", filters.processor);
   if (filters.condition?.length) q = q.in("condition", filters.condition);
   if (filters.priceMin != null) q = q.gte("price", filters.priceMin);
