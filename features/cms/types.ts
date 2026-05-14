@@ -13,7 +13,13 @@ export type HeroPayload = {
 };
 
 export type CategoryCardsPayload = {
-  cards: Array<{ slug: string; name: string; icon: string; href: string }>;
+  cards: Array<{
+    slug: string;
+    name: string;
+    icon: string;
+    image_url?: string;
+    href: string;
+  }>;
 };
 
 export type ProductRowPayload = {
