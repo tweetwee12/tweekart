@@ -1,0 +1,80 @@
+import type { Config } from "tailwindcss";
+
+const config: Config = {
+  content: ["./app/**/*.{ts,tsx}", "./features/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}"],
+  theme: {
+    extend: {
+      fontFamily: {
+        display: ["var(--font-display)"],
+        ui: ["var(--font-ui)"],
+        mono: ["var(--font-mono)"]
+      },
+      colors: {
+        orange: {
+          50: "var(--tk-orange-50)",
+          500: "var(--tk-orange-500)",
+          600: "var(--tk-orange-600)",
+          700: "var(--tk-orange-700)"
+        },
+        navy: {
+          600: "var(--tk-navy-600)",
+          700: "var(--tk-navy-700)",
+          800: "var(--tk-navy-800)",
+          900: "var(--tk-navy-900)"
+        },
+        ink: {
+          100: "var(--tk-ink-100)",
+          200: "var(--tk-ink-200)",
+          300: "var(--tk-ink-300)",
+          400: "var(--tk-ink-400)",
+          500: "var(--tk-ink-500)",
+          600: "var(--tk-ink-600)",
+          700: "var(--tk-ink-700)",
+          900: "var(--tk-ink-900)"
+        },
+        success: {
+          50: "var(--tk-success-50)",
+          500: "var(--tk-success-500)",
+          600: "var(--tk-success-600)",
+          700: "var(--tk-success-700)"
+        },
+        danger: {
+          50: "var(--tk-danger-50)",
+          500: "var(--tk-danger-500)",
+          700: "var(--tk-danger-700)"
+        },
+        warning: {
+          50: "var(--tk-warning-50)",
+          500: "var(--tk-warning-500)",
+          700: "var(--tk-warning-700)"
+        },
+        b2b: {
+          50: "var(--tk-b2b-50)",
+          500: "var(--tk-b2b-500)"
+        }
+      },
+      borderRadius: {
+        xs: "var(--radius-xs)",
+        sm: "var(--radius-sm)",
+        md: "var(--radius-md)",
+        lg: "var(--radius-lg)",
+        xl: "var(--radius-xl)",
+        pill: "var(--radius-pill)"
+      },
+      boxShadow: {
+        xs: "var(--shadow-xs)",
+        sm: "var(--shadow-sm)",
+        md: "var(--shadow-md)",
+        lg: "var(--shadow-lg)",
+        pop: "var(--shadow-pop)",
+        orange: "var(--shadow-orange)"
+      },
+      transitionTimingFunction: {
+        "tk-out": "cubic-bezier(.22,.61,.36,1)"
+      }
+    }
+  },
+  plugins: []
+};
+
+export default config;

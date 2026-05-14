@@ -1,0 +1,55 @@
+import Link from "next/link";
+import Image from "next/image";
+import type { Product } from "@/lib/types";
+import { PriceBadge } from "./PriceBadge";
+
+export function ProductCard({ p }: { p: Product }) {
+  const lowStock = p.stock > 0 && p.stock <= 3 ? p.stock : null;
+  const cover = p.images[0];
+
+  return (
+    <Link
+      href={`/products/${p.slug}`}
+      className="group flex flex-col bg-white border border-ink-200 rounded-lg overflow-hidden shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-[180ms] ease-tk-out"
+    >
+      <div className="relative aspect-[1/0.85] bg-[var(--bg-page)] flex items-center justify-center">
+        {p.discount_pct != null && p.discount_pct > 0 && (
+          <span className="absolute top-2.5 left-2.5 bg-danger-500 text-white text-[11px] font-bold px-2.5 py-0.5 rounded-pill">
+            −{p.discount_pct}%
+          </span>
+        )}
+        {p.condition === "refurbished" && (
+          <span className="absolute top-2.5 right-2.5 bg-orange-50 text-orange-700 text-[10px] font-bold px-2 py-0.5 rounded-pill">
+            REFURBISHED
+          </span>
+        )}
+        {cover ? (
+          <Image
+            src={cover}
+            alt={p.name}
+            width={220}
+            height={180}
+            className="object-contain w-auto h-[60%]"
+          />
+        ) : (
+          <div className="w-[120px] h-[120px] bg-ink-100 rounded-lg" aria-hidden />
+        )}
+      </div>
+      <div className="p-3.5 flex flex-col gap-1">
+        <span className="text-[11px] text-ink-500 font-semibold uppercase tracking-wider">{p.brand}</span>
+        <h3 className="font-display font-bold text-sm leading-snug line-clamp-2 min-h-[36px]">{p.name}</h3>
+        <div className="mt-1">
+          <PriceBadge price={p.price} mrp={p.mrp} discountPct={p.discount_pct} size="sm" />
+        </div>
+        {lowStock != null && (
+          <span className="text-[11px] mt-0.5 text-warning-700 font-semibold">Only {lowStock} left</span>
+        )}
+        {p.cod_available && p.delivery_eta_days != null && (
+          <span className="text-[11px] mt-0.5 text-ink-500">
+            COD available · Delivery in {p.delivery_eta_days} day{p.delivery_eta_days === 1 ? "" : "s"}
+          </span>
+        )}
+      </div>
+    </Link>
+  );
+}

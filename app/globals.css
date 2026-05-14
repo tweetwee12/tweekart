@@ -1,0 +1,107 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* =========================================================================
+   Tweekart Design System tokens — kept in sync with
+   ../Tweekart Design System/colors_and_type.css
+   ========================================================================= */
+@import url("https://fonts.googleapis.com/css2?family=Mulish:wght@400;500;600;700;800;900&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap");
+
+:root {
+  --tk-orange-50: #FFF3E6;
+  --tk-orange-100: #FFE2C2;
+  --tk-orange-200: #FFC787;
+  --tk-orange-300: #FFA94D;
+  --tk-orange-400: #FF8F2A;
+  --tk-orange-500: #FF7A0F;
+  --tk-orange-600: #E66800;
+  --tk-orange-700: #B85200;
+
+  --tk-navy-500: #2A4262;
+  --tk-navy-600: #1A2E48;
+  --tk-navy-700: #14263D;
+  --tk-navy-800: #0E2131;
+  --tk-navy-900: #07111B;
+
+  --tk-ink-50: #F7F8FA;
+  --tk-ink-100: #EEF0F4;
+  --tk-ink-200: #DDE2EA;
+  --tk-ink-300: #C2C9D4;
+  --tk-ink-400: #98A2B3;
+  --tk-ink-500: #6B7588;
+  --tk-ink-600: #475065;
+  --tk-ink-700: #2D3548;
+  --tk-ink-800: #1A2030;
+  --tk-ink-900: #0E1320;
+
+  --tk-success-50: #E7F7EE;
+  --tk-success-500: #1FA463;
+  --tk-success-600: #168A52;
+  --tk-success-700: #0F6A3F;
+
+  --tk-danger-50: #FEECEC;
+  --tk-danger-500: #E63946;
+  --tk-danger-700: #99202C;
+
+  --tk-warning-50: #FFF6E0;
+  --tk-warning-500: #F2A33A;
+  --tk-warning-700: #9C6210;
+
+  --tk-info-50: #E6F1FB;
+  --tk-info-500: #2F7DD6;
+  --tk-info-700: #1A538F;
+
+  --tk-b2b-500: #3B5BB5;
+  --tk-b2b-50: #EAEFFB;
+
+  --bg-page: #F7F8FA;
+  --bg-surface: #FFFFFF;
+  --bg-sunken: #EEF0F4;
+  --fg-1: var(--tk-navy-800);
+  --fg-2: var(--tk-ink-600);
+  --fg-3: var(--tk-ink-500);
+  --fg-4: var(--tk-ink-400);
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-pill: 999px;
+
+  --shadow-xs: 0 1px 2px rgba(14, 33, 49, 0.06);
+  --shadow-sm: 0 1px 3px rgba(14, 33, 49, 0.08), 0 1px 2px rgba(14, 33, 49, 0.04);
+  --shadow-md: 0 4px 12px rgba(14, 33, 49, 0.08), 0 2px 4px rgba(14, 33, 49, 0.04);
+  --shadow-lg: 0 12px 32px rgba(14, 33, 49, 0.12), 0 4px 8px rgba(14, 33, 49, 0.06);
+  --shadow-pop: 0 18px 48px rgba(14, 33, 49, 0.18);
+  --shadow-orange: 0 8px 20px rgba(255, 122, 15, 0.28);
+  --ring-focus: 0 0 0 3px rgba(255, 122, 15, 0.32);
+
+  --font-display: "Mulish", "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+html,
+body {
+  background: var(--bg-page);
+  color: var(--fg-1);
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.tk-price-num {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+/* Focus ring — keyboard buyers per design system spec */
+*:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus);
+  border-radius: 6px;
+}

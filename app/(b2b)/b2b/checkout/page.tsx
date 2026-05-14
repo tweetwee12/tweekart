@@ -1,0 +1,125 @@
+"use client";
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
+import { B2BCheckoutStepper } from "@/features/b2b/components/B2BCheckoutStepper";
+import { B2BCartReview } from "@/features/b2b/components/B2BCartReview";
+import { B2BOrderSummary } from "@/features/b2b/components/B2BOrderSummary";
+import { BankTransferStep } from "@/features/b2b/components/BankTransferStep";
+import { AddressStep } from "@/features/checkout/AddressStep";
+import type { B2BCart } from "@/features/b2b/types";
+
+export default function B2BCheckoutPage() {
+  const router = useRouter();
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [cart, setCart] = useState<B2BCart | null>(null);
+  const [addressId, setAddressId] = useState<string | null>(null);
+  const [orderId, setOrderId] = useState<string | null>(null);
+  const [orderNo, setOrderNo] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  const refresh = useCallback(async () => {
+    const res = await fetch("/api/b2b/cart");
+    if (res.ok) setCart(await res.json());
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  async function setQty(productId: string, qty: number) {
+    const res = await fetch("/api/b2b/cart", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ product_id: productId, qty })
+    });
+    const data = await res.json();
+    if (data.ok) setCart(data.cart);
+  }
+
+  async function placeOrder() {
+    if (!addressId) return;
+    setError(null);
+    setPending(true);
+    const res = await fetch("/api/b2b/orders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ address_id: addressId })
+    });
+    const data = await res.json();
+    setPending(false);
+    if (!data.ok) {
+      await refresh();
+      setError(
+        data.reason === "cart_invalid"
+          ? "Cart has issues — review above and try again"
+          : "Couldn't create your order"
+      );
+      return;
+    }
+    setOrderId(data.order.id);
+    setOrderNo(data.order.order_no);
+    setStep(3);
+  }
+
+  return (
+    <main className="bg-[var(--bg-page)] min-h-[calc(100vh-200px)]">
+      <div className="max-w-[1200px] mx-auto px-6 py-7">
+        <Link
+          href="/b2b"
+          className="text-[13px] font-semibold text-ink-600 hover:text-b2b-500 inline-flex items-center gap-1 mb-3.5"
+        >
+          <ArrowLeft size={14} strokeWidth={1.75} /> Back to B2B portal
+        </Link>
+
+        <div className="flex items-center gap-2 mb-2">
+          <span className="bg-b2b-500 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-pill">B2B</span>
+          <span className="text-[13px] text-ink-500">Bulk order with tier pricing</span>
+        </div>
+
+        <B2BCheckoutStepper step={step === 1 ? 1 : step === 2 ? 2 : 3} />
+
+        <div className="grid lg:grid-cols-[1.4fr_1fr] gap-7 items-start">
+          <div className="space-y-5">
+            {error && (
+              <div className="bg-danger-50 border border-danger-100 text-danger-700 text-sm font-semibold rounded-md px-4 py-3">
+                {error}
+              </div>
+            )}
+
+            {step === 1 && cart && (
+              <B2BCartReview cart={cart} onSetQty={setQty} onContinue={() => setStep(2)} />
+            )}
+
+            {step === 2 && (
+              <>
+                <AddressStep
+                  selectedId={addressId}
+                  onSelect={setAddressId}
+                  onContinue={placeOrder}
+                />
+                {pending && (
+                  <p className="text-[13px] text-ink-500 font-semibold">Creating your order…</p>
+                )}
+              </>
+            )}
+
+            {step === 3 && orderId && orderNo && cart && (
+              <BankTransferStep
+                orderId={orderId}
+                orderNo={orderNo}
+                total={cart.totals.total}
+                onBack={() => setStep(2)}
+                onSubmitted={() => router.replace(`/b2b/orders/${orderId}/submitted`)}
+              />
+            )}
+          </div>
+
+          {cart && <B2BOrderSummary cart={cart} />}
+        </div>
+      </div>
+    </main>
+  );
+}

@@ -1,0 +1,165 @@
+import "server-only";
+import { supabaseServer } from "@/lib/supabase/server";
+import { buildCart } from "./compute";
+import type { Cart } from "./types";
+
+// Stub — replace with your real auth read (Firebase Admin verifying ID token from cookie).
+// Returns the auth user's UUID or null if guest.
+export async function getAuthUserId(): Promise<string | null> {
+  const sb = await supabaseServer();
+  const { data } = await sb.auth.getUser();
+  return data.user?.id ?? null;
+}
+
+async function ensureCartId(userId: string): Promise<string> {
+  const sb = await supabaseServer();
+  const { data: existing } = await sb.from("carts").select("id").eq("user_id", userId).maybeSingle();
+  if (existing?.id) return existing.id;
+  const { data, error } = await sb.from("carts").insert({ user_id: userId }).select("id").single();
+  if (error) throw error;
+  return data.id;
+}
+
+export async function readDbCart(userId: string): Promise<Cart> {
+  const sb = await supabaseServer();
+  const cartId = await ensureCartId(userId);
+  const { data, error } = await sb
+    .from("cart_items")
+    .select("product_id, qty, price_at_add")
+    .eq("cart_id", cartId);
+  if (error) throw error;
+  return buildCart((data ?? []) as { product_id: string; qty: number; price_at_add: number }[]);
+}
+
+// Server-side product validity check used by /add and /update before mutating.
+async function fetchProductForWrite(productId: string) {
+  const sb = await supabaseServer();
+  const { data, error } = await sb
+    .from("products")
+    .select("id, price, stock, approval_status, visible")
+    .eq("id", productId)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+export type AddResult =
+  | { ok: true; cart: Cart }
+  | { ok: false; reason: "not_found" | "unavailable" | "out_of_stock" | "qty_capped"; available?: number };
+
+export async function addToDbCart(userId: string, productId: string, qty: number): Promise<AddResult> {
+  if (qty <= 0) return { ok: false, reason: "qty_capped", available: 0 };
+  const product = await fetchProductForWrite(productId);
+  if (!product) return { ok: false, reason: "not_found" };
+  if (product.approval_status !== "approved" || !product.visible) return { ok: false, reason: "unavailable" };
+  if (product.stock <= 0) return { ok: false, reason: "out_of_stock" };
+
+  const sb = await supabaseServer();
+  const cartId = await ensureCartId(userId);
+  const { data: existing } = await sb
+    .from("cart_items")
+    .select("id, qty")
+    .eq("cart_id", cartId)
+    .eq("product_id", productId)
+    .maybeSingle();
+
+  const desired = (existing?.qty ?? 0) + qty;
+  const finalQty = Math.min(desired, product.stock);
+  const capped = finalQty < desired;
+
+  if (existing) {
+    const { error } = await sb
+      .from("cart_items")
+      .update({ qty: finalQty, price_at_add: product.price })
+      .eq("id", existing.id);
+    if (error) throw error;
+  } else {
+    const { error } = await sb
+      .from("cart_items")
+      .insert({ cart_id: cartId, product_id: productId, qty: finalQty, price_at_add: product.price });
+    if (error) throw error;
+  }
+
+  const cart = await readDbCart(userId);
+  if (capped) return { ok: false, reason: "qty_capped", available: product.stock };
+  return { ok: true, cart };
+}
+
+export async function updateDbCartQty(userId: string, productId: string, qty: number): Promise<AddResult> {
+  const sb = await supabaseServer();
+  const cartId = await ensureCartId(userId);
+
+  if (qty <= 0) {
+    await sb.from("cart_items").delete().eq("cart_id", cartId).eq("product_id", productId);
+    return { ok: true, cart: await readDbCart(userId) };
+  }
+
+  const product = await fetchProductForWrite(productId);
+  if (!product) return { ok: false, reason: "not_found" };
+  if (qty > product.stock) return { ok: false, reason: "qty_capped", available: product.stock };
+
+  const { error } = await sb
+    .from("cart_items")
+    .update({ qty })
+    .eq("cart_id", cartId)
+    .eq("product_id", productId);
+  if (error) throw error;
+
+  return { ok: true, cart: await readDbCart(userId) };
+}
+
+export async function removeFromDbCart(userId: string, productId: string): Promise<Cart> {
+  const sb = await supabaseServer();
+  const cartId = await ensureCartId(userId);
+  await sb.from("cart_items").delete().eq("cart_id", cartId).eq("product_id", productId);
+  return readDbCart(userId);
+}
+
+export async function clearDbCart(userId: string): Promise<Cart> {
+  const sb = await supabaseServer();
+  const cartId = await ensureCartId(userId);
+  await sb.from("cart_items").delete().eq("cart_id", cartId);
+  return readDbCart(userId);
+}
+
+// Merge a guest cart into the DB cart on login.
+// Conflict policy: max(existing_qty, guest_qty), then cap by stock.
+export async function mergeGuestCart(
+  userId: string,
+  guestLines: { product_id: string; qty: number }[]
+): Promise<Cart> {
+  for (const g of guestLines) {
+    if (!g.product_id || g.qty <= 0) continue;
+    const product = await fetchProductForWrite(g.product_id);
+    if (!product || product.approval_status !== "approved" || !product.visible || product.stock <= 0) continue;
+
+    const sb = await supabaseServer();
+    const cartId = await ensureCartId(userId);
+    const { data: existing } = await sb
+      .from("cart_items")
+      .select("id, qty")
+      .eq("cart_id", cartId)
+      .eq("product_id", g.product_id)
+      .maybeSingle();
+
+    const desired = Math.max(existing?.qty ?? 0, g.qty);
+    const finalQty = Math.min(desired, product.stock);
+
+    if (existing) {
+      await sb.from("cart_items").update({ qty: finalQty, price_at_add: product.price }).eq("id", existing.id);
+    } else {
+      await sb.from("cart_items").insert({
+        cart_id: cartId,
+        product_id: g.product_id,
+        qty: finalQty,
+        price_at_add: product.price
+      });
+    }
+  }
+  return readDbCart(userId);
+}
+
+// Guest cart validation — body { lines: GuestLine[] } returns a fully hydrated Cart.
+export async function validateGuestCart(lines: { product_id: string; qty: number }[]): Promise<Cart> {
+  return buildCart(lines);
+}

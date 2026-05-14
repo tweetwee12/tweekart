@@ -1,0 +1,103 @@
+import "server-only";
+import { supabaseServer } from "@/lib/supabase/server";
+import type { ListingFilters, Product } from "@/lib/types";
+
+const PAGE_SIZE = 24;
+
+const SELECT = `
+  id, slug, name, condition, price, mrp, stock, images, specs, processor,
+  rating_avg, rating_count, review_count,
+  cod_available, free_delivery, delivery_eta_days,
+  approval_status, visible,
+  brand:brands(slug, name),
+  category:categories(slug, name)
+`;
+
+type Row = Omit<Product, "brand" | "brand_slug" | "category" | "category_slug" | "discount_pct"> & {
+  brand: { slug: string; name: string } | null;
+  category: { slug: string; name: string } | null;
+};
+
+function mapRow(r: Row): Product {
+  const discount_pct = r.mrp > r.price ? Math.round(((r.mrp - r.price) / r.mrp) * 100) : null;
+  return {
+    ...r,
+    brand: r.brand?.name ?? "",
+    brand_slug: r.brand?.slug ?? "",
+    category: r.category?.name ?? "",
+    category_slug: r.category?.slug ?? "",
+    discount_pct
+  };
+}
+
+// Base storefront filter — applies the 3 visibility rules from the spec.
+function applyStorefrontVisibility<T>(q: T): T {
+  // @ts-expect-error chained query builder
+  return q.eq("approval_status", "approved").eq("visible", true).gt("stock", 0);
+}
+
+export async function listProducts(filters: ListingFilters): Promise<{ items: Product[]; total: number }> {
+  const sb = await supabaseServer();
+  let q = sb.from("products").select(SELECT, { count: "exact" });
+  q = applyStorefrontVisibility(q);
+
+  if (filters.q) q = q.ilike("name", `%${filters.q}%`);
+  if (filters.category) q = q.eq("category.slug", filters.category);
+  if (filters.brand?.length) q = q.in("brand.slug", filters.brand);
+  if (filters.processor?.length) q = q.in("processor", filters.processor);
+  if (filters.condition?.length) q = q.in("condition", filters.condition);
+  if (filters.priceMin != null) q = q.gte("price", filters.priceMin);
+  if (filters.priceMax != null) q = q.lte("price", filters.priceMax);
+
+  switch (filters.sort) {
+    case "price-asc":
+      q = q.order("price", { ascending: true });
+      break;
+    case "price-desc":
+      q = q.order("price", { ascending: false });
+      break;
+    case "new":
+      q = q.order("created_at", { ascending: false });
+      break;
+    case "discount":
+      // Postgres has no virtual column for discount, approximate with mrp-price desc.
+      q = q.order("mrp", { ascending: false });
+      break;
+    default:
+      q = q.order("rating_avg", { ascending: false });
+  }
+
+  const page = Math.max(1, filters.page ?? 1);
+  const from = (page - 1) * PAGE_SIZE;
+  q = q.range(from, from + PAGE_SIZE - 1);
+
+  const { data, count, error } = await q;
+  if (error) throw error;
+  return { items: ((data ?? []) as unknown as Row[]).map(mapRow), total: count ?? 0 };
+}
+
+// Used by CMS product rows. Tag-based for "refurbished picks" / "new arrivals" / "flash sale".
+export async function listProductsByTag(tag: "refurbished" | "new-arrivals" | "flash-sale", limit = 8): Promise<Product[]> {
+  const sb = await supabaseServer();
+  let q = sb.from("products").select(SELECT).limit(limit);
+  q = applyStorefrontVisibility(q);
+
+  if (tag === "refurbished") q = q.eq("condition", "refurbished").order("rating_avg", { ascending: false });
+  if (tag === "new-arrivals") q = q.order("created_at", { ascending: false });
+  if (tag === "flash-sale") q = q.order("mrp", { ascending: false }); // largest abs savings first
+
+  const { data, error } = await q;
+  if (error) throw error;
+  return ((data ?? []) as unknown as Row[]).map(mapRow);
+}
+
+export async function getProductBySlug(slug: string): Promise<Product | null> {
+  const sb = await supabaseServer();
+  const { data, error } = await sb.from("products").select(SELECT).eq("slug", slug).maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  const row = data as unknown as Row;
+  // Per spec: not approved + visible → 404. Out of stock is rendered, not 404.
+  if (row.approval_status !== "approved" || !row.visible) return null;
+  return mapRow(row);
+}

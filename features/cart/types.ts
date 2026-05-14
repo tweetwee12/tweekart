@@ -1,0 +1,51 @@
+export type CartIssue =
+  | { kind: "deleted" }
+  | { kind: "unpublished" }
+  | { kind: "out_of_stock" }
+  | { kind: "qty_capped"; available: number }
+  | { kind: "price_changed"; oldPrice: number; newPrice: number };
+
+export type CartLine = {
+  product_id: string;
+  qty: number;
+  // Snapshot of product state at read time. Never trust the client for these.
+  product?: {
+    slug: string;
+    name: string;
+    brand: string;
+    condition: "new" | "refurbished";
+    image: string | null;
+    price: number;
+    mrp: number;
+    stock: number;
+  };
+  line_total: number;
+  issues: CartIssue[];
+  blocks_checkout: boolean;
+};
+
+export type Coupon = {
+  code: string;
+  discount: number;       // absolute ₹ off subtotal
+  label: string;          // e.g. "TWEEK40 · 40% off refurbished"
+};
+
+export type CartSummary = {
+  subtotal: number;       // sum of line_total for non-blocking lines
+  savings: number;        // sum of (mrp - price) * qty
+  discount: number;       // coupon discount
+  delivery: number;
+  total: number;
+};
+
+export type Cart = {
+  lines: CartLine[];
+  coupon: Coupon | null;
+  summary: CartSummary;
+  can_checkout: boolean;  // false if any line blocks checkout or cart empty
+};
+
+// Guest cart in localStorage stores only the minimum — never trust client prices.
+export type GuestLine = { product_id: string; qty: number };
+
+export const GUEST_CART_KEY = "tweekart_cart";

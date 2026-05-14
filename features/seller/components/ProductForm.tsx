@@ -1,0 +1,311 @@
+"use client";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import Image from "next/image";
+import { Upload, X, Plus } from "lucide-react";
+import type { ProductDraft, SellerProduct } from "../types";
+import { validateProductDraft } from "../types";
+
+type Props = {
+  existing?: SellerProduct & { description: string; specs: Record<string, string>; b2b_moq: number | null; category_slug: string };
+};
+
+export function ProductForm({ existing }: Props) {
+  const router = useRouter();
+  const isResubmit = !!existing;
+  const rejectedReason = existing?.rejection_reason ?? null;
+
+  const [draft, setDraft] = useState({
+    name: existing?.name ?? "",
+    description: existing?.description ?? "",
+    category_slug: existing?.category_slug ?? "",
+    condition: (existing?.condition ?? "new") as "new" | "refurbished",
+    base_price: existing?.mrp ?? 0,
+    discount_price: existing?.price && existing.price < existing.mrp ? existing.price : ("" as number | ""),
+    stock: existing?.stock ?? 0,
+    images: existing?.images ?? [],
+    specs: existing?.specs ?? {},
+    b2b_moq: existing?.b2b_moq ?? ("" as number | "")
+  });
+  const [specRows, setSpecRows] = useState<Array<{ k: string; v: string }>>(
+    existing?.specs ? Object.entries(existing.specs).map(([k, v]) => ({ k, v })) : [{ k: "", v: "" }]
+  );
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [pending, setPending] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+
+  function set<K extends keyof typeof draft>(k: K, v: (typeof draft)[K]) {
+    setDraft(d => ({ ...d, [k]: v }));
+    setErrors(e => ({ ...e, [k]: "" }));
+  }
+
+  async function uploadImage(file: File) {
+    setUploading(true);
+    try {
+      const r1 = await fetch("/api/seller/products/upload-url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filename: file.name, content_type: file.type, size: file.size })
+      });
+      const sig = await r1.json();
+      if (!sig.ok) throw new Error(sig.reason ?? "presign_failed");
+      // Direct PUT to R2.
+      await fetch(sig.upload_url, { method: "PUT", headers: { "Content-Type": sig.content_type }, body: file });
+      set("images", [...draft.images, sig.public_url]);
+    } catch (e) {
+      setServerError("Couldn't upload image. Try again.");
+      console.error(e);
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  function removeImage(idx: number) {
+    set("images", draft.images.filter((_, i) => i !== idx));
+  }
+
+  function syncSpecs() {
+    const specs: Record<string, string> = {};
+    for (const r of specRows) {
+      const k = r.k.trim();
+      const v = r.v.trim();
+      if (k && v) specs[k] = v;
+    }
+    set("specs", specs);
+    return specs;
+  }
+
+  async function submit() {
+    setServerError(null);
+    const specs = syncSpecs();
+    const payload: Partial<ProductDraft> = {
+      name: draft.name,
+      description: draft.description,
+      category_slug: draft.category_slug,
+      condition: draft.condition,
+      base_price: Number(draft.base_price),
+      discount_price: draft.discount_price === "" ? null : Number(draft.discount_price),
+      stock: Number(draft.stock),
+      images: draft.images,
+      specs,
+      b2b_moq: draft.b2b_moq === "" ? null : Number(draft.b2b_moq)
+    };
+    const v = validateProductDraft(payload);
+    if (!v.ok) {
+      setErrors(v.errors);
+      return;
+    }
+    setPending(true);
+    const url = isResubmit ? `/api/seller/products/${existing!.id}` : "/api/seller/products";
+    const method = isResubmit ? "PATCH" : "POST";
+    const res = await fetch(url, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(v.value)
+    });
+    const data = await res.json();
+    setPending(false);
+    if (!data.ok) {
+      if (data.errors) setErrors(data.errors);
+      else setServerError("Couldn't save the listing.");
+      return;
+    }
+    router.push("/seller/products");
+    router.refresh();
+  }
+
+  return (
+    <form className="bg-white border border-ink-200 rounded-xl p-6 space-y-5" onSubmit={e => e.preventDefault()}>
+      {isResubmit && rejectedReason && (
+        <div className="bg-danger-50 border border-danger-100 text-danger-700 rounded-md p-3 text-sm">
+          <b>Rejection reason:</b> {rejectedReason}
+        </div>
+      )}
+
+      <Section title="Basics">
+        <Field label="Product name" error={errors.name} span={2}>
+          <input value={draft.name} onChange={e => set("name", e.target.value)} className={input(!!errors.name)} maxLength={140} />
+        </Field>
+        <Field label="Description" error={errors.description} span={2}>
+          <textarea
+            value={draft.description}
+            onChange={e => set("description", e.target.value)}
+            rows={4}
+            className={`${input(!!errors.description)} h-auto py-2`}
+            maxLength={4000}
+          />
+        </Field>
+        <Field label="Category (slug)" error={errors.category_slug}>
+          <input value={draft.category_slug} onChange={e => set("category_slug", e.target.value)} placeholder="laptops" className={input(!!errors.category_slug)} />
+        </Field>
+        <Field label="Condition" error={errors.condition}>
+          <select value={draft.condition} onChange={e => set("condition", e.target.value as "new" | "refurbished")} className={input(false)}>
+            <option value="new">New</option>
+            <option value="refurbished">Refurbished</option>
+          </select>
+        </Field>
+      </Section>
+
+      <Section title="Pricing & stock">
+        <Field label="Base price (₹)" error={errors.base_price}>
+          <input
+            type="number"
+            min={1}
+            value={draft.base_price || ""}
+            onChange={e => set("base_price", Number(e.target.value) || 0)}
+            className={input(!!errors.base_price)}
+          />
+        </Field>
+        <Field label="Discount price (optional)" error={errors.discount_price}>
+          <input
+            type="number"
+            min={1}
+            value={draft.discount_price === "" ? "" : draft.discount_price}
+            onChange={e => set("discount_price", e.target.value === "" ? "" : Number(e.target.value))}
+            className={input(!!errors.discount_price)}
+          />
+        </Field>
+        <Field label="Stock quantity" error={errors.stock}>
+          <input
+            type="number"
+            min={0}
+            value={draft.stock}
+            onChange={e => set("stock", Math.max(0, Number(e.target.value) || 0))}
+            className={input(!!errors.stock)}
+          />
+        </Field>
+        <Field label="B2B MOQ (optional)" error={errors.b2b_moq}>
+          <input
+            type="number"
+            min={1}
+            value={draft.b2b_moq === "" ? "" : draft.b2b_moq}
+            onChange={e => set("b2b_moq", e.target.value === "" ? "" : Number(e.target.value))}
+            className={input(!!errors.b2b_moq)}
+          />
+        </Field>
+      </Section>
+
+      <Section title="Images">
+        <div className="col-span-2">
+          <div className="grid grid-cols-4 md:grid-cols-6 gap-3">
+            {draft.images.map((url, i) => (
+              <div key={url} className="relative aspect-square bg-[var(--bg-page)] rounded-md border border-ink-200 overflow-hidden">
+                <Image src={url} alt={`Image ${i + 1}`} fill className="object-contain p-2" />
+                <button
+                  type="button"
+                  onClick={() => removeImage(i)}
+                  className="absolute top-1 right-1 w-6 h-6 rounded-pill bg-white border border-ink-200 flex items-center justify-center text-ink-600 hover:text-danger-700"
+                  aria-label="Remove image"
+                >
+                  <X size={12} strokeWidth={2} />
+                </button>
+              </div>
+            ))}
+            <label className="aspect-square border border-dashed border-ink-300 rounded-md flex items-center justify-center cursor-pointer hover:border-orange-500 text-ink-500 hover:text-orange-600">
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                onChange={e => {
+                  const f = e.target.files?.[0];
+                  if (f) void uploadImage(f);
+                  e.currentTarget.value = "";
+                }}
+              />
+              <div className="text-center">
+                <Upload size={20} strokeWidth={1.75} className="mx-auto" />
+                <div className="text-[11px] font-bold mt-1">{uploading ? "Uploading…" : "Add image"}</div>
+              </div>
+            </label>
+          </div>
+          {errors.images && <p className="text-danger-700 text-xs mt-2 font-semibold">{errors.images}</p>}
+        </div>
+      </Section>
+
+      <Section title="Specifications">
+        <div className="col-span-2 space-y-2">
+          {specRows.map((row, i) => (
+            <div key={i} className="flex gap-2">
+              <input
+                value={row.k}
+                onChange={e => setSpecRows(rs => rs.map((r, idx) => (idx === i ? { ...r, k: e.target.value } : r)))}
+                placeholder="Spec name (e.g. RAM)"
+                className={`flex-1 ${input(false)}`}
+              />
+              <input
+                value={row.v}
+                onChange={e => setSpecRows(rs => rs.map((r, idx) => (idx === i ? { ...r, v: e.target.value } : r)))}
+                placeholder="Value (e.g. 16 GB DDR4)"
+                className={`flex-[2] ${input(false)}`}
+              />
+              <button
+                type="button"
+                onClick={() => setSpecRows(rs => rs.filter((_, idx) => idx !== i))}
+                className="w-10 h-10 text-ink-500 hover:text-danger-700"
+                aria-label="Remove row"
+              >
+                <X size={16} strokeWidth={1.75} />
+              </button>
+            </div>
+          ))}
+          <button
+            type="button"
+            onClick={() => setSpecRows(rs => [...rs, { k: "", v: "" }])}
+            className="text-sm font-bold text-orange-600 inline-flex items-center gap-1 hover:text-orange-700"
+          >
+            <Plus size={14} strokeWidth={1.75} /> Add row
+          </button>
+        </div>
+      </Section>
+
+      {serverError && <p className="text-danger-700 text-sm font-semibold">{serverError}</p>}
+
+      <div className="flex gap-2.5">
+        <button
+          type="button"
+          onClick={submit}
+          disabled={pending}
+          className="h-12 px-6 rounded-md bg-orange-500 text-white font-semibold shadow-orange disabled:opacity-50 hover:bg-orange-600"
+        >
+          {pending ? "Saving…" : isResubmit ? "Resubmit for review" : "Submit for review"}
+        </button>
+        <button
+          type="button"
+          onClick={() => router.push("/seller/products")}
+          className="h-12 px-5 rounded-md border border-ink-300 font-semibold hover:bg-ink-100"
+        >
+          Cancel
+        </button>
+      </div>
+      <p className="text-[12px] text-ink-500">
+        New listings are reviewed by admin. They stay invisible to buyers until approved.
+      </p>
+    </form>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <fieldset className="grid grid-cols-2 gap-4">
+      <legend className="col-span-2 font-display font-extrabold text-base mb-1">{title}</legend>
+      {children}
+    </fieldset>
+  );
+}
+
+function Field({ label, error, span = 1, children }: { label: string; error?: string; span?: 1 | 2; children: React.ReactNode }) {
+  return (
+    <div className={span === 2 ? "col-span-2" : undefined}>
+      <label className="text-[11px] font-bold text-ink-600 uppercase tracking-wider">{label}</label>
+      <div className="mt-1">{children}</div>
+      {error && <p className="text-danger-700 text-xs mt-1 font-semibold">{error}</p>}
+    </div>
+  );
+}
+
+function input(hasError: boolean) {
+  return `w-full h-10 px-3 rounded-md border text-sm font-ui outline-none focus:border-orange-500 ${
+    hasError ? "border-danger-500" : "border-ink-200"
+  }`;
+}

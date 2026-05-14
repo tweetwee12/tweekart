@@ -1,0 +1,114 @@
+export type SellerApprovalStatus = "pending" | "approved" | "rejected";
+
+export type SellerProduct = {
+  id: string;
+  slug: string;
+  name: string;
+  category: string;
+  condition: "new" | "refurbished";
+  price: number;
+  mrp: number;
+  stock: number;
+  images: string[];
+  approval_status: SellerApprovalStatus;
+  visible: boolean;
+  rejection_reason: string | null;
+  submitted_at: string | null;
+  rejected_at: string | null;
+};
+
+export type DashboardSummary = {
+  revenue_30d: number;
+  orders_today: number;
+  pending_payouts: number;
+  low_stock: Array<{ id: string; name: string; stock: number; slug: string }>;
+  recent_rejections: Array<{ id: string; name: string; slug: string; rejection_reason: string; rejected_at: string }>;
+};
+
+export type SellerOrderItem = {
+  id: string;                  // order_item id
+  order_id: string;
+  order_no: string;
+  product_name: string;
+  qty: number;
+  unit_price: number;
+  line_total: number;
+  status:
+    | "placed"
+    | "confirmed"
+    | "packed"
+    | "shipped"
+    | "delivered"
+    | "cancelled";
+  buyer_city: string;          // never full address — see spec
+  placed_at: string;
+};
+
+export type EarningsRow = {
+  date: string;
+  order_no: string;
+  item_name: string;
+  qty: number;
+  gross: number;
+  commission_pct: number;
+  commission_amount: number;
+  net: number;
+};
+
+export type Payout = {
+  id: string;
+  period_start: string;
+  period_end: string;
+  gross: number;
+  commission_pct: number;
+  commission_amount: number;
+  net: number;
+  status: "pending" | "payable" | "processing" | "paid" | "failed";
+  paid_at: string | null;
+  utr: string | null;
+};
+
+export type ProductDraft = {
+  name: string;
+  description: string;
+  category_slug: string;
+  condition: "new" | "refurbished";
+  base_price: number;
+  discount_price?: number | null;
+  stock: number;
+  images: string[];
+  specs: Record<string, string>;
+  b2b_moq?: number | null;
+};
+
+export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; value: ProductDraft } | { ok: false; errors: Record<string, string> } {
+  const errors: Record<string, string> = {};
+  if (!d.name?.trim()) errors.name = "Required";
+  if (!d.description?.trim()) errors.description = "Required";
+  if (!d.category_slug?.trim()) errors.category_slug = "Required";
+  if (d.condition !== "new" && d.condition !== "refurbished") errors.condition = "Pick one";
+  if (typeof d.base_price !== "number" || d.base_price <= 0) errors.base_price = "Enter a price greater than 0";
+  if (d.discount_price != null && (typeof d.discount_price !== "number" || d.discount_price <= 0 || d.discount_price >= (d.base_price ?? 0))) {
+    errors.discount_price = "Must be less than the base price";
+  }
+  if (typeof d.stock !== "number" || d.stock < 0 || !Number.isInteger(d.stock)) errors.stock = "Enter a whole number ≥ 0";
+  if (!Array.isArray(d.images) || d.images.length === 0) errors.images = "Add at least one image";
+  if (d.b2b_moq != null && (typeof d.b2b_moq !== "number" || d.b2b_moq < 1)) errors.b2b_moq = "MOQ must be at least 1";
+
+  if (Object.keys(errors).length > 0) return { ok: false, errors };
+  return {
+    ok: true,
+    value: {
+      name: d.name!.trim(),
+      description: d.description!.trim(),
+      category_slug: d.category_slug!.trim(),
+      condition: d.condition!,
+      base_price: d.base_price!,
+      discount_price: d.discount_price ?? null,
+      stock: d.stock!,
+      images: d.images!,
+      specs: d.specs ?? {},
+      b2b_moq: d.b2b_moq ?? null
+    }
+  };
+}

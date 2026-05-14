@@ -1,0 +1,495 @@
+-- Assumed Supabase schema for the storefront slice.
+-- Tables are minimal — extend with FKs, RLS, indexes as production-ready.
+
+create type product_condition as enum ('new', 'refurbished');
+create type approval_status as enum ('approved', 'pending', 'rejected');
+
+create table if not exists brands (
+  id uuid primary key default gen_random_uuid(),
+  slug text unique not null,
+  name text not null,
+  logo_url text
+);
+
+create table if not exists categories (
+  id uuid primary key default gen_random_uuid(),
+  slug text unique not null,
+  name text not null,
+  icon text
+);
+
+create table if not exists products (
+  id uuid primary key default gen_random_uuid(),
+  slug text unique not null,
+  name text not null,
+  brand_id uuid references brands(id),
+  category_id uuid references categories(id),
+  condition product_condition not null default 'new',
+  price integer not null check (price >= 0),
+  mrp integer not null check (mrp >= 0),
+  stock integer not null default 0,
+  images text[] not null default '{}',
+  specs jsonb not null default '{}',
+  processor text,
+  rating_avg numeric(2,1) not null default 0,
+  rating_count integer not null default 0,
+  review_count integer not null default 0,
+  cod_available boolean not null default true,
+  free_delivery boolean not null default false,
+  delivery_eta_days integer,
+  approval_status approval_status not null default 'pending',
+  visible boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_products_storefront
+  on products (approval_status, visible, stock)
+  where approval_status = 'approved' and visible = true and stock > 0;
+
+create table if not exists addresses (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null,
+  label text not null,                       -- "Home", "Office"
+  name text not null,
+  phone text not null,
+  line1 text not null,
+  line2 text,
+  city text not null,
+  state text not null,
+  pincode text not null check (char_length(pincode) = 6),
+  is_default boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_addresses_user on addresses (user_id);
+
+create type order_status as enum (
+  'pending_payment',     -- created, awaiting payment
+  'placed',              -- payment captured OR COD confirmed
+  'confirmed', 'packed', 'shipped', 'delivered',
+  'cancelled', 'rejected'
+);
+
+create type payment_method as enum ('razorpay', 'cod');
+create type payment_status as enum ('pending', 'paid', 'failed', 'refunded');
+
+create table if not exists orders (
+  id uuid primary key default gen_random_uuid(),
+  order_no text unique not null,                       -- human-readable: TK-4421-9182
+  user_id uuid not null,
+  address_id uuid not null references addresses(id),
+  -- Snapshot of address at order time — addresses can be edited/deleted later.
+  address_snapshot jsonb not null,
+  payment_method payment_method not null,
+  payment_status payment_status not null default 'pending',
+  status order_status not null default 'pending_payment',
+  -- Locked totals — what the user agreed to. Never recompute these.
+  subtotal integer not null,
+  discount integer not null default 0,
+  delivery_fee integer not null default 0,
+  tax integer not null default 0,
+  total integer not null,
+  razorpay_order_id text,
+  razorpay_payment_id text,
+  estimated_delivery_at timestamptz,
+  placed_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_orders_user on orders (user_id, created_at desc);
+
+create table if not exists order_items (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null references orders(id) on delete cascade,
+  product_id uuid not null references products(id),
+  -- Snapshot — product may change/delete later but the receipt is immutable.
+  name text not null,
+  brand text,
+  condition product_condition not null,
+  image text,
+  unit_price integer not null,           -- locked price the user agreed to
+  qty integer not null check (qty > 0),
+  line_total integer not null
+);
+
+create index if not exists idx_order_items_order on order_items (order_id);
+
+-- =========================================================================
+-- Reviews, wishlist, coupons.
+-- =========================================================================
+
+create type review_status as enum ('pending', 'approved', 'rejected');
+
+create table if not exists reviews (
+  id uuid primary key default gen_random_uuid(),
+  product_id uuid not null references products(id) on delete cascade,
+  user_id uuid not null,
+  rating integer not null check (rating between 1 and 5),
+  title text,
+  body text,
+  verified_purchase boolean not null default false,
+  status review_status not null default 'approved',
+  created_at timestamptz not null default now(),
+  unique (product_id, user_id)
+);
+
+create index if not exists idx_reviews_product on reviews (product_id, status, created_at desc);
+
+create table if not exists wishlist_items (
+  user_id uuid not null,
+  product_id uuid not null references products(id) on delete cascade,
+  added_at timestamptz not null default now(),
+  primary key (user_id, product_id)
+);
+
+create index if not exists idx_wishlist_user on wishlist_items (user_id, added_at desc);
+
+create type coupon_kind as enum ('percent', 'flat', 'free_shipping');
+
+create table if not exists coupons (
+  id uuid primary key default gen_random_uuid(),
+  code text unique not null,
+  kind coupon_kind not null,
+  value integer not null,                          -- percent (0–100) or paise / ₹
+  min_subtotal integer not null default 0,
+  max_discount integer,                            -- caps percent discounts; null = uncapped
+  valid_from timestamptz,
+  valid_to timestamptz,
+  usage_limit integer,                             -- total across all users; null = unlimited
+  per_user_limit integer not null default 1,
+  first_order_only boolean not null default false,
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists coupon_redemptions (
+  id uuid primary key default gen_random_uuid(),
+  coupon_id uuid not null references coupons(id) on delete cascade,
+  user_id uuid not null,
+  order_id uuid,                                   -- null until checkout completes
+  discount integer not null,
+  redeemed_at timestamptz not null default now()
+);
+
+create index if not exists idx_redemptions_coupon on coupon_redemptions (coupon_id);
+create index if not exists idx_redemptions_user on coupon_redemptions (user_id);
+
+-- Carts hold the applied coupon code; the resolved discount is recomputed on
+-- every read so the user always sees current eligibility.
+alter table carts add column if not exists applied_coupon_code text;
+
+-- =========================================================================
+-- Admin — audit trail + banner CMS.
+-- =========================================================================
+
+create table if not exists audit_logs (
+  id uuid primary key default gen_random_uuid(),
+  actor_user_id uuid not null,
+  entity_type text not null,                 -- 'product' | 'seller' | 'order' | 'b2b_payment' | 'payout' | 'agent_withdrawal' | 'cms_section' | 'banner' | 'refund'
+  entity_id uuid,
+  action text not null,                      -- 'approve' | 'reject' | 'suspend' | 'unsuspend' | 'status_override' | 'commission_set' | 'cms_reorder' | 'cms_toggle' | 'banner_create' | 'banner_update' | 'refund_initiated'
+  payload jsonb not null default '{}',
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_audit_entity on audit_logs (entity_type, entity_id, created_at desc);
+create index if not exists idx_audit_actor on audit_logs (actor_user_id, created_at desc);
+
+create table if not exists banners (
+  id uuid primary key default gen_random_uuid(),
+  image_url text not null,
+  title text,
+  link_href text,
+  placement text not null,                   -- 'home_hero' | 'home_strip' | 'b2b_banner' etc.
+  position integer not null default 0,
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_banners_placement on banners (placement, position);
+
+-- =========================================================================
+-- Agent — referral codes, coin ledger, withdrawals.
+-- =========================================================================
+
+create table if not exists agents (
+  user_id uuid primary key,
+  display_name text not null,
+  referral_code text unique not null,            -- short shareable code, e.g. TK-A1F4
+  commission_pct numeric(5,2) not null default 2.5,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_agents_code on agents (referral_code);
+
+-- B2B buyers linked to their referring agent at signup. One agent per buyer (lifetime).
+create table if not exists agent_referrals (
+  id uuid primary key default gen_random_uuid(),
+  agent_id uuid not null,                         -- references agents.user_id
+  buyer_id uuid not null unique,                  -- the b2b_buyer user_id
+  referral_code text not null,
+  registered_at timestamptz not null default now()
+);
+
+create index if not exists idx_referrals_agent on agent_referrals (agent_id, registered_at desc);
+
+create type coin_entry_type as enum ('earn', 'withdraw', 'adjustment', 'reversal');
+-- 'pending' = order placed but not yet considered "eligible" (e.g. still
+-- in fulfillment / unverified payment). 'confirmed' = credit is final.
+-- Withdrawals never go through 'pending'.
+create type coin_entry_status as enum ('pending', 'confirmed', 'rejected');
+
+create table if not exists agent_ledger (
+  id uuid primary key default gen_random_uuid(),
+  agent_id uuid not null,
+  entry_type coin_entry_type not null,
+  status coin_entry_status not null default 'pending',
+  amount integer not null,                        -- positive = credit, negative = debit
+  source text not null,                           -- 'b2b_order' | 'withdrawal' | 'admin_adjustment'
+  related_order_id uuid,                          -- nullable; b2b_orders.id when source = 'b2b_order'
+  related_buyer_id uuid,
+  related_withdrawal_id uuid,
+  note text,
+  created_at timestamptz not null default now(),
+  confirmed_at timestamptz
+);
+
+create index if not exists idx_ledger_agent on agent_ledger (agent_id, created_at desc);
+create index if not exists idx_ledger_agent_status on agent_ledger (agent_id, status);
+
+create type withdrawal_status as enum ('pending', 'approved', 'rejected', 'paid');
+
+create table if not exists agent_withdrawals (
+  id uuid primary key default gen_random_uuid(),
+  agent_id uuid not null,
+  amount integer not null check (amount > 0),
+  -- destination: either UPI or bank details. Stored as jsonb to keep shape flexible.
+  destination jsonb not null,
+  status withdrawal_status not null default 'pending',
+  requested_at timestamptz not null default now(),
+  reviewed_by uuid,
+  reviewed_at timestamptz,
+  reviewer_note text,
+  paid_at timestamptz,
+  utr text
+);
+
+create index if not exists idx_withdrawals_agent on agent_withdrawals (agent_id, requested_at desc);
+
+-- =========================================================================
+-- Seller — applications, payouts, commission, rejection metadata.
+-- =========================================================================
+
+create type seller_app_status as enum ('pending', 'approved', 'rejected');
+
+create table if not exists seller_applications (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null unique,
+  business_name text not null,
+  contact_phone text not null,
+  gst_number text,
+  pickup_address jsonb not null,
+  reason text,                                  -- why they want to sell
+  status seller_app_status not null default 'pending',
+  rejection_reason text,
+  reviewed_by uuid,
+  reviewed_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists sellers (
+  user_id uuid primary key,
+  business_name text not null,
+  commission_pct numeric(5,2) not null default 12.0,    -- platform commission, admin-set
+  default_payout_account_id uuid references bank_accounts(id),
+  created_at timestamptz not null default now()
+);
+
+-- Product rejection metadata.
+alter table products add column if not exists seller_id uuid;
+alter table products add column if not exists description text;
+alter table products add column if not exists rejection_reason text;
+alter table products add column if not exists rejected_at timestamptz;
+alter table products add column if not exists submitted_at timestamptz;
+
+create index if not exists idx_products_seller on products (seller_id, approval_status);
+
+-- Per-order-item commission breakdown for the *B2C* order_items table.
+alter table order_items add column if not exists seller_id uuid;
+alter table order_items add column if not exists commission_pct numeric(5,2);
+alter table order_items add column if not exists commission_amount integer default 0;
+alter table order_items add column if not exists net_to_seller integer default 0;
+
+create type payout_status as enum ('pending', 'payable', 'processing', 'paid', 'failed');
+
+create table if not exists payouts (
+  id uuid primary key default gen_random_uuid(),
+  seller_id uuid not null,
+  period_start date not null,
+  period_end date not null,
+  gross integer not null,
+  commission_pct numeric(5,2) not null,
+  commission_amount integer not null,
+  net integer not null,
+  status payout_status not null default 'pending',
+  bank_account_id uuid references bank_accounts(id),
+  utr text,
+  paid_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_payouts_seller on payouts (seller_id, period_end desc);
+
+-- =========================================================================
+-- B2B — completely separate from B2C cart/orders.
+-- =========================================================================
+
+-- Per-product tier pricing. Each tier is a [min_qty, max_qty] band with
+-- a fixed unit price. max_qty IS NULL = open-ended (e.g. 51+).
+create table if not exists b2b_price_tiers (
+  id uuid primary key default gen_random_uuid(),
+  product_id uuid not null references products(id) on delete cascade,
+  label text not null,                              -- "A" | "B" | "C" or "11–50"
+  min_qty integer not null check (min_qty >= 1),
+  max_qty integer,                                  -- null = unlimited
+  unit_price integer not null check (unit_price >= 0),
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_b2b_tiers_product on b2b_price_tiers (product_id, active);
+
+-- Product-level B2B configuration.
+alter table products add column if not exists b2b_available boolean not null default false;
+alter table products add column if not exists b2b_moq integer;  -- minimum order qty for B2B
+
+-- Per-buyer account manager — optional, falls back to a global default in the UI.
+alter table user_profiles add column if not exists b2b_account_manager jsonb;
+-- Shape: { "name": "...", "email": "...", "phone": "..." }
+
+create table if not exists b2b_carts (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null unique,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists b2b_cart_items (
+  id uuid primary key default gen_random_uuid(),
+  cart_id uuid not null references b2b_carts(id) on delete cascade,
+  product_id uuid not null references products(id) on delete cascade,
+  qty integer not null check (qty > 0),
+  added_at timestamptz not null default now(),
+  unique (cart_id, product_id)
+);
+
+create type b2b_order_status as enum (
+  'verification_pending',     -- payment receipt uploaded, awaiting admin
+  'payment_verified',         -- admin approved receipt, ready for fulfillment
+  'rejected',                 -- admin rejected the receipt
+  'confirmed', 'packed', 'shipped', 'delivered',
+  'cancelled'
+);
+
+create table if not exists b2b_orders (
+  id uuid primary key default gen_random_uuid(),
+  order_no text unique not null,
+  user_id uuid not null,
+  address_id uuid not null references addresses(id),
+  address_snapshot jsonb not null,
+  status b2b_order_status not null default 'verification_pending',
+  -- Locked totals.
+  subtotal integer not null,
+  delivery_fee integer not null default 0,
+  tax integer not null default 0,
+  total integer not null,
+  submitted_at timestamptz,
+  verified_at timestamptz,
+  estimated_delivery_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_b2b_orders_user on b2b_orders (user_id, created_at desc);
+
+create table if not exists b2b_order_items (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null references b2b_orders(id) on delete cascade,
+  product_id uuid not null references products(id),
+  name text not null,
+  brand text,
+  condition product_condition not null,
+  image text,
+  qty integer not null check (qty > 0),
+  tier_label text not null,
+  unit_price integer not null,           -- locked tier price the buyer agreed to
+  line_total integer not null
+);
+
+-- Admin-configured bank accounts buyers wire to.
+create table if not exists bank_accounts (
+  id uuid primary key default gen_random_uuid(),
+  beneficiary_name text not null,
+  account_number text not null,
+  ifsc text not null,
+  bank_name text not null,
+  branch text,
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists b2b_payment_receipts (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null references b2b_orders(id) on delete cascade,
+  bank_account_id uuid references bank_accounts(id),
+  file_url text not null,
+  file_name text not null,
+  file_size integer not null,
+  content_type text not null,
+  payer_note text,
+  status text not null default 'verification_pending',  -- 'verification_pending' | 'verified' | 'rejected'
+  reviewer_note text,
+  uploaded_at timestamptz not null default now(),
+  reviewed_at timestamptz
+);
+
+create index if not exists idx_b2b_receipts_order on b2b_payment_receipts (order_id);
+
+-- Add b2b_verified to user_profiles (assumes a user_profiles table; create a thin shim if missing).
+create table if not exists user_profiles (
+  user_id uuid primary key,
+  role text not null default 'customer',          -- customer | seller | agent | b2b_buyer | admin
+  status text not null default 'active',          -- active | suspended | pending
+  b2b_verified boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists carts (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null unique,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists cart_items (
+  id uuid primary key default gen_random_uuid(),
+  cart_id uuid not null references carts(id) on delete cascade,
+  product_id uuid not null references products(id) on delete cascade,
+  qty integer not null check (qty > 0),
+  -- Snapshot of unit price at the time of add. Lets us flag "price changed"
+  -- in the cart UI without storing the full product state.
+  price_at_add integer not null,
+  added_at timestamptz not null default now(),
+  unique (cart_id, product_id)
+);
+
+create index if not exists idx_cart_items_cart on cart_items (cart_id);
+
+create table if not exists cms_sections (
+  id uuid primary key default gen_random_uuid(),
+  surface text not null,        -- 'home', 'b2b', etc.
+  slot text not null,           -- 'hero', 'flash_sale_1', ...
+  kind text not null,           -- 'hero' | 'category_strip' | 'product_row' | 'flash_sale' | 'brand_spotlight' | 'testimonials' | 'service_highlights'
+  payload jsonb not null,       -- structured content (see features/cms/types.ts)
+  position integer not null,
+  active boolean not null default true,
+  updated_at timestamptz not null default now()
+);

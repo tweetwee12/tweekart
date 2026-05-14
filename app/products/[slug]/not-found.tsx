@@ -1,0 +1,26 @@
+import Link from "next/link";
+import { TopNav } from "@/components/TopNav";
+import { Footer } from "@/components/Footer";
+
+export default function NotFound() {
+  return (
+    <>
+      <TopNav />
+      <main className="bg-[var(--bg-page)] min-h-[60vh]">
+        <div className="max-w-[640px] mx-auto px-6 py-20 text-center">
+          <h1 className="font-display font-extrabold text-3xl tracking-tight">Product not found</h1>
+          <p className="text-ink-600 mt-2">
+            This product may have been removed, is not yet approved, or is no longer available.
+          </p>
+          <Link
+            href="/products"
+            className="inline-flex items-center bg-orange-500 text-white px-5 h-11 rounded-md font-semibold shadow-orange mt-6 hover:bg-orange-600"
+          >
+            Browse products
+          </Link>
+        </div>
+      </main>
+      <Footer />
+    </>
+  );
+}

@@ -1,0 +1,55 @@
+import "server-only";
+import { supabaseServer } from "@/lib/supabase/server";
+
+export type AuditEntity =
+  | "product"
+  | "seller"
+  | "seller_application"
+  | "order"
+  | "b2b_order"
+  | "b2b_payment"
+  | "payout"
+  | "agent_withdrawal"
+  | "cms_section"
+  | "banner"
+  | "refund";
+
+export type AuditAction =
+  | "approve"
+  | "reject"
+  | "suspend"
+  | "unsuspend"
+  | "status_override"
+  | "commission_set"
+  | "verify_payment"
+  | "process"
+  | "mark_paid"
+  | "cms_reorder"
+  | "cms_toggle"
+  | "banner_create"
+  | "banner_update"
+  | "banner_delete"
+  | "refund_initiated";
+
+// Single entry point for every admin mutation's audit trail.
+// Every approve/reject/suspend/override route MUST call this in the same handler.
+export async function writeAuditLog(opts: {
+  actor_user_id: string;
+  entity_type: AuditEntity;
+  entity_id: string | null;
+  action: AuditAction;
+  payload?: Record<string, unknown>;
+}): Promise<void> {
+  const sb = await supabaseServer();
+  const { error } = await sb.from("audit_logs").insert({
+    actor_user_id: opts.actor_user_id,
+    entity_type: opts.entity_type,
+    entity_id: opts.entity_id,
+    action: opts.action,
+    payload: opts.payload ?? {}
+  });
+  if (error) {
+    // Audit failures must surface — they're load-bearing for compliance.
+    throw new Error(`Audit log failed: ${error.message}`);
+  }
+}

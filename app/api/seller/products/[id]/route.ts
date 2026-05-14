@@ -1,0 +1,16 @@
+import { NextResponse } from "next/server";
+import { requireSeller } from "@/features/seller/auth";
+import { resubmitSellerProduct } from "@/features/seller/server";
+import { validateProductDraft } from "@/features/seller/types";
+
+export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const auth = await requireSeller();
+  if (!auth.ok) return NextResponse.json({ ok: false }, { status: 403 });
+  if (auth.suspended) return NextResponse.json({ ok: false, reason: "suspended" }, { status: 403 });
+  const { id } = await params;
+  const body = await req.json().catch(() => ({}));
+  const result = validateProductDraft(body);
+  if (!result.ok) return NextResponse.json({ ok: false, errors: result.errors }, { status: 400 });
+  await resubmitSellerProduct(auth.userId, id, result.value);
+  return NextResponse.json({ ok: true });
+}
