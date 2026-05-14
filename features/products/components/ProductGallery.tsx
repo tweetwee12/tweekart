@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import Image from "next/image";
+import { ProductImage } from "./ProductImage";
 
 export function ProductGallery({ images, alt, isRefurb }: { images: string[]; alt: string; isRefurb: boolean }) {
   const [idx, setIdx] = useState(0);
@@ -18,7 +18,7 @@ export function ProductGallery({ images, alt, isRefurb }: { images: string[]; al
               idx === i ? "border-2 border-orange-500" : "border border-ink-200"
             }`}
           >
-            {src && <Image src={src} alt={alt} width={42} height={42} className="object-contain" />}
+            {src && <ProductImage src={src} alt={alt} width={42} height={42} className="object-contain" />}
           </button>
         ))}
       </div>
@@ -28,7 +28,7 @@ export function ProductGallery({ images, alt, isRefurb }: { images: string[]; al
             CERTIFIED REFURBISHED · 32-POINT CHECK
           </span>
         )}
-        {safe[idx] && <Image src={safe[idx]} alt={alt} width={420} height={420} className="object-contain" />}
+        <ProductImage src={safe[idx]} alt={alt} width={420} height={420} className="object-contain" />
         {/* PDP image protection — design system rule */}
         <div className="absolute inset-x-0 bottom-0 h-[60px] bg-gradient-to-b from-transparent to-[rgba(14,33,49,0.08)]" />
       </div>

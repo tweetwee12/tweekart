@@ -1,7 +1,7 @@
 import Link from "next/link";
-import Image from "next/image";
 import type { Product } from "@/lib/types";
 import { PriceBadge } from "./PriceBadge";
+import { ProductImage } from "./ProductImage";
 
 export function ProductCard({ p }: { p: Product }) {
   const lowStock = p.stock > 0 && p.stock <= 3 ? p.stock : null;
@@ -23,17 +23,13 @@ export function ProductCard({ p }: { p: Product }) {
             REFURBISHED
           </span>
         )}
-        {cover ? (
-          <Image
-            src={cover}
-            alt={p.name}
-            width={220}
-            height={180}
-            className="object-contain w-auto h-[60%]"
-          />
-        ) : (
-          <div className="w-[120px] h-[120px] bg-ink-100 rounded-lg" aria-hidden />
-        )}
+        <ProductImage
+          src={cover}
+          alt={p.name}
+          width={220}
+          height={180}
+          className="object-contain w-auto h-[60%]"
+        />
       </div>
       <div className="p-3.5 flex flex-col gap-1">
         <span className="text-[11px] text-ink-500 font-semibold uppercase tracking-wider">{p.brand}</span>

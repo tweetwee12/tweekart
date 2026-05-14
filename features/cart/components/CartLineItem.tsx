@@ -1,9 +1,9 @@
 "use client";
-import Image from "next/image";
 import { Trash2, AlertTriangle } from "lucide-react";
 import Link from "next/link";
 import type { CartLine } from "../types";
 import { useCart } from "../CartProvider";
+import { ProductImage } from "@/features/products/components/ProductImage";
 import { rupees } from "@/lib/format";
 
 function issueMessage(line: CartLine): { text: string; tone: "warn" | "info" } | null {
@@ -38,9 +38,7 @@ export function CartLineItem({ line }: { line: CartLine }) {
         href={`/products/${p.slug}`}
         className="w-[72px] h-[72px] bg-[var(--bg-page)] rounded-md flex items-center justify-center shrink-0 overflow-hidden"
       >
-        {p.image && (
-          <Image src={p.image} alt={p.name} width={56} height={56} className="object-contain" />
-        )}
+        <ProductImage src={p.image} alt={p.name} width={56} height={56} className="object-contain" />
       </Link>
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 text-[12px] text-ink-500">

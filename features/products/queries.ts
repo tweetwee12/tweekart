@@ -19,7 +19,9 @@ type Row = Omit<Product, "brand" | "brand_slug" | "category" | "category_slug" |
 };
 
 function mapRow(r: Row): Product {
-  const discount_pct = r.mrp > r.price ? Math.round(((r.mrp - r.price) / r.mrp) * 100) : null;
+  // Floor, not round — matches the Flipkart/Meesho convention the design system
+  // is modelled on (a 16.7% saving shows as −16%, never −17%).
+  const discount_pct = r.mrp > r.price ? Math.floor(((r.mrp - r.price) / r.mrp) * 100) : null;
   return {
     ...r,
     brand: r.brand?.name ?? "",

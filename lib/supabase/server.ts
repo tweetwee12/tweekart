@@ -1,9 +1,10 @@
-import { createServerClient } from "@supabase/ssr";
+import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { cookies } from "next/headers";
 
-// Read-only server client for ISR/route-handler reads.
-// Cookies are wired but typically unused on cached storefront reads —
-// auth-bound queries (cart, account) should use a separate session client.
+// Server-side Supabase client. Reads the session from cookies; writes them
+// back when called from a Route Handler or Server Action (the try/catch
+// swallows the write when called from a Server Component, where cookie
+// mutation isn't allowed — middleware.ts refreshes the session there instead).
 export async function supabaseServer() {
   const cookieStore = await cookies();
   return createServerClient(
@@ -12,8 +13,14 @@ export async function supabaseServer() {
     {
       cookies: {
         getAll: () => cookieStore.getAll(),
-        setAll: () => {
-          // No-op in RSC/route handlers used for cached reads.
+        setAll: (cookiesToSet: { name: string; value: string; options: CookieOptions }[]) => {
+          try {
+            cookiesToSet.forEach(({ name, value, options }) =>
+              cookieStore.set(name, value, options)
+            );
+          } catch {
+            // Server Component context — cookie writes are a no-op here.
+          }
         }
       }
     }

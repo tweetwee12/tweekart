@@ -1,10 +1,10 @@
 "use client";
 import Link from "next/link";
-import { Search, Building2, Package, User, ShoppingCart } from "lucide-react";
+import { Search, Building2, Package, User, ShoppingCart, LogIn, LogOut } from "lucide-react";
 import { useCart } from "@/features/cart/CartProvider";
 
 export function TopNav() {
-  const { cart, openDrawer } = useCart();
+  const { cart, openDrawer, isAuth } = useCart();
   const itemCount = cart.lines.reduce((n, l) => n + l.qty, 0);
 
   return (
@@ -28,12 +28,25 @@ export function TopNav() {
           <Link href="/b2b" className="flex items-center gap-1.5 hover:text-orange-600">
             <Building2 size={16} strokeWidth={1.75} /> B2B
           </Link>
-          <Link href="/account/orders" className="flex items-center gap-1.5 hover:text-orange-600">
-            <Package size={16} strokeWidth={1.75} /> Orders
-          </Link>
-          <Link href="/account" className="flex items-center gap-1.5 hover:text-orange-600">
-            <User size={16} strokeWidth={1.75} /> Account
-          </Link>
+          {isAuth ? (
+            <>
+              <Link href="/account/orders" className="flex items-center gap-1.5 hover:text-orange-600">
+                <Package size={16} strokeWidth={1.75} /> Orders
+              </Link>
+              <Link href="/account" className="flex items-center gap-1.5 hover:text-orange-600">
+                <User size={16} strokeWidth={1.75} /> Account
+              </Link>
+              <form action="/auth/signout" method="post">
+                <button type="submit" className="flex items-center gap-1.5 hover:text-orange-600">
+                  <LogOut size={16} strokeWidth={1.75} /> Logout
+                </button>
+              </form>
+            </>
+          ) : (
+            <Link href="/login" className="flex items-center gap-1.5 hover:text-orange-600">
+              <LogIn size={16} strokeWidth={1.75} /> Login
+            </Link>
+          )}
           <button
             type="button"
             onClick={openDrawer}

@@ -3,8 +3,8 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { buildCart } from "./compute";
 import type { Cart } from "./types";
 
-// Stub — replace with your real auth read (Firebase Admin verifying ID token from cookie).
-// Returns the auth user's UUID or null if guest.
+// Resolves the signed-in Supabase auth user's UUID, or null for a guest.
+// The session cookie is set by the /login flow and refreshed by middleware.ts.
 export async function getAuthUserId(): Promise<string | null> {
   const sb = await supabaseServer();
   const { data } = await sb.auth.getUser();
