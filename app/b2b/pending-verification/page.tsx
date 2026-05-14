@@ -16,7 +16,7 @@ export default function B2BPendingVerificationPage() {
           <h1 className="font-display font-extrabold text-3xl tracking-tight">B2B verification pending</h1>
           <p className="text-sm text-ink-600 mt-2">
             Your B2B account is under review by our team. We verify GST and KYC details in 1–2 business days.
-            You'll get an email as soon as your portal is unlocked.
+            You&apos;ll get an email as soon as your portal is unlocked.
           </p>
           <Link
             href="/account"

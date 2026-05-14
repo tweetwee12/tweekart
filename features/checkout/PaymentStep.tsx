@@ -41,7 +41,7 @@ export function PaymentStep({ selected, onSelect, codEligible, codReason, total,
       <div className="flex gap-2.5 px-3.5 py-3 bg-success-50 rounded-md mt-3.5 text-[13px] text-success-700">
         <ShieldCheck size={18} strokeWidth={1.75} className="shrink-0" />
         <span>
-          <b>Buyer protection</b> — full refund if your order doesn't match the listing.
+          <b>Buyer protection</b> — full refund if your order doesn&apos;t match the listing.
         </span>
       </div>
 

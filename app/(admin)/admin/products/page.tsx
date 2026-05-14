@@ -25,7 +25,7 @@ export default async function AdminProductsPage({
       <header>
         <h1 className="font-display font-extrabold text-3xl tracking-tight">Product approval</h1>
         <p className="text-sm text-ink-600 mt-1">
-          Every approve / reject is audit-logged. Rejecting requires a reason that's sent to the seller.
+          Every approve / reject is audit-logged. Rejecting requires a reason that&apos;s sent to the seller.
         </p>
       </header>
 

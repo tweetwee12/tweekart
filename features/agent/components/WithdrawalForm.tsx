@@ -98,7 +98,7 @@ export function WithdrawalForm({ summary }: { summary: CoinSummary }) {
         </div>
         <p className="text-[13px] text-ink-600 mb-4">
           Available balance: <b className="text-ink-900">{summary.confirmed_balance.toLocaleString("en-IN")} coins</b>.
-          Pending coins (not yet confirmed) can't be withdrawn yet.
+          Pending coins (not yet confirmed) can&apos;t be withdrawn yet.
         </p>
 
         <div className="flex gap-2 mb-4">

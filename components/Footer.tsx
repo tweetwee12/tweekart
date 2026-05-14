@@ -18,7 +18,7 @@ export function Footer() {
               <span className="text-orange-400">tweek</span>art
             </Link>
             <p className="text-sm leading-relaxed text-white/60 mt-4 max-w-[280px]">
-              India's marketplace for new and refurbished electronics. B2C, B2B, and agent-led sales — all on one platform.
+              India&apos;s marketplace for new and refurbished electronics. B2C, B2B, and agent-led sales — all on one platform.
             </p>
           </div>
           {COLS.map(c => (

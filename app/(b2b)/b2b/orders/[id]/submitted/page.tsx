@@ -25,7 +25,7 @@ export default async function B2BSubmittedPage({ params }: { params: Promise<{ i
           </div>
           <h1 className="font-display font-extrabold text-3xl tracking-tight">Order submitted.</h1>
           <p className="text-ink-600 text-sm mt-2">
-            We've received your receipt. Our finance team will verify the payment and update you within
+            We&apos;ve received your receipt. Our finance team will verify the payment and update you within
             <b className="text-ink-900"> 1–2 business days</b>.
           </p>
           <p className="font-mono text-[13px] text-ink-500 mt-1">Order · {order.order_no}</p>
@@ -59,7 +59,7 @@ export default async function B2BSubmittedPage({ params }: { params: Promise<{ i
               <div>
                 <b>Order moves to fulfillment.</b>
                 <div className="text-[13px] text-ink-600 mt-0.5">
-                  Once verified, the seller is notified and we begin packing. You'll get tracking updates by email and on this page.
+                  Once verified, the seller is notified and we begin packing. You&apos;ll get tracking updates by email and on this page.
                 </div>
               </div>
             </li>

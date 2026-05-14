@@ -1,5 +1,4 @@
 import { notFound } from "next/navigation";
-import { Printer } from "lucide-react";
 import { rupees } from "@/lib/format";
 import { requireB2BUser } from "@/features/b2b/auth";
 import { getB2BOrder } from "@/features/b2b/checkout";

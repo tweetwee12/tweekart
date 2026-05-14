@@ -15,7 +15,7 @@ export default async function B2BDashboardPage() {
     <div className="space-y-6">
       <header>
         <div className="text-[11px] font-extrabold uppercase tracking-wider text-b2b-500">B2B account</div>
-        <h1 className="font-display font-extrabold text-3xl tracking-tight mt-1">Buyer's dashboard</h1>
+        <h1 className="font-display font-extrabold text-3xl tracking-tight mt-1">Buyer&apos;s dashboard</h1>
       </header>
 
       <section className="grid grid-cols-1 md:grid-cols-3 gap-4">

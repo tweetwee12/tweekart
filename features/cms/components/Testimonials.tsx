@@ -54,7 +54,7 @@ export function Testimonials({ p }: { p: TestimonialsPayload }) {
                 ))}
               </div>
             )}
-            <blockquote className="text-sm leading-relaxed text-ink-700">"{t.quote}"</blockquote>
+            <blockquote className="text-sm leading-relaxed text-ink-700">&quot;{t.quote}&quot;</blockquote>
             <figcaption className="mt-3.5 text-[13px]">
               <span className="font-bold">{t.author}</span>
               {t.role && <span className="text-ink-500"> · {t.role}</span>}

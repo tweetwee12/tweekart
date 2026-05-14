@@ -10,7 +10,7 @@ export default async function AdminDashboardPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="font-display font-extrabold text-3xl tracking-tight">Admin's overview</h1>
+      <h1 className="font-display font-extrabold text-3xl tracking-tight">Admin&apos;s overview</h1>
 
       <section className="grid grid-cols-3 gap-4">
         <Kpi icon={IndianRupee} label="Revenue today" value={rupees(data.revenue.today)} />

@@ -29,7 +29,7 @@ export default async function ApplicationRejectedPage() {
             </p>
           )}
           <p className="text-sm text-ink-600 mt-4 text-center">
-            You can address the feedback and re-apply. We're happy to take another look.
+            You can address the feedback and re-apply. We&apos;re happy to take another look.
           </p>
           <div className="flex gap-3 justify-center mt-6">
             <Link

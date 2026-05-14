@@ -13,7 +13,7 @@ export default async function SellerDashboard() {
 
   return (
     <div className="space-y-5">
-      <h1 className="font-display font-extrabold text-3xl tracking-tight">Seller's last 30 days</h1>
+      <h1 className="font-display font-extrabold text-3xl tracking-tight">Seller&apos;s last 30 days</h1>
 
       <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <KpiCard icon={IndianRupee} label="Net revenue · 30 days" value={rupees(data.revenue_30d)} />

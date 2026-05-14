@@ -21,7 +21,7 @@ export default async function AgentDashboard() {
     <div className="space-y-6">
       <header className="flex items-baseline justify-between">
         <div>
-          <h1 className="font-display font-extrabold text-3xl tracking-tight">Agent's dashboard</h1>
+          <h1 className="font-display font-extrabold text-3xl tracking-tight">Agent&apos;s dashboard</h1>
           <p className="text-sm text-ink-600 mt-1">
             Welcome back, <b className="text-ink-900">{auth.agent.display_name}</b>. Commission rate: {auth.agent.commission_pct}%.
           </p>

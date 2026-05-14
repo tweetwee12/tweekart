@@ -27,8 +27,8 @@ export default async function ApplicationPendingPage() {
           </div>
           <h1 className="font-display font-extrabold text-3xl tracking-tight">Application under review</h1>
           <p className="text-sm text-ink-600 mt-2">
-            We've received the application for <b className="text-ink-900">{app?.business_name ?? "your business"}</b>.
-            Approvals typically take 2–3 business days. We'll email you when there's an update.
+            We&apos;ve received the application for <b className="text-ink-900">{app?.business_name ?? "your business"}</b>.
+            Approvals typically take 2–3 business days. We&apos;ll email you when there&apos;s an update.
           </p>
           <Link
             href="/account"

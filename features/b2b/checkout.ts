@@ -70,6 +70,7 @@ export async function createB2BOrder(
       order_no: row.order_no,
       status: row.status,
       totals: cart.totals,
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars -- order_id intentionally stripped from each item
       items: items.map(({ order_id, ...rest }) => rest),
       address_snapshot: row.address_snapshot
     }

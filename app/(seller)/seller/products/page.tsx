@@ -16,7 +16,7 @@ export default async function SellerProductsPage() {
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between">
-        <h1 className="font-display font-extrabold text-3xl tracking-tight">Seller's products</h1>
+        <h1 className="font-display font-extrabold text-3xl tracking-tight">Seller&apos;s products</h1>
         <Link
           href="/seller/products/new"
           aria-disabled={disabled}

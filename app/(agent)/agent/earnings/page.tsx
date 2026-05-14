@@ -14,7 +14,7 @@ export default async function AgentEarningsPage() {
     <div className="space-y-5">
       <h1 className="font-display font-extrabold text-3xl tracking-tight">Earnings</h1>
       <p className="text-sm text-ink-600">
-        Coins are credited only after a referred buyer's order is verified and confirmed.
+        Coins are credited only after a referred buyer&apos;s order is verified and confirmed.
         Until then they show as <b className="text-warning-700">pending</b>.
       </p>
       <BalanceCards summary={summary} />
