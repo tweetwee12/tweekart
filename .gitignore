@@ -8,5 +8,8 @@ next-env.d.ts
 # OMC session state — not part of the app
 .omc/
 
+# Superpowers brainstorming session artifacts
+.superpowers/
+
 # local DB migration tooling — never commit
 _dbtools/
