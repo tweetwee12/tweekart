@@ -7,3 +7,6 @@ next-env.d.ts
 
 # OMC session state — not part of the app
 .omc/
+
+# local DB migration tooling — never commit
+_dbtools/

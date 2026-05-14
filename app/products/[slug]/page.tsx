@@ -2,13 +2,18 @@ import { notFound } from "next/navigation";
 import { ChevronRight, ShieldCheck, RotateCcw, Truck, BadgeCheck, MapPin, Building2, ArrowRight } from "lucide-react";
 import { TopNav } from "@/components/TopNav";
 import { Footer } from "@/components/Footer";
+import { CartProvider } from "@/features/cart/CartProvider";
+import { CartDrawer } from "@/features/cart/components/CartDrawer";
+import { getAuthUserId } from "@/features/cart/server";
 import { getProductBySlug } from "@/features/products/queries";
 import { PriceBadge } from "@/features/products/components/PriceBadge";
 import { ProductGallery } from "@/features/products/components/ProductGallery";
 import { AddToCartActions } from "@/features/products/components/AddToCartActions";
 import { rupees, savings } from "@/lib/format";
 
-export const revalidate = 300;
+// Dynamic: the page renders TopNav -> useCart, which needs the per-request
+// auth state. (Was ISR `revalidate = 300` before the cart wrapper was added.)
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -24,9 +29,10 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
 
   const inStock = p.stock > 0;
   const youSave = savings(p.mrp, p.price);
+  const isAuth = !!(await getAuthUserId());
 
   return (
-    <>
+    <CartProvider isAuth={isAuth}>
       <TopNav />
       <main className="bg-[var(--bg-page)]">
         <div className="max-w-[1280px] mx-auto px-6 py-6">
@@ -159,6 +165,7 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
         </div>
       </main>
       <Footer />
-    </>
+      <CartDrawer />
+    </CartProvider>
   );
 }

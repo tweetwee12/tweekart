@@ -1,10 +1,14 @@
 import Link from "next/link";
 import { TopNav } from "@/components/TopNav";
 import { Footer } from "@/components/Footer";
+import { CartProvider } from "@/features/cart/CartProvider";
+import { CartDrawer } from "@/features/cart/components/CartDrawer";
+import { getAuthUserId } from "@/features/cart/server";
 
-export default function NotFound() {
+export default async function NotFound() {
+  const isAuth = !!(await getAuthUserId());
   return (
-    <>
+    <CartProvider isAuth={isAuth}>
       <TopNav />
       <main className="bg-[var(--bg-page)] min-h-[60vh]">
         <div className="max-w-[640px] mx-auto px-6 py-20 text-center">
@@ -21,6 +25,7 @@ export default function NotFound() {
         </div>
       </main>
       <Footer />
-    </>
+      <CartDrawer />
+    </CartProvider>
   );
 }

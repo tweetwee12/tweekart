@@ -1,6 +1,9 @@
 import { TopNav } from "@/components/TopNav";
 import { Footer } from "@/components/Footer";
 import { ChevronRight } from "lucide-react";
+import { CartProvider } from "@/features/cart/CartProvider";
+import { CartDrawer } from "@/features/cart/components/CartDrawer";
+import { getAuthUserId } from "@/features/cart/server";
 import { ProductCard } from "@/features/products/components/ProductCard";
 import { FilterRail } from "@/features/products/components/FilterRail";
 import { listProducts } from "@/features/products/queries";
@@ -40,9 +43,10 @@ export default async function ListingPage({
   const sp = await searchParams;
   const filters = parseFilters(sp);
   const { items, total } = await listProducts(filters);
+  const isAuth = !!(await getAuthUserId());
 
   return (
-    <>
+    <CartProvider isAuth={isAuth}>
       <TopNav />
       <main className="bg-[var(--bg-page)] min-h-screen">
         <div className="max-w-[1280px] mx-auto px-6 py-6">
@@ -104,6 +108,7 @@ export default async function ListingPage({
         </div>
       </main>
       <Footer />
-    </>
+      <CartDrawer />
+    </CartProvider>
   );
 }
