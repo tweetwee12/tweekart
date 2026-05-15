@@ -1,15 +1,21 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutGrid, FileCheck2, Users, Truck, Wallet, FileText } from "lucide-react";
+import { LayoutGrid, FileCheck2, Users, Truck, Wallet, FileText, UserCog, History, Briefcase, Ticket, Star, RotateCcw } from "lucide-react";
 
 const ITEMS = [
   { href: "/admin", label: "Dashboard", Icon: LayoutGrid },
   { href: "/admin/products", label: "Product approval", Icon: FileCheck2 },
   { href: "/admin/sellers", label: "Sellers", Icon: Users },
+  { href: "/admin/b2b", label: "B2B applications", Icon: Briefcase },
+  { href: "/admin/users", label: "Users", Icon: UserCog },
   { href: "/admin/orders", label: "Orders", Icon: Truck },
   { href: "/admin/finance", label: "Finance", Icon: Wallet },
-  { href: "/admin/cms", label: "CMS", Icon: FileText }
+  { href: "/admin/coupons", label: "Coupons", Icon: Ticket },
+  { href: "/admin/reviews", label: "Reviews", Icon: Star },
+  { href: "/admin/returns", label: "Returns", Icon: RotateCcw },
+  { href: "/admin/cms", label: "CMS", Icon: FileText },
+  { href: "/admin/audit", label: "Audit log", Icon: History }
 ];
 
 export function AdminSidebar() {

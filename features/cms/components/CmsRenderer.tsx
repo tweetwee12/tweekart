@@ -6,6 +6,7 @@ import { FlashSaleRow } from "./FlashSaleRow";
 import { BrandSpotlight } from "./BrandSpotlight";
 import { Testimonials } from "./Testimonials";
 import { ServiceHighlights } from "./ServiceHighlights";
+import { DualBanner } from "./DualBanner";
 
 export function CmsRenderer({ sections }: { sections: CmsSection[] }) {
   return (
@@ -26,6 +27,8 @@ export function CmsRenderer({ sections }: { sections: CmsSection[] }) {
             return <Testimonials key={s.id} p={s.payload} />;
           case "service_highlights":
             return <ServiceHighlights key={s.id} p={s.payload} />;
+          case "dual_banner":
+            return <DualBanner key={s.id} p={s.payload} />;
           default:
             return null;
         }

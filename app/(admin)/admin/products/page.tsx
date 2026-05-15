@@ -22,11 +22,19 @@ export default async function AdminProductsPage({
 
   return (
     <div className="space-y-5">
-      <header>
-        <h1 className="font-display font-extrabold text-3xl tracking-tight">Product approval</h1>
-        <p className="text-sm text-ink-600 mt-1">
-          Every approve / reject is audit-logged. Rejecting requires a reason that&apos;s sent to the seller.
-        </p>
+      <header className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="font-display font-extrabold text-3xl tracking-tight">Product approval</h1>
+          <p className="text-sm text-ink-600 mt-1">
+            Every approve / reject is audit-logged. Rejecting requires a reason that&apos;s sent to the seller.
+          </p>
+        </div>
+        <Link
+          href="/admin/products/new"
+          className="h-10 px-4 inline-flex items-center rounded-md bg-orange-500 text-white text-sm font-semibold shadow-orange hover:bg-orange-600 shrink-0"
+        >
+          + Add product
+        </Link>
       </header>
 
       <nav className="flex gap-1 border-b border-ink-200">

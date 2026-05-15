@@ -17,6 +17,8 @@ const nextConfig = {
       { protocol: "https", hostname: "**.r2.cloudflarestorage.com" },
       { protocol: "https", hostname: "**.r2.dev" },
       { protocol: "https", hostname: "**.supabase.co" },
+      { protocol: "https", hostname: "**.unsplash.com" },
+      { protocol: "https", hostname: "picsum.photos" },
       ...(publicAssetHost ? [{ protocol: "https", hostname: publicAssetHost }] : [])
     ]
   }

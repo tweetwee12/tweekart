@@ -187,6 +187,53 @@ export async function recentReferredOrders(agentId: string, limit = 10): Promise
   });
 }
 
+// ----------- Account -----------------------------------------------------
+
+export type AgentAccountSummary = {
+  display_name: string;
+  referral_code: string;
+  commission_pct: number;
+  email: string | null;
+  created_at: string;
+  referrals_count: number;
+  last_destination: WithdrawalDestination | null;
+};
+
+export async function getAgentAccount(agentId: string): Promise<AgentAccountSummary> {
+  const sb = await supabaseServer();
+
+  const { data: agent } = await sb
+    .from("agents")
+    .select("display_name, referral_code, commission_pct, created_at")
+    .eq("user_id", agentId)
+    .maybeSingle();
+
+  const { count: refs } = await sb
+    .from("agent_referrals")
+    .select("id", { count: "exact", head: true })
+    .eq("agent_id", agentId);
+
+  const { data: lastW } = await sb
+    .from("agent_withdrawals")
+    .select("destination")
+    .eq("agent_id", agentId)
+    .order("requested_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const { data: { user } } = await sb.auth.getUser();
+
+  return {
+    display_name: agent?.display_name ?? "",
+    referral_code: agent?.referral_code ?? "",
+    commission_pct: agent?.commission_pct ?? 0,
+    created_at: agent?.created_at ?? "",
+    email: user?.email ?? null,
+    referrals_count: refs ?? 0,
+    last_destination: (lastW?.destination ?? null) as WithdrawalDestination | null
+  };
+}
+
 // ----------- Referral code redemption ------------------------------------
 
 // Called from the B2B buyer signup flow. Hooks the new user_id to the referral code's owner.

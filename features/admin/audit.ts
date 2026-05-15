@@ -5,6 +5,7 @@ export type AuditEntity =
   | "product"
   | "seller"
   | "seller_application"
+  | "b2b_application"
   | "order"
   | "b2b_order"
   | "b2b_payment"
@@ -12,7 +13,10 @@ export type AuditEntity =
   | "agent_withdrawal"
   | "cms_section"
   | "banner"
-  | "refund";
+  | "coupon"
+  | "review"
+  | "refund"
+  | "return";
 
 export type AuditAction =
   | "approve"
@@ -29,6 +33,10 @@ export type AuditAction =
   | "banner_create"
   | "banner_update"
   | "banner_delete"
+  | "coupon_create"
+  | "coupon_update"
+  | "coupon_delete"
+  | "return_received"
   | "refund_initiated";
 
 // Single entry point for every admin mutation's audit trail.

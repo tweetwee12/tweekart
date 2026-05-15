@@ -1,8 +1,12 @@
 import Link from "next/link";
 import { ArrowRight, BadgeCheck } from "lucide-react";
 import type { HeroPayload } from "../types";
+import { HeroCarousel } from "./HeroCarousel";
 
 export function HeroBanner({ p }: { p: HeroPayload }) {
+  if (p.slides && p.slides.length > 0) {
+    return <HeroCarousel slides={p.slides} />;
+  }
   return (
     <section className="max-w-[1280px] mx-auto px-6 mt-6">
       <div className="relative rounded-xl overflow-hidden bg-gradient-to-br from-navy-800 via-navy-700 to-navy-600 p-12 md:p-16 grid md:grid-cols-[1.2fr_1fr] items-center gap-6 min-h-[320px]">
@@ -27,7 +31,7 @@ export function HeroBanner({ p }: { p: HeroPayload }) {
           )}
           <div className="flex gap-3 mt-7">
             <Link
-              href={p.cta_href}
+              href={p.cta_href ?? "#"}
               className="inline-flex items-center gap-2 bg-orange-500 text-white px-6 h-13 rounded-md font-semibold text-[15px] shadow-orange hover:bg-orange-600 transition-colors"
             >
               {p.cta_label}

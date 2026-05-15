@@ -31,7 +31,7 @@ export default async function AdminDashboardPage() {
         </h2>
         <ul className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-3">
           <Alert
-            href="/admin/products"
+            href="/admin/products?status=pending"
             count={data.alerts.products_pending}
             label="Products pending review"
           />
@@ -41,9 +41,24 @@ export default async function AdminDashboardPage() {
             label="Seller applications pending"
           />
           <Alert
+            href="/admin/b2b?status=pending"
+            count={data.alerts.b2b_applications_pending}
+            label="B2B applications pending"
+          />
+          <Alert
             href="/admin/finance"
             count={data.alerts.b2b_awaiting_verification}
             label="B2B orders awaiting payment approval"
+          />
+          <Alert
+            href="/admin/reviews?status=pending"
+            count={data.alerts.reviews_pending}
+            label="Reviews pending moderation"
+          />
+          <Alert
+            href="/admin/returns?status=requested"
+            count={data.alerts.returns_requested}
+            label="Returns awaiting decision"
           />
         </ul>
       </section>

@@ -1,13 +1,14 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutGrid, Boxes, ShoppingCart, ClipboardList } from "lucide-react";
+import { LayoutGrid, Boxes, ShoppingCart, ClipboardList, User } from "lucide-react";
 
 const ITEMS = [
   { href: "/b2b/dashboard", label: "Dashboard", Icon: LayoutGrid },
   { href: "/b2b/products", label: "Catalog", Icon: Boxes },
   { href: "/b2b/cart", label: "Bulk cart", Icon: ShoppingCart },
-  { href: "/b2b/orders", label: "Orders", Icon: ClipboardList }
+  { href: "/b2b/orders", label: "Orders", Icon: ClipboardList },
+  { href: "/b2b/account", label: "Account", Icon: User }
 ];
 
 export function B2BSidebar() {

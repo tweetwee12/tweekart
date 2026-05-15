@@ -1,12 +1,38 @@
 "use client";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { Search, Building2, Package, User, ShoppingCart, LogIn, LogOut } from "lucide-react";
+import {
+  Search, Building2, Package, User, ShoppingCart, LogIn, LogOut,
+  LayoutGrid, Store, Briefcase, BadgeDollarSign
+} from "lucide-react";
 import { useCart } from "@/features/cart/CartProvider";
+
+type Role = "customer" | "seller" | "b2b_buyer" | "agent" | "admin" | null;
+
+const PANEL: Record<Exclude<Role, null | "customer">, { href: string; label: string; Icon: typeof Store }> = {
+  admin:      { href: "/admin",            label: "Admin",  Icon: LayoutGrid },
+  seller:     { href: "/seller/dashboard", label: "Seller", Icon: Store },
+  b2b_buyer:  { href: "/b2b/dashboard",    label: "B2B",    Icon: Briefcase },
+  agent:      { href: "/agent/dashboard",  label: "Agent",  Icon: BadgeDollarSign }
+};
 
 export function TopNav() {
   const { cart, openDrawer, isAuth } = useCart();
   const itemCount = cart.lines.reduce((n, l) => n + l.qty, 0);
+  const [role, setRole] = useState<Role>(null);
+
+  useEffect(() => {
+    if (!isAuth) { setRole(null); return; }
+    let abort = false;
+    fetch("/api/me", { cache: "no-store" })
+      .then(r => r.json())
+      .then(d => { if (!abort) setRole((d?.role as Role) ?? "customer"); })
+      .catch(() => {});
+    return () => { abort = true; };
+  }, [isAuth]);
+
+  const panel = role && role !== "customer" ? PANEL[role] : null;
 
   return (
     <header className="sticky top-0 z-50 bg-white border-b border-ink-200 shadow-xs">
@@ -68,12 +94,22 @@ export function TopNav() {
               </span>
             )}
           </button>
-          <Link
-            href="/seller/onboarding"
-            className="bg-orange-500 text-white px-3.5 py-2 rounded-pill text-[13px] font-bold shadow-orange hover:bg-orange-600 transition-colors"
-          >
-            Sell on Tweekart
-          </Link>
+          {panel ? (
+            <Link
+              href={panel.href}
+              className="inline-flex items-center gap-1.5 bg-navy-800 text-white px-3.5 py-2 rounded-pill text-[13px] font-bold hover:bg-navy-700 transition-colors"
+            >
+              <panel.Icon size={14} strokeWidth={2} />
+              {panel.label} panel
+            </Link>
+          ) : (
+            <Link
+              href="/seller/apply"
+              className="bg-orange-500 text-white px-3.5 py-2 rounded-pill text-[13px] font-bold shadow-orange hover:bg-orange-600 transition-colors"
+            >
+              Sell on Tweekart
+            </Link>
+          )}
         </nav>
       </div>
     </header>

@@ -14,12 +14,25 @@ export function CategoryCards({ p }: { p: CategoryCardsPayload }) {
             <Link
               key={c.slug}
               href={c.href}
-              className="snap-start shrink-0 w-[120px] md:w-auto flex flex-col items-center gap-2.5 py-5 px-2 bg-white border border-ink-100 rounded-lg hover:-translate-y-0.5 hover:shadow-md hover:border-orange-200 transition-all duration-[180ms]"
+              className="snap-start shrink-0 w-[120px] md:w-auto flex flex-col items-center gap-2 group"
             >
-              <div className="w-12 h-12 rounded-lg bg-orange-50 text-orange-600 flex items-center justify-center">
-                <Icon size={22} strokeWidth={1.75} />
+              <div
+                className="w-full aspect-[4/5] overflow-hidden bg-orange-50 flex items-center justify-center transition-transform duration-[180ms] group-hover:-translate-y-0.5 group-hover:shadow-md"
+                style={{ borderRadius: "9999px 9999px 14px 14px" }}
+              >
+                {c.image_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={c.image_url}
+                    alt={c.name}
+                    className="w-full h-full object-cover"
+                    loading="lazy"
+                  />
+                ) : (
+                  <Icon size={36} strokeWidth={1.5} className="text-orange-600" />
+                )}
               </div>
-              <span className="text-[13px] font-semibold text-center">{c.name}</span>
+              <span className="text-[13px] font-semibold text-center text-ink-900">{c.name}</span>
             </Link>
           );
         })}

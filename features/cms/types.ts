@@ -1,15 +1,24 @@
+export type HeroSlide = {
+  image_url: string;
+  href: string;
+  alt?: string;
+};
+
 export type HeroPayload = {
   eyebrow?: string;
-  title: string;
+  title?: string;
   title_accent?: string;
   subtitle?: string;
-  cta_label: string;
-  cta_href: string;
+  cta_label?: string;
+  cta_href?: string;
   secondary_label?: string;
   secondary_href?: string;
-  media_kind: "image" | "video";
-  media_url: string;
+  media_kind?: "image" | "video";
+  media_url?: string;
   poster_url?: string;
+  // When present, hero renders as a Flipkart/Amazon-style image carousel
+  // and ignores the legacy title/subtitle/cta fields.
+  slides?: HeroSlide[];
 };
 
 export type CategoryCardsPayload = {
@@ -50,6 +59,10 @@ export type ServiceHighlightsPayload = {
   items: Array<{ icon: string; title: string; subtitle: string }>;
 };
 
+export type DualBannerPayload = {
+  banners: Array<{ image_url: string; href: string; alt?: string }>;
+};
+
 export type CmsSection =
   | { id: string; position: number; kind: "hero"; payload: HeroPayload }
   | { id: string; position: number; kind: "category_strip"; payload: CategoryCardsPayload }
@@ -57,4 +70,5 @@ export type CmsSection =
   | { id: string; position: number; kind: "flash_sale"; payload: FlashSalePayload }
   | { id: string; position: number; kind: "brand_spotlight"; payload: BrandSpotlightPayload }
   | { id: string; position: number; kind: "testimonials"; payload: TestimonialsPayload }
-  | { id: string; position: number; kind: "service_highlights"; payload: ServiceHighlightsPayload };
+  | { id: string; position: number; kind: "service_highlights"; payload: ServiceHighlightsPayload }
+  | { id: string; position: number; kind: "dual_banner"; payload: DualBannerPayload };

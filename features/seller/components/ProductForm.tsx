@@ -8,11 +8,21 @@ import { validateProductDraft } from "../types";
 
 type Props = {
   existing?: SellerProduct & { description: string; specs: Record<string, string>; b2b_moq: number | null; category_slug: string };
+  /** Where to POST a brand-new draft. Defaults to seller route. */
+  createUrl?: string;
+  /** Where to navigate after a successful save. Defaults to seller list. */
+  redirectTo?: string;
+  /** Override the primary button label for a non-seller surface (e.g. admin). */
+  submitLabel?: string;
+  /** Helper sentence shown beneath the form. */
+  helperText?: string;
 };
 
-export function ProductForm({ existing }: Props) {
+export function ProductForm({ existing, createUrl, redirectTo, submitLabel, helperText }: Props) {
   const router = useRouter();
   const isResubmit = !!existing;
+  const targetCreateUrl = createUrl ?? "/api/seller/products";
+  const targetRedirect = redirectTo ?? "/seller/products";
   const rejectedReason = existing?.rejection_reason ?? null;
 
   const [draft, setDraft] = useState({
@@ -97,7 +107,7 @@ export function ProductForm({ existing }: Props) {
       return;
     }
     setPending(true);
-    const url = isResubmit ? `/api/seller/products/${existing!.id}` : "/api/seller/products";
+    const url = isResubmit ? `/api/seller/products/${existing!.id}` : targetCreateUrl;
     const method = isResubmit ? "PATCH" : "POST";
     const res = await fetch(url, {
       method,
@@ -111,7 +121,7 @@ export function ProductForm({ existing }: Props) {
       else setServerError("Couldn't save the listing.");
       return;
     }
-    router.push("/seller/products");
+    router.push(targetRedirect);
     router.refresh();
   }
 
@@ -268,18 +278,18 @@ export function ProductForm({ existing }: Props) {
           disabled={pending}
           className="h-12 px-6 rounded-md bg-orange-500 text-white font-semibold shadow-orange disabled:opacity-50 hover:bg-orange-600"
         >
-          {pending ? "Saving…" : isResubmit ? "Resubmit for review" : "Submit for review"}
+          {pending ? "Saving…" : isResubmit ? "Resubmit for review" : (submitLabel ?? "Submit for review")}
         </button>
         <button
           type="button"
-          onClick={() => router.push("/seller/products")}
+          onClick={() => router.push(targetRedirect)}
           className="h-12 px-5 rounded-md border border-ink-300 font-semibold hover:bg-ink-100"
         >
           Cancel
         </button>
       </div>
       <p className="text-[12px] text-ink-500">
-        New listings are reviewed by admin. They stay invisible to buyers until approved.
+        {helperText ?? "New listings are reviewed by admin. They stay invisible to buyers until approved."}
       </p>
     </form>
   );

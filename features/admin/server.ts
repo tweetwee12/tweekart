@@ -1,6 +1,10 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 import { presignDownload } from "@/lib/r2";
+import type { AdminUserRow, UserRole, UserStatus } from "./users";
+export { USER_ROLES, USER_STATUSES } from "./users";
+export type { AdminUserRow, UserRole, UserStatus } from "./users";
 
 const ALLOWED_ORDER_STATUSES = [
   "placed",
@@ -36,7 +40,10 @@ export async function getAdminDashboard() {
     ordersAwaitingPay,
     productsPending,
     sellerAppsPending,
-    b2bAwaiting
+    b2bAwaiting,
+    b2bAppsPending,
+    reviewsPending,
+    returnsRequested
   ] = await Promise.all([
     sb.from("orders").select("total").gte("placed_at", startToday.toISOString()).eq("payment_status", "paid"),
     sb.from("orders").select("total").gte("placed_at", startWeek.toISOString()).eq("payment_status", "paid"),
@@ -46,7 +53,10 @@ export async function getAdminDashboard() {
     sb.from("orders").select("id", { count: "exact", head: true }).eq("status", "pending_payment"),
     sb.from("products").select("id", { count: "exact", head: true }).eq("approval_status", "pending"),
     sb.from("seller_applications").select("id", { count: "exact", head: true }).eq("status", "pending"),
-    sb.from("b2b_orders").select("id", { count: "exact", head: true }).eq("status", "verification_pending")
+    sb.from("b2b_orders").select("id", { count: "exact", head: true }).eq("status", "verification_pending"),
+    sb.from("user_profiles").select("user_id", { count: "exact", head: true }).eq("role", "b2b_buyer").eq("b2b_verified", false),
+    sb.from("reviews").select("id", { count: "exact", head: true }).eq("status", "pending"),
+    sb.from("returns").select("id", { count: "exact", head: true }).eq("status", "requested")
   ]);
 
   const sumTotal = (rows: { total: number }[] | null) => (rows ?? []).reduce((s, r) => s + r.total, 0);
@@ -65,7 +75,10 @@ export async function getAdminDashboard() {
     alerts: {
       products_pending: productsPending.count ?? 0,
       seller_applications_pending: sellerAppsPending.count ?? 0,
-      b2b_awaiting_verification: b2bAwaiting.count ?? 0
+      b2b_awaiting_verification: b2bAwaiting.count ?? 0,
+      b2b_applications_pending: b2bAppsPending.count ?? 0,
+      reviews_pending: reviewsPending.count ?? 0,
+      returns_requested: returnsRequested.count ?? 0
     }
   };
 }
@@ -103,6 +116,94 @@ export async function getAdminProduct(id: string) {
     .eq("id", id)
     .maybeSingle();
   return data;
+}
+
+// ----------- Admin-owned product creation -------------------------------
+
+const PLATFORM_SELLER_BUSINESS_NAME = "Tweekart Platform";
+
+// Returns the user_id of the shared platform "seller" row used as the owner
+// for admin-created products. Bootstraps the row on first call using the
+// calling admin's user_id. Subsequent calls reuse the same row.
+async function getOrCreatePlatformSellerId(adminUserId: string): Promise<string> {
+  const sb = await supabaseServer();
+  const { data: existing } = await sb
+    .from("sellers")
+    .select("user_id")
+    .eq("business_name", PLATFORM_SELLER_BUSINESS_NAME)
+    .maybeSingle();
+  if (existing?.user_id) return existing.user_id as string;
+
+  const { error } = await sb.from("sellers").insert({
+    user_id: adminUserId,
+    business_name: PLATFORM_SELLER_BUSINESS_NAME,
+    commission_pct: 0
+  });
+  if (error) throw new Error(`platform_seller_bootstrap_failed: ${error.message}`);
+  return adminUserId;
+}
+
+function slugifyForAdmin(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)/g, "")
+    .slice(0, 80);
+}
+
+export async function createAdminProduct(
+  adminUserId: string,
+  draft: {
+    name: string;
+    description: string;
+    category_slug: string;
+    condition: "new" | "refurbished";
+    base_price: number;
+    discount_price?: number | null;
+    stock: number;
+    images: string[];
+    specs: Record<string, string>;
+    b2b_moq?: number | null;
+  }
+): Promise<{ id: string }> {
+  const sb = await supabaseServer();
+  const sellerId = await getOrCreatePlatformSellerId(adminUserId);
+
+  const { data: cat } = await sb
+    .from("categories")
+    .select("id")
+    .eq("slug", draft.category_slug)
+    .maybeSingle();
+
+  const price = draft.discount_price ?? draft.base_price;
+  const slug = `${slugifyForAdmin(draft.name)}-${Math.random().toString(36).slice(2, 8)}`;
+  const now = new Date().toISOString();
+
+  const { data, error } = await sb
+    .from("products")
+    .insert({
+      seller_id: sellerId,
+      slug,
+      name: draft.name,
+      description: draft.description,
+      category_id: cat?.id ?? null,
+      condition: draft.condition,
+      price,
+      mrp: draft.base_price,
+      stock: draft.stock,
+      images: draft.images,
+      specs: draft.specs,
+      b2b_moq: draft.b2b_moq ?? null,
+      b2b_available: draft.b2b_moq != null,
+      approval_status: "approved",
+      visible: true,
+      submitted_at: now
+    })
+    .select("id")
+    .single();
+  if (error || !data) throw error ?? new Error("insert_failed");
+
+  return { id: data.id };
 }
 
 // ----------- Sellers -----------------------------------------------------
@@ -249,4 +350,329 @@ export async function listBanners() {
     .order("placement", { ascending: true })
     .order("position", { ascending: true });
   return data ?? [];
+}
+
+// ----------- Users -------------------------------------------------------
+
+export async function listAdminUsers(opts: {
+  role?: UserRole | "all";
+  status?: UserStatus | "all";
+  q?: string;
+} = {}): Promise<AdminUserRow[]> {
+  const sb = await supabaseServer();
+  const admin = supabaseAdmin();
+
+  let pq = sb
+    .from("user_profiles")
+    .select("user_id, role, status, b2b_verified, created_at")
+    .order("created_at", { ascending: false })
+    .limit(200);
+  if (opts.role && opts.role !== "all") pq = pq.eq("role", opts.role);
+  if (opts.status && opts.status !== "all") pq = pq.eq("status", opts.status);
+  const { data: profiles, error } = await pq;
+  if (error) throw error;
+
+  // Pull emails / last sign-in from auth.users via the service role.
+  const { data: authPage } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+  const byId = new Map<string, { email: string | null; last_sign_in_at: string | null }>();
+  for (const u of authPage?.users ?? []) {
+    byId.set(u.id, { email: u.email ?? null, last_sign_in_at: u.last_sign_in_at ?? null });
+  }
+
+  const rows: AdminUserRow[] = (profiles ?? []).map(p => ({
+    user_id: p.user_id,
+    email: byId.get(p.user_id)?.email ?? null,
+    last_sign_in_at: byId.get(p.user_id)?.last_sign_in_at ?? null,
+    role: p.role as UserRole,
+    status: p.status as UserStatus,
+    b2b_verified: !!p.b2b_verified,
+    created_at: p.created_at
+  }));
+
+  const term = opts.q?.trim().toLowerCase();
+  if (!term) return rows;
+  return rows.filter(r => r.email?.toLowerCase().includes(term) || r.user_id.toLowerCase().includes(term));
+}
+
+// ----------- Coupons -----------------------------------------------------
+
+export type CouponKind = "percent" | "flat" | "free_shipping";
+
+export type AdminCouponRow = {
+  id: string;
+  code: string;
+  kind: CouponKind;
+  value: number;
+  min_subtotal: number;
+  max_discount: number | null;
+  valid_from: string | null;
+  valid_to: string | null;
+  usage_limit: number | null;
+  per_user_limit: number;
+  first_order_only: boolean;
+  active: boolean;
+  created_at: string;
+  redemptions: number;
+};
+
+export async function listCoupons(): Promise<AdminCouponRow[]> {
+  const sb = await supabaseServer();
+  const { data, error } = await sb
+    .from("coupons")
+    .select("id, code, kind, value, min_subtotal, max_discount, valid_from, valid_to, usage_limit, per_user_limit, first_order_only, active, created_at")
+    .order("created_at", { ascending: false })
+    .limit(200);
+  if (error) throw error;
+
+  const coupons = data ?? [];
+  if (coupons.length === 0) return [];
+
+  // Tally redemptions per coupon
+  const { data: reds } = await sb
+    .from("coupon_redemptions")
+    .select("coupon_id");
+  const tally = new Map<string, number>();
+  for (const r of reds ?? []) {
+    tally.set(r.coupon_id as string, (tally.get(r.coupon_id as string) ?? 0) + 1);
+  }
+
+  return coupons.map(c => ({
+    id: c.id,
+    code: c.code,
+    kind: c.kind as CouponKind,
+    value: c.value,
+    min_subtotal: c.min_subtotal,
+    max_discount: c.max_discount,
+    valid_from: c.valid_from,
+    valid_to: c.valid_to,
+    usage_limit: c.usage_limit,
+    per_user_limit: c.per_user_limit,
+    first_order_only: c.first_order_only,
+    active: c.active,
+    created_at: c.created_at,
+    redemptions: tally.get(c.id) ?? 0
+  }));
+}
+
+// ----------- Returns -----------------------------------------------------
+
+export type ReturnStatus = "requested" | "approved" | "rejected" | "received" | "refunded";
+
+export type AdminReturnRow = {
+  id: string;
+  status: ReturnStatus;
+  reason: string;
+  refund_amount: number | null;
+  reviewer_note: string | null;
+  created_at: string;
+  decided_at: string | null;
+  received_at: string | null;
+  refunded_at: string | null;
+  order: {
+    id: string;
+    order_no: string;
+    total: number;
+    status: string;
+    payment_status: string;
+  } | null;
+  user_email: string | null;
+};
+
+export async function listAdminReturns(
+  status: ReturnStatus | "all" = "requested"
+): Promise<AdminReturnRow[]> {
+  const sb = await supabaseServer();
+  let q = sb
+    .from("returns")
+    .select(`
+      id, status, reason, refund_amount, reviewer_note,
+      created_at, decided_at, received_at, refunded_at, user_id,
+      order:orders(id, order_no, total, status, payment_status)
+    `)
+    .order("created_at", { ascending: false })
+    .limit(200);
+  if (status !== "all") q = q.eq("status", status);
+  const { data, error } = await q;
+  if (error) throw error;
+
+  const rows = (data ?? []) as Array<{
+    id: string; status: ReturnStatus; reason: string;
+    refund_amount: number | null; reviewer_note: string | null;
+    created_at: string; decided_at: string | null;
+    received_at: string | null; refunded_at: string | null; user_id: string;
+    order: { id: string; order_no: string; total: number; status: string; payment_status: string }
+         | { id: string; order_no: string; total: number; status: string; payment_status: string }[]
+         | null;
+  }>;
+
+  const admin = supabaseAdmin();
+  const { data: authPage } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+  const emailById = new Map<string, string | null>(
+    (authPage?.users ?? []).map(u => [u.id, u.email ?? null])
+  );
+
+  return rows.map(r => {
+    const order = Array.isArray(r.order) ? r.order[0] ?? null : r.order;
+    return {
+      id: r.id,
+      status: r.status,
+      reason: r.reason,
+      refund_amount: r.refund_amount,
+      reviewer_note: r.reviewer_note,
+      created_at: r.created_at,
+      decided_at: r.decided_at,
+      received_at: r.received_at,
+      refunded_at: r.refunded_at,
+      order,
+      user_email: emailById.get(r.user_id) ?? null
+    };
+  });
+}
+
+// ----------- Reviews moderation -----------------------------------------
+
+export type AdminReviewRow = {
+  id: string;
+  rating: number;
+  title: string | null;
+  body: string | null;
+  status: "pending" | "approved" | "rejected";
+  verified_purchase: boolean;
+  created_at: string;
+  product: { id: string; slug: string; name: string } | null;
+  user_email: string | null;
+  user_id: string;
+};
+
+export async function listAdminReviews(
+  status: "pending" | "approved" | "rejected" | "all" = "pending"
+): Promise<AdminReviewRow[]> {
+  const sb = await supabaseServer();
+  let q = sb
+    .from("reviews")
+    .select(`
+      id, rating, title, body, status, verified_purchase, created_at, user_id,
+      product:products(id, slug, name)
+    `)
+    .order("created_at", { ascending: false })
+    .limit(200);
+  if (status !== "all") q = q.eq("status", status);
+  const { data, error } = await q;
+  if (error) throw error;
+
+  const rows = (data ?? []) as Array<{
+    id: string; rating: number; title: string | null; body: string | null;
+    status: "pending" | "approved" | "rejected"; verified_purchase: boolean;
+    created_at: string; user_id: string;
+    product: { id: string; slug: string; name: string } | { id: string; slug: string; name: string }[] | null;
+  }>;
+
+  const admin = supabaseAdmin();
+  const { data: authPage } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+  const emailById = new Map<string, string | null>(
+    (authPage?.users ?? []).map(u => [u.id, u.email ?? null])
+  );
+
+  return rows.map(r => {
+    const product = Array.isArray(r.product) ? r.product[0] ?? null : r.product;
+    return {
+      id: r.id,
+      rating: r.rating,
+      title: r.title,
+      body: r.body,
+      status: r.status,
+      verified_purchase: r.verified_purchase,
+      created_at: r.created_at,
+      product,
+      user_id: r.user_id,
+      user_email: emailById.get(r.user_id) ?? null
+    };
+  });
+}
+
+// ----------- B2B applications -------------------------------------------
+
+export type B2BApplicationRow = {
+  user_id: string;
+  email: string | null;
+  status: "pending" | "verified";
+  applied_at: string;
+  verified_at: string | null;
+};
+
+export async function listB2BApplications(
+  status: "pending" | "verified" | "all" = "pending"
+): Promise<B2BApplicationRow[]> {
+  const sb = await supabaseServer();
+  let q = sb
+    .from("user_profiles")
+    .select("user_id, b2b_verified, created_at")
+    .eq("role", "b2b_buyer")
+    .order("created_at", { ascending: false })
+    .limit(200);
+  if (status === "pending") q = q.eq("b2b_verified", false);
+  else if (status === "verified") q = q.eq("b2b_verified", true);
+  const { data, error } = await q;
+  if (error) throw error;
+
+  const admin = supabaseAdmin();
+  const { data: authPage } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+  const authById = new Map(
+    (authPage?.users ?? []).map(u => [u.id, { email: u.email ?? null, created_at: u.created_at }])
+  );
+
+  return (data ?? []).map(p => ({
+    user_id: p.user_id,
+    email: authById.get(p.user_id)?.email ?? null,
+    status: p.b2b_verified ? "verified" : "pending",
+    applied_at: p.created_at,
+    verified_at: null
+  }));
+}
+
+// ----------- Audit log ---------------------------------------------------
+
+export type AuditLogRow = {
+  id: string;
+  actor_user_id: string;
+  actor_email: string | null;
+  entity_type: string;
+  entity_id: string | null;
+  action: string;
+  payload: Record<string, unknown>;
+  created_at: string;
+};
+
+export async function listAuditLogs(opts: {
+  entity_type?: string;
+  action?: string;
+  limit?: number;
+} = {}): Promise<AuditLogRow[]> {
+  const sb = await supabaseServer();
+  let q = sb
+    .from("audit_logs")
+    .select("id, actor_user_id, entity_type, entity_id, action, payload, created_at")
+    .order("created_at", { ascending: false })
+    .limit(opts.limit ?? 100);
+  if (opts.entity_type) q = q.eq("entity_type", opts.entity_type);
+  if (opts.action) q = q.eq("action", opts.action);
+  const { data, error } = await q;
+  if (error) throw error;
+
+  const admin = supabaseAdmin();
+  const { data: authPage } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+  const emailById = new Map<string, string | null>(
+    (authPage?.users ?? []).map(u => [u.id, u.email ?? null])
+  );
+
+  return (data ?? []).map(r => ({
+    id: r.id,
+    actor_user_id: r.actor_user_id,
+    actor_email: emailById.get(r.actor_user_id) ?? null,
+    entity_type: r.entity_type,
+    entity_id: r.entity_id,
+    action: r.action,
+    payload: (r.payload ?? {}) as Record<string, unknown>,
+    created_at: r.created_at
+  }));
 }

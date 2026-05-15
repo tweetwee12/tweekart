@@ -153,6 +153,65 @@ export async function getDashboardSummary(userId: string) {
   };
 }
 
+// ----------- Account ---------------------------------------------------
+
+export type B2BAccountManager = { name: string; email: string; phone: string } | null;
+
+export type B2BAccountSummary = {
+  email: string | null;
+  status: string;
+  verified: boolean;
+  joined_at: string | null;
+  account_manager: B2BAccountManager;
+  referral_code: string | null;
+  orders_count: number;
+  lifetime_value: number;
+};
+
+const DEFAULT_AM: NonNullable<B2BAccountManager> = {
+  name: "Tweekart Business Team",
+  email: "b2b@tweekart.com",
+  phone: "+91 80 0000 0000"
+};
+
+export async function getBuyerAccount(userId: string): Promise<B2BAccountSummary> {
+  const sb = await supabaseServer();
+
+  const { data: profile } = await sb
+    .from("user_profiles")
+    .select("status, b2b_verified, b2b_account_manager, created_at")
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  const { data: { user } } = await sb.auth.getUser();
+
+  const { data: ref } = await sb
+    .from("agent_referrals")
+    .select("referral_code")
+    .eq("buyer_id", userId)
+    .maybeSingle();
+
+  const { data: orders } = await sb
+    .from("b2b_orders")
+    .select("total")
+    .eq("user_id", userId);
+
+  const lifetime_value = (orders ?? []).reduce((s, o: { total: number }) => s + o.total, 0);
+
+  const am = (profile?.b2b_account_manager ?? null) as B2BAccountManager;
+
+  return {
+    email: user?.email ?? null,
+    status: profile?.status ?? "active",
+    verified: !!profile?.b2b_verified,
+    joined_at: profile?.created_at ?? null,
+    account_manager: am ?? DEFAULT_AM,
+    referral_code: ref?.referral_code ?? null,
+    orders_count: (orders ?? []).length,
+    lifetime_value
+  };
+}
+
 // Used by the reorder flow — validates each item against current B2B catalog
 // state (approved + visible + b2b_available + stock) and returns issues alongside the upserts.
 export async function reorderIntoCart(

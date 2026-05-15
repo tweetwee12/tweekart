@@ -511,6 +511,32 @@ create table if not exists b2b_payment_receipts (
 create index if not exists idx_b2b_receipts_order on b2b_payment_receipts (order_id);
 
 -- =========================================================================
+-- Returns & refunds.
+-- A buyer files a return on a delivered B2C order. Admin walks it through:
+-- requested → approved → received (item arrived at warehouse) → refunded.
+-- 'rejected' is terminal from requested. Every transition is audit-logged.
+-- =========================================================================
+
+create table if not exists returns (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null references orders(id) on delete cascade,
+  user_id uuid not null,
+  reason text not null,
+  status text not null default 'requested',
+    -- 'requested' | 'approved' | 'rejected' | 'received' | 'refunded'
+  refund_amount integer,                  -- paise; locked when approved/refunded
+  reviewer_note text,
+  created_at timestamptz not null default now(),
+  decided_at timestamptz,
+  received_at timestamptz,
+  refunded_at timestamptz
+);
+
+create index if not exists idx_returns_status on returns (status, created_at desc);
+create index if not exists idx_returns_order on returns (order_id);
+create index if not exists idx_returns_user on returns (user_id, created_at desc);
+
+-- =========================================================================
 -- Row-level security.
 --
 -- This app does ALL authorization in the service layer (requireAdmin,

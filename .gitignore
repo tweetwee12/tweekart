@@ -13,3 +13,5 @@ next-env.d.ts
 
 # local DB migration tooling — never commit
 _dbtools/
+
+.vercel

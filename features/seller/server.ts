@@ -321,6 +321,109 @@ export async function listPayouts(sellerId: string): Promise<Payout[]> {
   return (data ?? []) as Payout[];
 }
 
+// ----------- Account & bank ---------------------------------------------
+
+export type SellerBankAccount = {
+  id: string;
+  beneficiary_name: string;
+  account_number: string;
+  ifsc: string;
+  bank_name: string;
+  branch: string | null;
+};
+
+export type SellerAccountSummary = {
+  business_name: string;
+  commission_pct: number;
+  status: string;
+  email: string | null;
+  gst_number: string | null;
+  bank_account: SellerBankAccount | null;
+};
+
+export async function getSellerAccount(userId: string): Promise<SellerAccountSummary> {
+  const sb = await supabaseServer();
+
+  const { data: sellerRow } = await sb
+    .from("sellers")
+    .select(`
+      user_id, business_name, commission_pct, default_payout_account_id,
+      profile:user_profiles!inner(status)
+    `)
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  const { data: app } = await sb
+    .from("seller_applications")
+    .select("gst_number")
+    .eq("user_id", userId)
+    .eq("status", "approved")
+    .order("reviewed_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const { data: authUser } = await sb.auth.getUser();
+
+  let bank_account: SellerBankAccount | null = null;
+  const bankId = (sellerRow as { default_payout_account_id?: string | null } | null)?.default_payout_account_id ?? null;
+  if (bankId) {
+    const { data: bank } = await sb
+      .from("bank_accounts")
+      .select("id, beneficiary_name, account_number, ifsc, bank_name, branch")
+      .eq("id", bankId)
+      .maybeSingle();
+    bank_account = (bank ?? null) as SellerBankAccount | null;
+  }
+
+  const rawProfile = (sellerRow as unknown as { profile?: { status: string } | Array<{ status: string }> | null })?.profile;
+  const profile = Array.isArray(rawProfile) ? (rawProfile[0] ?? null) : (rawProfile ?? null);
+
+  return {
+    business_name: (sellerRow as { business_name?: string } | null)?.business_name ?? "",
+    commission_pct: (sellerRow as { commission_pct?: number } | null)?.commission_pct ?? 12,
+    status: profile?.status ?? "active",
+    email: authUser?.user?.email ?? null,
+    gst_number: app?.gst_number ?? null,
+    bank_account
+  };
+}
+
+export async function upsertSellerBankAccount(
+  userId: string,
+  body: { beneficiary_name: string; account_number: string; ifsc: string; bank_name: string; branch?: string | null }
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const sb = await supabaseServer();
+  // Confirm the requester is actually a seller record.
+  const { data: seller } = await sb
+    .from("sellers")
+    .select("user_id")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (!seller) return { ok: false, reason: "not_a_seller" };
+
+  const { data: bank, error: bErr } = await sb
+    .from("bank_accounts")
+    .insert({
+      beneficiary_name: body.beneficiary_name,
+      account_number: body.account_number,
+      ifsc: body.ifsc,
+      bank_name: body.bank_name,
+      branch: body.branch ?? null,
+      active: true
+    })
+    .select("id")
+    .single();
+  if (bErr || !bank) return { ok: false, reason: bErr?.message ?? "insert_failed" };
+
+  const { error: uErr } = await sb
+    .from("sellers")
+    .update({ default_payout_account_id: bank.id })
+    .eq("user_id", userId);
+  if (uErr) return { ok: false, reason: uErr.message };
+
+  return { ok: true };
+}
+
 // ----------- Seller application ------------------------------------------
 
 export async function submitSellerApplication(
