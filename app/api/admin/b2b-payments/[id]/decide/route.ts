@@ -40,12 +40,23 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       .from("b2b_orders")
       .update({ status: "payment_verified", verified_at: now })
       .eq("id", receipt.order_id);
+    // PRD §14.5 — payment verification creates the referring agent's
+    // *pending* earn entry. It flips to confirmed only on delivery.
+    await sb.rpc("credit_agent_referral_pending", { p_b2b_order_id: receipt.order_id });
   } else {
     await sb
       .from("b2b_payment_receipts")
       .update({ status: "rejected", reviewer_note: reason, reviewed_at: now })
       .eq("id", id);
     await sb.from("b2b_orders").update({ status: "rejected" }).eq("id", receipt.order_id);
+    // If a previous verify already credited the agent (rare but possible if
+    // the receipt was re-verified then rejected), reverse it.
+    await sb.rpc("reverse_agent_referral", {
+      p_b2b_order_id: receipt.order_id,
+      p_note: `Payment receipt rejected: ${reason}`
+    });
+    // Restore stock that was reserved at order creation.
+    await sb.rpc("restore_b2b_order_stock", { p_b2b_order_id: receipt.order_id });
   }
 
   await writeAuditLog({

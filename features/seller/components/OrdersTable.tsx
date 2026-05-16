@@ -1,11 +1,12 @@
 "use client";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { SellerOrderItem } from "../types";
+import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
+import type { SellerOrder, SellerOrderStatus, SellerReturnStatus } from "../types";
 import { OrderStatusBadge } from "./StatusBadge";
 import { rupees } from "@/lib/format";
 
-const NEXT_BY_STATUS: Record<SellerOrderItem["status"], { next: SellerOrderItem["status"]; label: string } | null> = {
+const NEXT_BY_STATUS: Record<SellerOrderStatus, { next: SellerOrderStatus; label: string } | null> = {
   placed: { next: "confirmed", label: "Confirm" },
   confirmed: { next: "packed", label: "Mark as packed" },
   packed: { next: "shipped", label: "Mark as shipped" },
@@ -14,12 +15,31 @@ const NEXT_BY_STATUS: Record<SellerOrderItem["status"], { next: SellerOrderItem[
   cancelled: null
 };
 
-export function OrdersTable({ items, suspended }: { items: SellerOrderItem[]; suspended: boolean }) {
+const RETURN_COPY: Record<SellerReturnStatus, { label: string; tone: string } | null> = {
+  none:      null,
+  requested: { label: "Return requested", tone: "bg-warning-50 text-warning-700" },
+  approved:  { label: "Return approved",  tone: "bg-warning-50 text-warning-700" },
+  received:  { label: "Return received",  tone: "bg-info-50 text-info-700" },
+  refunded:  { label: "Refunded",         tone: "bg-danger-50 text-danger-700" },
+  rejected:  { label: "Return rejected",  tone: "bg-ink-100 text-ink-700" }
+};
+
+export function OrdersTable({ items, suspended }: { items: SellerOrder[]; suspended: boolean }) {
   const router = useRouter();
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
 
-  async function advance(orderId: string, next: SellerOrderItem["status"]) {
+  function toggle(id: string) {
+    setExpanded(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  async function advance(orderId: string, next: SellerOrderStatus) {
     setPendingId(orderId);
     setError(null);
     const res = await fetch(`/api/seller/orders/${orderId}/fulfill`, {
@@ -50,9 +70,9 @@ export function OrdersTable({ items, suspended }: { items: SellerOrderItem[]; su
       <table className="w-full text-sm">
         <thead className="bg-ink-100 text-[12px] uppercase tracking-wider text-ink-600">
           <tr>
+            <th className="text-left px-4 py-2.5 w-8"></th>
             <th className="text-left px-4 py-2.5">Order</th>
-            <th className="text-left px-4 py-2.5">Item</th>
-            <th className="text-right px-4 py-2.5">Qty</th>
+            <th className="text-left px-4 py-2.5">Items</th>
             <th className="text-right px-4 py-2.5">Revenue</th>
             <th className="text-left px-4 py-2.5">Status</th>
             <th className="text-left px-4 py-2.5">Ships to</th>
@@ -60,41 +80,95 @@ export function OrdersTable({ items, suspended }: { items: SellerOrderItem[]; su
           </tr>
         </thead>
         <tbody className="divide-y divide-ink-100">
-          {items.map(it => {
-            const action = NEXT_BY_STATUS[it.status];
-            const isPending = pendingId === it.order_id;
+          {items.map(o => {
+            const action = NEXT_BY_STATUS[o.status];
+            const isPending = pendingId === o.order_id;
+            const isOpen = expanded.has(o.order_id);
+            const returnTag = RETURN_COPY[o.return_status];
+            const blockedByReturn = o.return_status !== "none" && o.return_status !== "rejected";
             return (
-              <tr key={it.id}>
-                <td className="px-4 py-3 font-mono text-[12px] text-ink-600">{it.order_no}</td>
-                <td className="px-4 py-3 font-semibold">{it.product_name}</td>
-                <td className="px-4 py-3 text-right" style={{ fontVariantNumeric: "tabular-nums" }}>
-                  {it.qty}
-                </td>
-                <td
-                  className="px-4 py-3 text-right font-semibold"
-                  style={{ fontVariantNumeric: "tabular-nums" }}
-                >
-                  {rupees(it.line_total)}
-                </td>
-                <td className="px-4 py-3">
-                  <OrderStatusBadge status={it.status} />
-                </td>
-                <td className="px-4 py-3 text-ink-700">{it.buyer_city}</td>
-                <td className="px-4 py-3 text-right">
-                  {action ? (
-                    <button
-                      type="button"
-                      disabled={suspended || isPending}
-                      onClick={() => advance(it.order_id, action.next)}
-                      className="px-3 h-9 rounded-md bg-orange-500 text-white text-[13px] font-bold shadow-orange disabled:opacity-50 disabled:cursor-not-allowed hover:bg-orange-600"
-                    >
-                      {isPending ? "…" : action.label}
-                    </button>
-                  ) : (
-                    <span className="text-[12px] text-ink-500">—</span>
-                  )}
-                </td>
-              </tr>
+              <Fragment key={o.order_id}>
+                <tr className="align-top">
+                  <td className="px-4 py-3">
+                    {o.items.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => toggle(o.order_id)}
+                        aria-label={isOpen ? "Collapse items" : "Expand items"}
+                        className="text-ink-500 hover:text-ink-700"
+                      >
+                        {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                      </button>
+                    )}
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="font-mono text-[12px] text-ink-700">{o.order_no}</div>
+                    <div className="text-[11px] text-ink-500 mt-0.5">
+                      {new Date(o.placed_at).toLocaleDateString("en-IN")}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3 font-semibold">
+                    {o.items[0].product_name}
+                    {o.items.length > 1 && (
+                      <span className="text-[12px] text-ink-500 font-normal"> + {o.items.length - 1} more</span>
+                    )}
+                  </td>
+                  <td
+                    className="px-4 py-3 text-right font-semibold"
+                    style={{ fontVariantNumeric: "tabular-nums" }}
+                  >
+                    {rupees(o.total_for_seller)}
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex flex-col gap-1 items-start">
+                      <OrderStatusBadge status={o.status} />
+                      {returnTag && (
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-pill inline-flex items-center gap-1 ${returnTag.tone}`}>
+                          <RotateCcw size={10} strokeWidth={2} />
+                          {returnTag.label}
+                        </span>
+                      )}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3 text-ink-700">{o.buyer_city}</td>
+                  <td className="px-4 py-3 text-right">
+                    {action && !blockedByReturn ? (
+                      <button
+                        type="button"
+                        disabled={suspended || isPending}
+                        onClick={() => advance(o.order_id, action.next)}
+                        className="px-3 h-9 rounded-md bg-orange-500 text-white text-[13px] font-bold shadow-orange disabled:opacity-50 disabled:cursor-not-allowed hover:bg-orange-600"
+                      >
+                        {isPending ? "…" : action.label}
+                      </button>
+                    ) : (
+                      <span className="text-[12px] text-ink-500">—</span>
+                    )}
+                  </td>
+                </tr>
+                {isOpen && o.items.length > 1 && (
+                  <tr className="bg-[var(--bg-page)]">
+                    <td></td>
+                    <td colSpan={6} className="px-4 py-3">
+                      <table className="w-full text-[13px]">
+                        <tbody className="divide-y divide-ink-100">
+                          {o.items.map(line => (
+                            <tr key={line.id}>
+                              <td className="py-1.5 pr-3 text-ink-700">{line.product_name}</td>
+                              <td className="py-1.5 px-3 text-right text-ink-600" style={{ fontVariantNumeric: "tabular-nums" }}>
+                                × {line.qty}
+                              </td>
+                              <td className="py-1.5 pl-3 text-right font-semibold" style={{ fontVariantNumeric: "tabular-nums" }}>
+                                {rupees(line.line_total)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             );
           })}
         </tbody>

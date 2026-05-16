@@ -34,7 +34,23 @@ export type R2PresignedUpload = {
 };
 
 const UPLOAD_URL_TTL = 300; // 5 min — generous for a single PUT, short enough to limit abuse.
-const DOWNLOAD_URL_TTL = 300; // 5 min — admin opens the receipt right after the page loads.
+const DOWNLOAD_URL_TTL = 60; // 1 min — signed URLs are minted per click via the admin route.
+
+// Allowlist of key prefixes that may ever be presigned for download. Anything
+// outside this list is rejected so a future caller (or a path-traversal bug in
+// a key-builder) can't accidentally hand out signed URLs for arbitrary objects.
+// Keep in sync with the upload paths in the API routes.
+export const PRIVATE_DOWNLOAD_PREFIXES = ["b2b-receipts/"] as const;
+
+function assertAllowedPrivateKey(key: string): void {
+  // Reject traversal, absolute paths, and anything outside the allowlist.
+  if (!key || key.includes("..") || key.startsWith("/")) {
+    throw new Error("r2: invalid object key");
+  }
+  if (!PRIVATE_DOWNLOAD_PREFIXES.some(p => key.startsWith(p))) {
+    throw new Error("r2: key not in private download allowlist");
+  }
+}
 
 export function isR2Configured(): boolean {
   return Boolean(ACCOUNT_ID && ACCESS_KEY_ID && SECRET_ACCESS_KEY && PUBLIC_BUCKET && PRIVATE_BUCKET);
@@ -97,8 +113,11 @@ export async function presignUpload(
 }
 
 // Short-lived signed GET URL for a private object (B2B receipts, KYC docs).
-// Call this at request time — never persist the result.
+// Call this at request time — never persist the result. Keys are checked
+// against PRIVATE_DOWNLOAD_PREFIXES so the function can't be used to mint
+// URLs for objects outside the allowlist.
 export async function presignDownload(key: string, expiresIn = DOWNLOAD_URL_TTL): Promise<string> {
+  assertAllowedPrivateKey(key);
   const bucket = bucketFor("private");
   const cmd = new GetObjectCommand({ Bucket: bucket, Key: key });
   return getSignedUrl(client(), cmd, { expiresIn });

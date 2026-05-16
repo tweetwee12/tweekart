@@ -14,7 +14,7 @@ export default async function AgentAccountPage() {
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? "tweekart.in";
   const protocol = h.get("x-forwarded-proto") ?? "https";
   const baseUrl = `${protocol}://${host}`;
-  const shareLink = `${baseUrl}/signup?ref=${encodeURIComponent(acct.referral_code)}`;
+  const shareLink = `${baseUrl}/login?mode=signup&ref=${encodeURIComponent(acct.referral_code)}`;
 
   return (
     <div className="space-y-5">

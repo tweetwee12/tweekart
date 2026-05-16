@@ -9,7 +9,10 @@ function qrUrl(text: string, size = 240): string {
 }
 
 export function ReferralCard({ code, baseUrl }: { code: string; baseUrl: string }) {
-  const link = `${baseUrl}/b2b/apply?ref=${code}`;
+  // Routes through /login?mode=signup so the existing auth UI handles signup,
+  // and the `ref=` param is captured + redeemed via /api/agent/redeem on first
+  // session. See app/login/page.tsx.
+  const link = `${baseUrl}/login?mode=signup&ref=${encodeURIComponent(code)}`;
   const [copied, setCopied] = useState<"code" | "link" | null>(null);
 
   async function copy(value: string, key: "code" | "link") {

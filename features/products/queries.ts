@@ -2,7 +2,7 @@ import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
 import type { ListingFilters, Product } from "@/lib/types";
 
-const PAGE_SIZE = 24;
+export const PAGE_SIZE = 24;
 
 const SELECT = `
   id, slug, name, condition, price, mrp, stock, images, specs, processor,

@@ -37,7 +37,7 @@ export default async function B2BDashboardPage() {
               {data.pending_orders.map(o => (
                 <li key={o.id} className="py-2.5 flex justify-between items-center text-sm">
                   <Link
-                    href={`/b2b/orders/${o.id}/submitted`}
+                    href={`/b2b/orders/${o.id}/invoice`}
                     className="font-mono text-[12px] text-ink-700 hover:text-b2b-500"
                   >
                     {o.order_no}

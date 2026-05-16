@@ -42,7 +42,12 @@ export default async function AgentReferralsPage() {
             )}
             {referrals.map(r => (
               <tr key={r.buyer_id}>
-                <td className="px-4 py-2.5 font-mono text-[12px] text-ink-700">{r.buyer_id}</td>
+                <td className="px-4 py-2.5 text-[13px]">
+                  <span className="font-semibold">Buyer</span>{" "}
+                  <span className="font-mono text-[12px] text-ink-500">
+                    {r.buyer_id.slice(0, 8)}…
+                  </span>
+                </td>
                 <td className="px-4 py-2.5 text-[13px] text-ink-600">
                   {new Date(r.registered_at).toLocaleString("en-IN")}
                 </td>

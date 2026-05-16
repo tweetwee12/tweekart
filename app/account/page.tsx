@@ -70,7 +70,7 @@ export default async function AccountOverview() {
             {recentOrders.map(o => (
               <li key={o.id} className="py-3 flex items-center justify-between gap-4">
                 <div className="min-w-0">
-                  <Link href={`/orders/${o.id}/confirmation`} className="font-semibold hover:text-orange-600">
+                  <Link href={`/account/orders/${o.id}`} className="font-semibold hover:text-orange-600">
                     {o.order_no}
                   </Link>
                   <div className="text-[12px] text-ink-500">

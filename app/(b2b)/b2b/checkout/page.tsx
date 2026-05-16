@@ -10,6 +10,21 @@ import { BankTransferStep } from "@/features/b2b/components/BankTransferStep";
 import { AddressStep } from "@/features/checkout/AddressStep";
 import type { B2BCart } from "@/features/b2b/types";
 
+// Reasons map to the RPC exceptions raised by place_b2b_order
+// (see lib/supabase/migrations/004_b2b_checkout_hardening.sql). The reason
+// is the colon prefix only — features/b2b/checkout.ts strips the uuid suffix.
+const B2B_CHECKOUT_ERROR_COPY: Record<string, string> = {
+  cart_invalid:        "Cart has issues — review above and try again",
+  cart_empty:          "Your cart is empty.",
+  unavailable:         "An item in your cart is no longer available. Refresh the cart and try again.",
+  not_b2b:             "An item is no longer offered for B2B.",
+  insufficient_stock:  "One of the items doesn't have enough stock for your quantity.",
+  below_moq:           "An item is below its minimum order quantity. Increase the qty.",
+  no_matching_tier:    "No price tier matches one of your quantities. Adjust the qty to match a tier band.",
+  address_not_found:   "We can't find the selected delivery address.",
+  not_authenticated:   "Please sign in to continue."
+};
+
 export default function B2BCheckoutPage() {
   const router = useRouter();
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -52,11 +67,7 @@ export default function B2BCheckoutPage() {
     setPending(false);
     if (!data.ok) {
       await refresh();
-      setError(
-        data.reason === "cart_invalid"
-          ? "Cart has issues — review above and try again"
-          : "Couldn't create your order"
-      );
+      setError(B2B_CHECKOUT_ERROR_COPY[data.reason] ?? "Couldn't create your order");
       return;
     }
     setOrderId(data.order.id);

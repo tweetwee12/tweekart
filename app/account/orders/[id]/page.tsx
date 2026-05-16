@@ -1,0 +1,132 @@
+import { notFound } from "next/navigation";
+import Link from "next/link";
+import { ArrowLeft, MapPin } from "lucide-react";
+import { getAuthUserId } from "@/features/cart/server";
+import { getUserOrderDetail } from "@/features/orders/server";
+import { rupees } from "@/lib/format";
+import { OrderActions } from "./actions";
+
+export const dynamic = "force-dynamic";
+
+const statusBadge: Record<string, string> = {
+  pending_payment: "bg-warning-50 text-warning-700",
+  placed:          "bg-warning-50 text-warning-700",
+  confirmed:       "bg-orange-50 text-orange-700",
+  packed:          "bg-orange-50 text-orange-700",
+  shipped:         "bg-navy-50 text-navy-800",
+  delivered:       "bg-success-50 text-success-700",
+  cancelled:       "bg-danger-50 text-danger-700"
+};
+
+export default async function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const userId = await getAuthUserId();
+  if (!userId) return null;
+  const { id } = await params;
+  const order = await getUserOrderDetail(userId, id);
+  if (!order) notFound();
+
+  const returnDeadline = order.return_deadline_iso
+    ? new Date(order.return_deadline_iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
+    : null;
+
+  return (
+    <div className="space-y-5">
+      <Link href="/account/orders" className="inline-flex items-center gap-1 text-[13px] font-semibold text-ink-600 hover:text-orange-600">
+        <ArrowLeft size={14} strokeWidth={2} /> Back to orders
+      </Link>
+
+      <header className="bg-white border border-ink-200 rounded-xl p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <div className="font-mono font-bold text-sm">{order.order_no}</div>
+            <div className="text-[12px] text-ink-500 mt-0.5">
+              {order.placed_at ? new Date(order.placed_at).toLocaleString("en-IN") : "draft"}
+            </div>
+          </div>
+          <span className={`text-[11px] font-bold px-2 py-0.5 rounded-pill ${statusBadge[order.status] ?? "bg-ink-100 text-ink-700"}`}>
+            {order.status.replace("_", " ")}
+          </span>
+        </div>
+
+        <div className="mt-4 grid grid-cols-2 gap-3 text-[12px]">
+          <div>
+            <div className="font-bold uppercase tracking-wider text-ink-600">Payment</div>
+            <div className="text-ink-700 mt-1">
+              {order.payment_method === "cod" ? "Cash on delivery" : "Razorpay"} · {order.payment_status}
+            </div>
+          </div>
+          {order.delivered_at && (
+            <div>
+              <div className="font-bold uppercase tracking-wider text-ink-600">Delivered</div>
+              <div className="text-ink-700 mt-1">
+                {new Date(order.delivered_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <OrderActions
+          orderId={order.id}
+          canCancel={order.can_cancel}
+          returnStatus={order.return_status}
+          returnDeadline={returnDeadline}
+        />
+      </header>
+
+      <section className="bg-white border border-ink-200 rounded-xl p-5">
+        <h2 className="font-display font-extrabold text-base mb-3">Items</h2>
+        <ul className="divide-y divide-ink-100">
+          {order.items.map(it => (
+            <li key={it.product_id} className="py-3 flex items-center gap-4">
+              {it.image && (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img src={it.image} alt="" className="w-14 h-14 rounded-lg object-cover bg-ink-100 shrink-0" />
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="font-semibold truncate">{it.name}</div>
+                <div className="text-[12px] text-ink-500">
+                  {it.brand ? `${it.brand} · ` : ""}
+                  {it.condition === "refurbished" ? "Refurbished" : "New"} · Qty {it.qty}
+                </div>
+              </div>
+              <div className="font-bold shrink-0 tabular-nums">{rupees(it.line_total)}</div>
+            </li>
+          ))}
+        </ul>
+
+        <div className="border-t border-ink-100 mt-3 pt-3 space-y-1 text-sm">
+          <Row label="Subtotal" value={rupees(order.subtotal)} />
+          {order.discount > 0 && <Row label="Discount" value={`− ${rupees(order.discount)}`} muted />}
+          <Row label="Delivery" value={order.delivery_fee === 0 ? "Free" : rupees(order.delivery_fee)} />
+          <Row label="GST" value={rupees(order.tax)} />
+          <div className="flex justify-between items-baseline pt-2 mt-2 border-t border-ink-100">
+            <span className="font-bold">Total</span>
+            <span className="font-display font-extrabold text-xl tabular-nums">{rupees(order.total)}</span>
+          </div>
+        </div>
+      </section>
+
+      <section className="bg-white border border-ink-200 rounded-xl p-5">
+        <h2 className="font-display font-extrabold text-base mb-3 flex items-center gap-2">
+          <MapPin size={16} strokeWidth={1.75} className="text-orange-600" />
+          Delivery address
+        </h2>
+        <div className="text-sm leading-relaxed text-ink-700">
+          <div className="font-semibold text-ink-900">{order.address_snapshot.name}</div>
+          <div>{order.address_snapshot.line1}{order.address_snapshot.line2 ? `, ${order.address_snapshot.line2}` : ""}</div>
+          <div>{order.address_snapshot.city}, {order.address_snapshot.state} {order.address_snapshot.pincode}</div>
+          <div className="text-ink-500 mt-1">{order.address_snapshot.phone}</div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function Row({ label, value, muted }: { label: string; value: string; muted?: boolean }) {
+  return (
+    <div className={`flex justify-between ${muted ? "text-success-700" : "text-ink-700"}`}>
+      <span>{label}</span>
+      <span className="tabular-nums">{value}</span>
+    </div>
+  );
+}

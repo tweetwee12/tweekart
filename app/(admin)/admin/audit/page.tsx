@@ -4,18 +4,22 @@ import { listAuditLogs } from "@/features/admin/server";
 export const dynamic = "force-dynamic";
 
 const ENTITY_TABS: Array<{ value: string; label: string }> = [
-  { value: "all", label: "All" },
-  { value: "product", label: "Products" },
-  { value: "seller", label: "Sellers / users" },
-  { value: "seller_application", label: "Applications" },
-  { value: "order", label: "Orders" },
-  { value: "b2b_order", label: "B2B orders" },
-  { value: "b2b_payment", label: "B2B payments" },
-  { value: "payout", label: "Payouts" },
-  { value: "agent_withdrawal", label: "Agent withdrawals" },
-  { value: "cms_section", label: "CMS" },
-  { value: "banner", label: "Banners" },
-  { value: "refund", label: "Refunds" }
+  { value: "all",                label: "All" },
+  { value: "product",            label: "Products" },
+  { value: "seller",             label: "Sellers / users" },
+  { value: "seller_application", label: "Seller apps" },
+  { value: "b2b_application",    label: "B2B apps" },
+  { value: "order",              label: "Orders" },
+  { value: "b2b_order",          label: "B2B orders" },
+  { value: "b2b_payment",        label: "B2B payments" },
+  { value: "payout",             label: "Payouts" },
+  { value: "agent_withdrawal",   label: "Agent withdrawals" },
+  { value: "return",             label: "Returns" },
+  { value: "refund",             label: "Refunds" },
+  { value: "coupon",             label: "Coupons" },
+  { value: "review",             label: "Reviews" },
+  { value: "cms_section",        label: "CMS" },
+  { value: "banner",             label: "Banners" }
 ];
 
 const actionBadge: Record<string, string> = {
@@ -27,23 +31,46 @@ const actionBadge: Record<string, string> = {
   suspend:           "bg-danger-50 text-danger-700",
   refund_initiated:  "bg-danger-50 text-danger-700",
   banner_delete:     "bg-danger-50 text-danger-700",
+  coupon_delete:     "bg-danger-50 text-danger-700",
   status_override:   "bg-warning-50 text-warning-700",
   process:           "bg-warning-50 text-warning-700",
   cms_toggle:        "bg-ink-100 text-ink-700",
   cms_reorder:       "bg-ink-100 text-ink-700"
 };
 
+function isValidDate(s: string | undefined): s is string {
+  return !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
+}
+
 export default async function AdminAuditPage({
   searchParams
 }: {
-  searchParams: Promise<{ entity?: string }>;
+  searchParams: Promise<{ entity?: string; from?: string; to?: string }>;
 }) {
   const sp = await searchParams;
   const entity = sp.entity ?? "all";
+  const from = isValidDate(sp.from) ? sp.from : undefined;
+  const to   = isValidDate(sp.to)   ? sp.to   : undefined;
+
   const logs = await listAuditLogs({
     entity_type: entity === "all" ? undefined : entity,
+    from,
+    to,
     limit: 200
   });
+
+  // Build the entity-tab href so the date range survives a tab switch.
+  const dateQs = [
+    from ? `from=${from}` : null,
+    to   ? `to=${to}`     : null
+  ].filter(Boolean).join("&");
+  const entityHref = (value: string) => {
+    const params = [
+      value === "all" ? null : `entity=${value}`,
+      dateQs || null
+    ].filter(Boolean).join("&");
+    return params ? `/admin/audit?${params}` : "/admin/audit";
+  };
 
   return (
     <div className="space-y-5">
@@ -60,7 +87,7 @@ export default async function AdminAuditPage({
           return (
             <Link
               key={t.value}
-              href={t.value === "all" ? "/admin/audit" : `/admin/audit?entity=${t.value}`}
+              href={entityHref(t.value)}
               className={`px-4 py-2 text-[13px] font-bold border-b-2 -mb-px ${
                 active ? "border-orange-500 text-navy-800" : "border-transparent text-ink-500 hover:text-ink-700"
               }`}
@@ -71,9 +98,48 @@ export default async function AdminAuditPage({
         })}
       </nav>
 
+      <form method="get" className="flex flex-wrap items-end gap-3 bg-white border border-ink-200 rounded-xl p-4">
+        {entity !== "all" && <input type="hidden" name="entity" value={entity} />}
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-ink-600">From</span>
+          <input
+            type="date"
+            name="from"
+            defaultValue={from ?? ""}
+            className="h-10 px-3 rounded-md border border-ink-200 bg-white text-sm"
+          />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-ink-600">To</span>
+          <input
+            type="date"
+            name="to"
+            defaultValue={to ?? ""}
+            className="h-10 px-3 rounded-md border border-ink-200 bg-white text-sm"
+          />
+        </label>
+        <button
+          type="submit"
+          className="h-10 px-4 rounded-md bg-navy-800 text-white font-bold text-sm hover:bg-navy-700"
+        >
+          Apply
+        </button>
+        {(from || to) && (
+          <Link
+            href={entity === "all" ? "/admin/audit" : `/admin/audit?entity=${entity}`}
+            className="h-10 px-3 inline-flex items-center rounded-md text-sm font-semibold text-ink-700 hover:bg-ink-100"
+          >
+            Clear dates
+          </Link>
+        )}
+        <div className="ml-auto text-[12px] text-ink-500 self-center">
+          {logs.length} {logs.length === 1 ? "entry" : "entries"}
+        </div>
+      </form>
+
       {logs.length === 0 ? (
         <div className="bg-white border border-ink-200 rounded-xl p-8 text-center text-sm text-ink-500">
-          Nothing logged here yet.
+          Nothing logged in this range.
         </div>
       ) : (
         <div className="bg-white border border-ink-200 rounded-xl overflow-hidden">

@@ -78,6 +78,7 @@ export default async function OrderConfirmationPage({ params }: { params: Promis
             <Link
               href={`/account/orders/${order.id}`}
               className="h-12 px-5 inline-flex items-center rounded-md border border-ink-300 font-semibold hover:bg-ink-100"
+              prefetch={false}
             >
               View order details
             </Link>

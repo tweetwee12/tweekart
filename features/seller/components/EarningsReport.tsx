@@ -22,18 +22,23 @@ export function EarningsReport({ commissionPct }: { commissionPct: number }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    void (async () => {
-      setLoading(true);
-      const fromIso = new Date(from).toISOString();
-      const toIso = new Date(`${to}T23:59:59`).toISOString();
-      const [earnRes, payRes] = await Promise.all([
-        fetch(`/api/seller/earnings?from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}`).then(r => r.json()),
-        fetch(`/api/seller/payouts`).then(r => r.json())
-      ]);
-      setData(earnRes);
-      setPayouts(payRes.items ?? []);
-      setLoading(false);
-    })();
+    // Debounce: typing into the date input fires onChange per keystroke for
+    // some browsers — wait for it to settle before hitting the API.
+    const timer = setTimeout(() => {
+      void (async () => {
+        setLoading(true);
+        const fromIso = new Date(from).toISOString();
+        const toIso = new Date(`${to}T23:59:59`).toISOString();
+        const [earnRes, payRes] = await Promise.all([
+          fetch(`/api/seller/earnings?from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}`).then(r => r.json()),
+          fetch(`/api/seller/payouts`).then(r => r.json())
+        ]);
+        setData(earnRes);
+        setPayouts(payRes.items ?? []);
+        setLoading(false);
+      })();
+    }, 300);
+    return () => clearTimeout(timer);
   }, [from, to]);
 
   return (

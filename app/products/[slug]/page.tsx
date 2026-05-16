@@ -1,5 +1,6 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronRight, ShieldCheck, RotateCcw, Truck, BadgeCheck, Building2, ArrowRight } from "lucide-react";
+import { ChevronRight, ShieldCheck, RotateCcw, Truck, BadgeCheck } from "lucide-react";
 import { TopNav } from "@/components/TopNav";
 import { Footer } from "@/components/Footer";
 import { CartProvider } from "@/features/cart/CartProvider";
@@ -10,6 +11,10 @@ import { PriceBadge } from "@/features/products/components/PriceBadge";
 import { ProductGallery } from "@/features/products/components/ProductGallery";
 import { AddToCartActions } from "@/features/products/components/AddToCartActions";
 import { PincodeChecker } from "@/features/products/components/PincodeChecker";
+import { B2BPriceStrip } from "@/features/products/components/B2BPriceStrip";
+import { ReviewsList } from "@/features/products/components/ReviewsList";
+import { WriteReviewSection } from "@/features/products/components/WriteReviewSection";
+import { RETURN_WINDOW_DAYS } from "@/lib/policies";
 import { rupees, savings } from "@/lib/format";
 
 // Dynamic: the page renders TopNav -> useCart, which needs the per-request
@@ -38,9 +43,13 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
       <main className="bg-[var(--bg-page)]">
         <div className="max-w-[1280px] mx-auto px-6 py-6">
           <nav className="text-xs text-ink-500 flex items-center gap-1.5 mb-3.5" aria-label="Breadcrumb">
-            <a>Home</a>
+            <Link href="/" className="hover:text-orange-600">Home</Link>
             <ChevronRight size={12} strokeWidth={1.75} />
-            <a>{p.category}</a>
+            {p.category_slug ? (
+              <Link href={`/products?category=${p.category_slug}`} className="hover:text-orange-600">{p.category}</Link>
+            ) : (
+              <span>{p.category}</span>
+            )}
             <ChevronRight size={12} strokeWidth={1.75} />
             <span className="text-ink-900 font-semibold">{p.brand}</span>
           </nav>
@@ -85,26 +94,12 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
                 <AddToCartActions productId={p.id} inStock={inStock} maxQty={p.stock} />
               </div>
 
-              <div className="bg-b2b-50 rounded-lg p-3.5 flex gap-3 items-center mb-4">
-                <div className="w-10 h-10 bg-white rounded-md flex items-center justify-center text-b2b-500">
-                  <Building2 size={20} strokeWidth={1.75} />
-                </div>
-                <div className="flex-1">
-                  <div className="font-bold text-sm">Buying for a business?</div>
-                  <div className="text-xs text-ink-600 mt-0.5">
-                    Tier price starts at <b className="text-b2b-500">{rupees(Math.round(p.price * 0.86))}</b>/unit for 51+ units · MOQ 10
-                  </div>
-                </div>
-                <a className="text-sm font-bold text-b2b-500 inline-flex items-center gap-1 px-3 h-9 border border-b2b-500 rounded-md hover:bg-white">
-                  View B2B price
-                  <ArrowRight size={14} strokeWidth={1.75} />
-                </a>
-              </div>
+              <B2BPriceStrip productId={p.id} productSlug={p.slug} />
 
               <div className="grid grid-cols-3 gap-3">
                 {[
                   { Icon: ShieldCheck, t: "Buyer protection" },
-                  { Icon: RotateCcw, t: "7-day replace" },
+                  { Icon: RotateCcw, t: `${RETURN_WINDOW_DAYS}-day replace` },
                   { Icon: Truck, t: "Free delivery" }
                 ].map(({ Icon, t }) => (
                   <div key={t} className="flex gap-2 items-center px-3 py-2.5 border border-ink-200 rounded-md bg-white">
@@ -120,27 +115,28 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
           <section className="mt-10">
             <h2 className="font-display font-extrabold text-xl mb-3">Specifications</h2>
             <div className="bg-white border border-ink-200 rounded-lg p-6">
-              <table className="w-full text-sm">
-                <tbody>
-                  {Object.entries(p.specs).map(([k, v]) => (
-                    <tr key={k} className="border-b border-ink-100 last:border-b-0">
-                      <td className="py-2.5 text-ink-500 w-44 text-[13px]">{k}</td>
-                      <td className="py-2.5 text-ink-900 font-semibold">{v}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              {Object.keys(p.specs ?? {}).length === 0 ? (
+                <p className="text-sm text-ink-500">No specifications provided for this product.</p>
+              ) : (
+                <table className="w-full text-sm">
+                  <tbody>
+                    {Object.entries(p.specs).map(([k, v]) => (
+                      <tr key={k} className="border-b border-ink-100 last:border-b-0">
+                        <td className="py-2.5 text-ink-500 w-44 text-[13px]">{k}</td>
+                        <td className="py-2.5 text-ink-900 font-semibold">{v}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
           </section>
 
           {/* Reviews */}
-          <section className="mt-10">
-            <h2 className="font-display font-extrabold text-xl mb-3">Reviews</h2>
-            <div className="bg-white border border-ink-200 rounded-lg p-6 text-sm text-ink-600">
-              {p.review_count > 0
-                ? `${p.review_count} reviews — review list component is a TODO; query from \`reviews\` table by product_id.`
-                : "No reviews yet. Be the first to review this product."}
-            </div>
+          <section className="mt-10 space-y-4">
+            <h2 className="font-display font-extrabold text-xl">Reviews</h2>
+            <WriteReviewSection productId={p.id} productSlug={p.slug} />
+            <ReviewsList productId={p.id} />
           </section>
 
           {/* Delivery promise */}

@@ -25,8 +25,8 @@ export async function getCoinSummary(agentId: string): Promise<CoinSummary> {
   for (const row of (data ?? []) as { entry_type: string; status: string; amount: number }[]) {
     if (row.status === "confirmed") {
       if (row.entry_type === "earn" || row.entry_type === "adjustment") {
-        if (row.amount > 0) confirmed_earned += row.amount;
-        else confirmed_earned += row.amount;
+        // adjustment rows can be positive or negative; either way they affect earned.
+        confirmed_earned += row.amount;
       } else if (row.entry_type === "withdraw") {
         confirmed_withdrawn += Math.abs(row.amount);
       } else if (row.entry_type === "reversal") {

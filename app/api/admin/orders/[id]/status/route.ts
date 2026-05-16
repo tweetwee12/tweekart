@@ -28,8 +28,28 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { data: before } = await sb.from(table).select("status").eq("id", id).maybeSingle();
   if (!before) return NextResponse.json({ ok: false, reason: "not_found" }, { status: 404 });
 
-  const { error } = await sb.from(table).update({ status: next }).eq("id", id);
+  // Stamp delivered_at on the delivered transition so the return-window and
+  // payout-eligibility windows can be computed (PRD §14.4, §14.5).
+  const patch: Record<string, unknown> = { status: next };
+  if (next === "delivered") patch.delivered_at = new Date().toISOString();
+
+  const { error } = await sb.from(table).update(patch).eq("id", id);
   if (error) return NextResponse.json({ ok: false, reason: error.message }, { status: 500 });
+
+  // For B2B orders delivered transition: flip the referring agent's pending
+  // earn entry to confirmed so it counts toward the withdrawable balance.
+  if (type === "b2b" && next === "delivered") {
+    await sb.rpc("confirm_agent_referral", { p_b2b_order_id: id });
+  }
+  // Cancellation reverses any pending/confirmed agent earnings AND restores
+  // the stock that was reserved at B2B order creation.
+  if (type === "b2b" && next === "cancelled") {
+    await sb.rpc("reverse_agent_referral", {
+      p_b2b_order_id: id,
+      p_note: `Order cancelled by admin: ${reason}`
+    });
+    await sb.rpc("restore_b2b_order_stock", { p_b2b_order_id: id });
+  }
 
   await writeAuditLog({
     actor_user_id: auth.userId,

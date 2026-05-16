@@ -3,6 +3,13 @@ import crypto from "node:crypto";
 import { supabaseServer } from "@/lib/supabase/server";
 import { getAuthUserId } from "@/features/cart/server";
 import { getAddress } from "@/features/addresses/server";
+import { resolveStoredCoupon } from "@/features/coupons/server";
+import {
+  COD_MAX,
+  PENDING_ORDER_TTL_MIN,
+  computeDelivery,
+  computeTax
+} from "@/lib/pricing";
 import type {
   CheckoutRevalidation,
   Order,
@@ -11,11 +18,6 @@ import type {
   PaymentMethod,
   RevalidationIssue
 } from "@/features/orders/types";
-
-const FREE_DELIVERY_THRESHOLD = 999;
-const DELIVERY_FEE = 49;
-const COD_MAX = 30000;       // ₹30,000 cap for COD
-const GST_RATE = 0.18;
 
 export { getAuthUserId };
 
@@ -36,19 +38,28 @@ type ProductRow = {
 
 type CartLineRow = { product_id: string; qty: number; price_at_add: number };
 
-async function readUserCartLines(userId: string): Promise<CartLineRow[]> {
+async function readUserCart(userId: string): Promise<{ cartId: string | null; lines: CartLineRow[]; couponCode: string | null }> {
   const sb = await supabaseServer();
-  const { data: cart } = await sb.from("carts").select("id").eq("user_id", userId).maybeSingle();
-  if (!cart) return [];
+  const { data: cart } = await sb
+    .from("carts")
+    .select("id, applied_coupon_code")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (!cart) return { cartId: null, lines: [], couponCode: null };
   const { data, error } = await sb
     .from("cart_items")
     .select("product_id, qty, price_at_add")
     .eq("cart_id", cart.id);
   if (error) throw error;
-  return (data ?? []) as CartLineRow[];
+  return {
+    cartId: cart.id,
+    lines: (data ?? []) as CartLineRow[],
+    couponCode: (cart as { applied_coupon_code: string | null }).applied_coupon_code ?? null
+  };
 }
 
 async function fetchProducts(ids: string[]): Promise<Map<string, ProductRow>> {
+  if (ids.length === 0) return new Map();
   const sb = await supabaseServer();
   const { data, error } = await sb
     .from("products")
@@ -62,16 +73,9 @@ async function fetchProducts(ids: string[]): Promise<Map<string, ProductRow>> {
   return new Map(((data ?? []) as unknown as ProductRow[]).map(p => [p.id, p]));
 }
 
-function computeTotals(items: OrderItem[]): OrderTotals {
-  const subtotal = items.reduce((s, it) => s + it.line_total, 0);
-  const delivery_fee = subtotal === 0 || subtotal >= FREE_DELIVERY_THRESHOLD ? 0 : DELIVERY_FEE;
-  const tax = Math.round(subtotal * GST_RATE);
-  const total = subtotal + delivery_fee + tax;
-  return { subtotal, discount: 0, delivery_fee, tax, total };
-}
-
 // Revalidates the cart against products at checkout time.
-// Returns the *current* server-priced totals plus a per-line issue list.
+// Returns the *current* server-priced totals (incl. applied coupon) plus
+// a per-line issue list. The PRD §14.2 trust boundary check.
 export async function revalidateForCheckout(): Promise<CheckoutRevalidation> {
   const userId = await getAuthUserId();
   if (!userId) {
@@ -83,8 +87,8 @@ export async function revalidateForCheckout(): Promise<CheckoutRevalidation> {
       cod_reason: "Sign in to check out"
     };
   }
-  const lines = await readUserCartLines(userId);
-  if (lines.length === 0) {
+  const { cartId, lines, couponCode } = await readUserCart(userId);
+  if (!cartId || lines.length === 0) {
     return {
       valid: false,
       totals: { subtotal: 0, discount: 0, delivery_fee: 0, tax: 0, total: 0 },
@@ -98,6 +102,7 @@ export async function revalidateForCheckout(): Promise<CheckoutRevalidation> {
   const issues: RevalidationIssue[] = [];
   const items: OrderItem[] = [];
   let valid = true;
+  let allCod = true;
 
   for (const line of lines) {
     const product = productMap.get(line.product_id);
@@ -129,6 +134,8 @@ export async function revalidateForCheckout(): Promise<CheckoutRevalidation> {
         new_price: product.price
       });
     }
+    if (product.cod_available === false) allCod = false;
+
     items.push({
       product_id: product.id,
       name: product.name,
@@ -141,28 +148,45 @@ export async function revalidateForCheckout(): Promise<CheckoutRevalidation> {
     });
   }
 
-  const totals = computeTotals(items);
-  const allCod = items.every(i => productMap.get(i.product_id)?.cod_available !== false);
-  const cod_eligible = valid && allCod && totals.total <= COD_MAX;
+  const subtotal = items.reduce((s, it) => s + it.line_total, 0);
+
+  // Apply coupon if any. resolveStoredCoupon already drops the code if it
+  // turned invalid (expired, etc.) — so we just trust its output here.
+  let discount = 0;
+  let freeShipping = false;
+  if (couponCode) {
+    const applied = await resolveStoredCoupon(userId, cartId, subtotal);
+    if (applied) {
+      discount = applied.discount;
+      freeShipping = applied.waives_delivery;
+    }
+  }
+
+  const afterDiscount = Math.max(0, subtotal - discount);
+  const delivery_fee = computeDelivery(afterDiscount, freeShipping);
+  // Prices are GST-inclusive — extract the embedded tax for display, do NOT
+  // add it on top of afterDiscount.
+  const tax = computeTax(afterDiscount);
+  const total = afterDiscount + delivery_fee;
+  const totals: OrderTotals = { subtotal, discount, delivery_fee, tax, total };
+
+  const cod_eligible = valid && allCod && total <= COD_MAX;
   const cod_reason = !valid
     ? "Resolve cart issues first"
     : !allCod
     ? "One or more items aren't eligible for COD"
-    : totals.total > COD_MAX
+    : total > COD_MAX
     ? `COD limit is ₹${COD_MAX.toLocaleString("en-IN")}`
     : undefined;
 
   return { valid, totals, issues, cod_eligible, cod_reason };
 }
 
-function makeOrderNo(): string {
-  const rand = () => Math.floor(1000 + Math.random() * 9000);
-  return `TK-${rand()}-${rand()}`;
-}
-
-// Atomic-ish order creation. Re-runs revalidation against the freshest product
-// rows, locks the prices into order_items, decrements stock, clears the cart.
-// In production this should be a Postgres function/RPC running inside a transaction.
+// Atomic order creation. Delegates the trust-boundary work to the
+// `place_order` Postgres RPC — see lib/supabase/migrations/001_checkout_hardening.sql.
+// The RPC takes a row lock on every product in the cart, re-validates stock,
+// re-applies the coupon, recomputes totals, decrements stock, and clears the
+// cart, all in one transaction. No oversells, no client-amount trust.
 export async function createOrderFromCart(
   addressId: string,
   paymentMethod: PaymentMethod
@@ -173,103 +197,54 @@ export async function createOrderFromCart(
   const address = await getAddress(userId, addressId);
   if (!address) return { ok: false, reason: "address_not_found" };
 
-  const reval = await revalidateForCheckout();
-  if (!reval.valid) return { ok: false, reason: "cart_invalid", issues: reval.issues };
-  if (paymentMethod === "cod" && !reval.cod_eligible) {
-    return { ok: false, reason: "cod_ineligible", issues: reval.issues };
-  }
+  const { couponCode } = await readUserCart(userId);
 
   const sb = await supabaseServer();
-  const lines = await readUserCartLines(userId);
-  const productMap = await fetchProducts(lines.map(l => l.product_id));
-
-  const items: OrderItem[] = lines.map(l => {
-    const p = productMap.get(l.product_id)!;
-    const qty = Math.min(l.qty, p.stock);
-    return {
-      product_id: p.id,
-      name: p.name,
-      brand: p.brand?.name ?? null,
-      condition: p.condition,
-      image: p.images[0] ?? null,
-      unit_price: p.price,
-      qty,
-      line_total: p.price * qty
-    };
+  const { data, error } = await sb.rpc("place_order", {
+    p_user_id: userId,
+    p_address_id: addressId,
+    p_address_snapshot: {
+      name: address.name,
+      phone: address.phone,
+      line1: address.line1,
+      line2: address.line2,
+      city: address.city,
+      state: address.state,
+      pincode: address.pincode
+    },
+    p_payment_method: paymentMethod,
+    p_coupon_code: couponCode,
+    p_expires_in_minutes: PENDING_ORDER_TTL_MIN
   });
-  const totals = computeTotals(items);
 
-  const { data: orderRow, error: orderErr } = await sb
-    .from("orders")
-    .insert({
-      order_no: makeOrderNo(),
-      user_id: userId,
-      address_id: addressId,
-      address_snapshot: {
-        name: address.name,
-        phone: address.phone,
-        line1: address.line1,
-        line2: address.line2,
-        city: address.city,
-        state: address.state,
-        pincode: address.pincode
-      },
-      payment_method: paymentMethod,
-      payment_status: "pending",
-      status: "pending_payment",
-      subtotal: totals.subtotal,
-      discount: totals.discount,
-      delivery_fee: totals.delivery_fee,
-      tax: totals.tax,
-      total: totals.total
-    })
-    .select("*")
-    .single();
-  if (orderErr || !orderRow) return { ok: false, reason: orderErr?.message ?? "insert_failed" };
-
-  const { error: itemsErr } = await sb.from("order_items").insert(
-    items.map(it => ({ ...it, order_id: orderRow.id }))
-  );
-  if (itemsErr) return { ok: false, reason: itemsErr.message };
-
-  // Decrement stock per item. Race-condition-prone without a Postgres RPC —
-  // production should wrap this in a `select … for update` transaction.
-  for (const it of items) {
-    const { error: rpcErr } = await sb.rpc("decrement_stock", {
-      p_id: it.product_id,
-      p_qty: it.qty
-    });
-    if (rpcErr) {
-      // Fallback if the RPC isn't installed yet. (Supabase query builders are
-      // thenables but expose no `.catch` — errors come back on the result.)
-      const current = productMap.get(it.product_id)!;
-      await sb
-        .from("products")
-        .update({ stock: Math.max(0, current.stock - it.qty) })
-        .eq("id", it.product_id);
-    }
+  if (error) {
+    // The RPC raises descriptive exceptions like 'insufficient_stock:<uuid>',
+    // 'unavailable:<uuid>', 'cod_ineligible:items', 'coupon_*' — surface as reason.
+    return { ok: false, reason: normalizeRpcError(error.message) };
   }
 
-  return {
-    ok: true,
-    order: {
-      id: orderRow.id,
-      order_no: orderRow.order_no,
-      status: "pending_payment",
-      payment_method: paymentMethod,
-      payment_status: "pending",
-      totals,
-      items,
-      address_snapshot: orderRow.address_snapshot,
-      estimated_delivery_at: orderRow.estimated_delivery_at ?? null,
-      razorpay_order_id: null
-    }
-  };
+  const result = data as { order_id: string };
+  const order = await getOrder(userId, result.order_id);
+  if (!order) return { ok: false, reason: "order_not_found_after_create" };
+  return { ok: true, order };
+}
+
+function normalizeRpcError(msg: string): string {
+  // Strip the Postgres "ERROR: " prefix and drop the embedded uuid suffix
+  // so the client gets a stable, switchable code.
+  const cleaned = msg.replace(/^.*ERROR:\s*/i, "").trim();
+  const colon = cleaned.indexOf(":");
+  return colon >= 0 ? cleaned.slice(0, colon) : cleaned;
 }
 
 export async function getOrder(userId: string, orderId: string): Promise<Order | null> {
   const sb = await supabaseServer();
-  const { data: row } = await sb.from("orders").select("*").eq("user_id", userId).eq("id", orderId).maybeSingle();
+  const { data: row } = await sb
+    .from("orders")
+    .select("*")
+    .eq("user_id", userId)
+    .eq("id", orderId)
+    .maybeSingle();
   if (!row) return null;
   const { data: items } = await sb.from("order_items").select("*").eq("order_id", orderId);
   return {
@@ -297,47 +272,50 @@ export function verifyRazorpaySignature(orderId: string, paymentId: string, sign
   const secret = process.env.RAZORPAY_KEY_SECRET;
   if (!secret) throw new Error("RAZORPAY_KEY_SECRET not configured");
   const expected = crypto.createHmac("sha256", secret).update(`${orderId}|${paymentId}`).digest("hex");
-  // Timing-safe compare.
   const a = Buffer.from(expected, "utf8");
   const b = Buffer.from(signature, "utf8");
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-export async function markOrderPaid(orderId: string, paymentId: string, razorpayOrderId: string): Promise<void> {
+// Idempotent paid-marking. Returns whether *this* call performed the transition.
+// Safe to invoke from both the client verify route and the webhook.
+export async function markOrderPaid(
+  orderId: string,
+  paymentId: string,
+  razorpayOrderId: string
+): Promise<{ ok: true; transitioned: boolean }> {
   const sb = await supabaseServer();
-  await sb
-    .from("orders")
-    .update({
-      payment_status: "paid",
-      razorpay_payment_id: paymentId,
-      razorpay_order_id: razorpayOrderId,
-      status: "placed",
-      placed_at: new Date().toISOString()
-    })
-    .eq("id", orderId);
-  // Clear cart after a confirmed payment.
-  const userId = await getAuthUserId();
-  if (userId) {
-    const { data: cart } = await sb.from("carts").select("id").eq("user_id", userId).maybeSingle();
-    if (cart) await sb.from("cart_items").delete().eq("cart_id", cart.id);
-  }
+  const { data, error } = await sb.rpc("mark_order_paid", {
+    p_order_id: orderId,
+    p_razorpay_payment_id: paymentId,
+    p_razorpay_order_id: razorpayOrderId
+  });
+  if (error) throw error;
+  return { ok: true, transitioned: data === true };
 }
 
-export async function confirmCodOrder(orderId: string): Promise<void> {
+export async function confirmCodOrder(
+  orderId: string,
+  userId: string
+): Promise<{ ok: true; transitioned: boolean }> {
+  const sb = await supabaseServer();
+  const { data, error } = await sb.rpc("mark_cod_placed", {
+    p_order_id: orderId,
+    p_user_id: userId
+  });
+  if (error) throw error;
+  return { ok: true, transitioned: data === true };
+}
+
+export async function attachRazorpayOrderId(
+  orderId: string,
+  userId: string,
+  rzpOrderId: string
+): Promise<void> {
   const sb = await supabaseServer();
   await sb
     .from("orders")
-    .update({ status: "placed", placed_at: new Date().toISOString() })
+    .update({ razorpay_order_id: rzpOrderId })
     .eq("id", orderId)
-    .eq("payment_method", "cod");
-  const userId = await getAuthUserId();
-  if (userId) {
-    const { data: cart } = await sb.from("carts").select("id").eq("user_id", userId).maybeSingle();
-    if (cart) await sb.from("cart_items").delete().eq("cart_id", cart.id);
-  }
-}
-
-export async function attachRazorpayOrderId(orderId: string, rzpOrderId: string): Promise<void> {
-  const sb = await supabaseServer();
-  await sb.from("orders").update({ razorpay_order_id: rzpOrderId }).eq("id", orderId);
+    .eq("user_id", userId);
 }

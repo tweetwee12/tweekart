@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { TopNav } from "@/components/TopNav";
 import { Footer } from "@/components/Footer";
 import { ChevronRight } from "lucide-react";
@@ -6,7 +7,9 @@ import { CartDrawer } from "@/features/cart/components/CartDrawer";
 import { getAuthUserId } from "@/features/cart/server";
 import { ProductCard } from "@/features/products/components/ProductCard";
 import { FilterRail } from "@/features/products/components/FilterRail";
-import { listProducts, getFilterFacets } from "@/features/products/queries";
+import { SortSelect, sortLabel } from "@/features/products/components/SortSelect";
+import { Pagination } from "@/features/products/components/Pagination";
+import { listProducts, getFilterFacets, PAGE_SIZE } from "@/features/products/queries";
 import type { Condition, ListingFilters } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -48,9 +51,7 @@ export default async function ListingPage({
     getAuthUserId()
   ]);
   const isAuth = !!isAuthUserId;
-  const categoryName = filters.category
-    ? facets.categories.find(c => c.slug === filters.category)?.name ?? filters.category
-    : null;
+  const category = filters.category ? facets.categories.find(c => c.slug === filters.category) : null;
 
   return (
     <CartProvider isAuth={isAuth}>
@@ -58,41 +59,33 @@ export default async function ListingPage({
       <main className="bg-[var(--bg-page)] min-h-screen">
         <div className="max-w-[1280px] mx-auto px-6 py-6">
           <nav className="text-xs text-ink-500 flex items-center gap-1.5 mb-3.5" aria-label="Breadcrumb">
-            <a>Home</a>
+            <Link href="/" className="hover:text-orange-600">Home</Link>
             <ChevronRight size={12} strokeWidth={1.75} />
-            <a>Electronics</a>
-            <ChevronRight size={12} strokeWidth={1.75} />
-            <span className="text-ink-900 font-semibold">{categoryName ?? "All"}</span>
+            <Link href="/products" className="hover:text-orange-600">All products</Link>
+            {category && (
+              <>
+                <ChevronRight size={12} strokeWidth={1.75} />
+                <span className="text-ink-900 font-semibold">{category.name}</span>
+              </>
+            )}
+            {filters.q && (
+              <>
+                <ChevronRight size={12} strokeWidth={1.75} />
+                <span className="text-ink-900 font-semibold">&ldquo;{filters.q}&rdquo;</span>
+              </>
+            )}
           </nav>
 
-          <div className="flex justify-between items-baseline mb-5">
+          <div className="flex justify-between items-baseline mb-5 gap-4 flex-wrap">
             <div>
               <h1 className="font-display font-extrabold text-3xl tracking-tight">
-                {filters.q ? `Results for "${filters.q}"` : categoryName ?? "All products"}
+                {filters.q ? `Results for "${filters.q}"` : category?.name ?? "All products"}
               </h1>
               <p className="text-[13px] text-ink-500 mt-1">
-                {total} {total === 1 ? "product" : "products"} · sorted by {filters.sort}
+                {total} {total === 1 ? "product" : "products"} · sorted by {sortLabel(filters.sort ?? "relevance").toLowerCase()}
               </p>
             </div>
-            <form>
-              {/* Preserve other params on sort change */}
-              {Object.entries(sp).flatMap(([k, v]) => {
-                if (k === "sort" || k === "page") return [];
-                return toArr(v)?.map((val, i) => <input key={`${k}-${i}`} type="hidden" name={k} value={val} />) ?? [];
-              })}
-              <select
-                name="sort"
-                defaultValue={filters.sort}
-                className="h-10 border border-ink-200 rounded-md px-3 bg-white font-ui text-sm outline-none"
-                // Submit on change without JS via formAction is non-trivial; we keep it simple — see FilterRail for client-driven URL updates.
-              >
-                <option value="relevance">Sort: Relevance</option>
-                <option value="price-asc">Price: low to high</option>
-                <option value="price-desc">Price: high to low</option>
-                <option value="discount">Biggest discount</option>
-                <option value="new">New arrivals</option>
-              </select>
-            </form>
+            <SortSelect value={filters.sort ?? "relevance"} />
           </div>
 
           <div className="flex gap-6 items-start">
@@ -104,11 +97,19 @@ export default async function ListingPage({
                   <p className="text-sm text-ink-500 mt-1">Try widening the price range or removing brand filters.</p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {items.map(p => (
-                    <ProductCard key={p.id} p={p} />
-                  ))}
-                </div>
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {items.map(p => (
+                      <ProductCard key={p.id} p={p} />
+                    ))}
+                  </div>
+                  <Pagination
+                    currentPage={filters.page ?? 1}
+                    total={total}
+                    pageSize={PAGE_SIZE}
+                    searchParams={sp}
+                  />
+                </>
               )}
             </div>
           </div>

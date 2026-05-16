@@ -7,7 +7,8 @@ import { RejectionDialog } from "./RejectionDialog";
 
 type Receipt = {
   id: string;
-  file_url: string;
+  download_url: string;
+  preview_url: string;
   file_name: string;
   content_type: string;
   payer_note: string | null;
@@ -47,14 +48,20 @@ export function B2BPaymentsReviewer({ receipts }: { receipts: Receipt[] }) {
         return (
           <li key={r.id} className="bg-white border border-ink-200 rounded-xl p-5 grid md:grid-cols-[200px_1fr_180px] gap-4">
             <a
-              href={r.file_url}
+              href={r.download_url}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
+              referrerPolicy="no-referrer"
               className="aspect-[3/4] bg-[var(--bg-page)] border border-ink-200 rounded-md flex items-center justify-center overflow-hidden text-ink-500"
             >
-              {isImage ? (
+              {isImage && r.preview_url ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={r.file_url} alt="receipt" className="object-contain w-full h-full" />
+                <img
+                  src={r.preview_url}
+                  alt="receipt"
+                  referrerPolicy="no-referrer"
+                  className="object-contain w-full h-full"
+                />
               ) : (
                 <div className="text-center p-3">
                   <FileText size={32} strokeWidth={1.5} />

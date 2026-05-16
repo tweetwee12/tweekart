@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
 import { requireB2BUser } from "@/features/b2b/auth";
 import { listB2BCatalog, type CatalogFilters } from "@/features/b2b/portal";
+import { denyResponse } from "@/lib/api-guard";
 
 export async function GET(req: Request) {
   const auth = await requireB2BUser();
-  if (!auth.ok) return NextResponse.json({ items: [] }, { status: 403 });
+  // PRD §14.6 — B2B pricing (tier prices in the catalog response) is only
+  // ever returned to verified b2b_buyer users. Anything else is a 401/403,
+  // not a silent empty list (which would mask client bugs / unauthorized callers).
+  if (!auth.ok) return denyResponse(auth.reason);
 
   const url = new URL(req.url);
   const sp = url.searchParams;

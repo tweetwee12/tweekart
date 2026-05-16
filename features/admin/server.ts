@@ -2,6 +2,14 @@ import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { presignDownload } from "@/lib/r2";
+
+// Build the admin-only redirect URL the UI uses to fetch a private file.
+// Clicking this hits /api/admin/r2/download, which re-checks admin auth and
+// presigns the R2 GET URL at request time — the signed URL itself is never
+// embedded in the page.
+function adminDownloadHref(key: string): string {
+  return `/api/admin/r2/download?key=${encodeURIComponent(key)}`;
+}
 import type { AdminUserRow, UserRole, UserStatus } from "./users";
 export { USER_ROLES, USER_STATUSES } from "./users";
 export type { AdminUserRow, UserRole, UserStatus } from "./users";
@@ -290,15 +298,28 @@ export async function listPendingB2BPayments() {
   if (error) throw error;
 
   // `file_url` holds the R2 object KEY (receipts live in the private bucket).
-  // Swap it for a short-lived signed GET URL so the reviewer can open it —
-  // the raw key is never sent to the client.
-  type ReceiptRow = { id: string; file_url: string; [k: string]: unknown };
+  // Two URLs are returned:
+  //   * download_url — admin route that re-checks auth and redirects to a
+  //     freshly-signed GET URL on click. Use this as the link target.
+  //   * preview_url — a presigned URL for inline <img> thumbnails. Short TTL
+  //     and rendered with referrerPolicy="no-referrer" so the signed URL
+  //     does not leak via Referer or page navigations.
+  // The raw object key is never sent to the client.
+  type ReceiptRow = { id: string; file_url: string; content_type: string; [k: string]: unknown };
   const rows = (data ?? []) as ReceiptRow[];
   return Promise.all(
-    rows.map(async row => ({
-      ...row,
-      file_url: await presignDownload(row.file_url).catch(() => "")
-    }))
+    rows.map(async row => {
+      const isImage = String(row.content_type).startsWith("image/");
+      const preview_url = isImage
+        ? await presignDownload(row.file_url, 120).catch(() => "")
+        : "";
+      const { file_url: _key, ...rest } = row;
+      return {
+        ...rest,
+        download_url: adminDownloadHref(row.file_url),
+        preview_url
+      };
+    })
   );
 }
 
@@ -646,6 +667,9 @@ export type AuditLogRow = {
 export async function listAuditLogs(opts: {
   entity_type?: string;
   action?: string;
+  // ISO date strings (yyyy-mm-dd). Inclusive on both ends.
+  from?: string;
+  to?: string;
   limit?: number;
 } = {}): Promise<AuditLogRow[]> {
   const sb = await supabaseServer();
@@ -656,6 +680,8 @@ export async function listAuditLogs(opts: {
     .limit(opts.limit ?? 100);
   if (opts.entity_type) q = q.eq("entity_type", opts.entity_type);
   if (opts.action) q = q.eq("action", opts.action);
+  if (opts.from) q = q.gte("created_at", `${opts.from}T00:00:00Z`);
+  if (opts.to)   q = q.lte("created_at", `${opts.to}T23:59:59Z`);
   const { data, error } = await q;
   if (error) throw error;
 

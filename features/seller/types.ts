@@ -25,22 +25,49 @@ export type DashboardSummary = {
   recent_rejections: Array<{ id: string; name: string; slug: string; rejection_reason: string; rejected_at: string }>;
 };
 
-export type SellerOrderItem = {
+export type SellerOrderStatus =
+  | "placed"
+  | "confirmed"
+  | "packed"
+  | "shipped"
+  | "delivered"
+  | "cancelled";
+
+export type SellerReturnStatus =
+  | "none"
+  | "requested"
+  | "approved"
+  | "received"
+  | "refunded"
+  | "rejected";
+
+export type SellerOrderItemLine = {
   id: string;                  // order_item id
-  order_id: string;
-  order_no: string;
   product_name: string;
   qty: number;
   unit_price: number;
   line_total: number;
-  status:
-    | "placed"
-    | "confirmed"
-    | "packed"
-    | "shipped"
-    | "delivered"
-    | "cancelled";
+};
+
+// One row per order (not per order_item). An order with N of the seller's
+// items renders as a single grouped row.
+export type SellerOrder = {
+  order_id: string;
+  order_no: string;
+  status: SellerOrderStatus;
   buyer_city: string;          // never full address — see spec
+  placed_at: string;
+  items: SellerOrderItemLine[];
+  total_for_seller: number;
+  return_status: SellerReturnStatus;
+};
+
+// Kept as an alias so existing callers (transitionOrderStatus signature) compile.
+export type SellerOrderItem = SellerOrderItemLine & {
+  order_id: string;
+  order_no: string;
+  status: SellerOrderStatus;
+  buyer_city: string;
   placed_at: string;
 };
 

@@ -40,7 +40,7 @@ export default async function AccountOrdersPage() {
             return (
               <Link
                 key={o.id}
-                href={`/orders/${o.id}/confirmation`}
+                href={`/account/orders/${o.id}`}
                 className="block bg-white border border-ink-200 rounded-xl p-5 hover:shadow-md hover:border-orange-200 transition-all"
               >
                 <header className="flex items-center justify-between gap-4">

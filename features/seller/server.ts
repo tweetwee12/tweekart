@@ -6,7 +6,11 @@ import type {
   EarningsRow,
   Payout,
   ProductDraft,
+  SellerOrder,
   SellerOrderItem,
+  SellerOrderItemLine,
+  SellerOrderStatus,
+  SellerReturnStatus,
   SellerProduct
 } from "./types";
 
@@ -187,7 +191,7 @@ export async function resubmitSellerProduct(sellerId: string, id: string, draft:
 
 // ----------- Orders ------------------------------------------------------
 
-export async function listSellerOrders(sellerId: string): Promise<SellerOrderItem[]> {
+export async function listSellerOrders(sellerId: string): Promise<SellerOrder[]> {
   const sb = await supabaseServer();
   const { data, error } = await sb
     .from("order_items")
@@ -197,7 +201,7 @@ export async function listSellerOrders(sellerId: string): Promise<SellerOrderIte
     `)
     .eq("seller_id", sellerId)
     .order("orders.placed_at", { ascending: false })
-    .limit(100);
+    .limit(200);
   if (error) throw error;
   type Row = {
     id: string;
@@ -208,23 +212,67 @@ export async function listSellerOrders(sellerId: string): Promise<SellerOrderIte
     order: {
       id: string;
       order_no: string;
-      status: SellerOrderItem["status"];
+      status: SellerOrderStatus;
       placed_at: string;
       address_snapshot: { city: string };
     };
   };
-  return ((data ?? []) as unknown as Row[]).map(r => ({
-    id: r.id,
-    order_id: r.order.id,
-    order_no: r.order.order_no,
-    product_name: r.name,
-    qty: r.qty,
-    unit_price: r.unit_price,
-    line_total: r.line_total,
-    status: r.order.status,
-    buyer_city: r.order.address_snapshot?.city ?? "—",
-    placed_at: r.order.placed_at
-  }));
+  const rows = (data ?? []) as unknown as Row[];
+
+  // Group by order_id — multiple items from the same seller in one order
+  // collapse to a single row with nested items.
+  const groups = new Map<string, SellerOrder>();
+  for (const r of rows) {
+    const existing = groups.get(r.order.id);
+    const line: SellerOrderItemLine = {
+      id: r.id,
+      product_name: r.name,
+      qty: r.qty,
+      unit_price: r.unit_price,
+      line_total: r.line_total
+    };
+    if (existing) {
+      existing.items.push(line);
+      existing.total_for_seller += r.line_total;
+    } else {
+      groups.set(r.order.id, {
+        order_id: r.order.id,
+        order_no: r.order.order_no,
+        status: r.order.status,
+        buyer_city: r.order.address_snapshot?.city ?? "—",
+        placed_at: r.order.placed_at,
+        items: [line],
+        total_for_seller: r.line_total,
+        return_status: "none"
+      });
+    }
+  }
+
+  // Pull return status for these orders so the seller knows if buyer raised one.
+  const orderIds = Array.from(groups.keys());
+  if (orderIds.length > 0) {
+    const { data: returns } = await sb
+      .from("returns")
+      .select("order_id, status")
+      .in("order_id", orderIds);
+    type ReturnRow = { order_id: string; status: string };
+    const returnByOrder = new Map<string, string>();
+    for (const ret of (returns ?? []) as ReturnRow[]) {
+      // Prefer the latest/non-rejected if multiple — rare with current schema.
+      const prev = returnByOrder.get(ret.order_id);
+      if (!prev || prev === "rejected") returnByOrder.set(ret.order_id, ret.status);
+    }
+    for (const [orderId, group] of groups) {
+      const rstatus = returnByOrder.get(orderId);
+      if (rstatus && ["requested", "approved", "received", "refunded", "rejected"].includes(rstatus)) {
+        group.return_status = rstatus as SellerReturnStatus;
+      }
+    }
+  }
+
+  return Array.from(groups.values()).sort(
+    (a, b) => new Date(b.placed_at).getTime() - new Date(a.placed_at).getTime()
+  );
 }
 
 const ALLOWED_TRANSITIONS: Record<SellerOrderItem["status"], SellerOrderItem["status"][]> = {

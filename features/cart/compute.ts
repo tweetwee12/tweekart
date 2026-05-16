@@ -1,9 +1,7 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
+import { FREE_DELIVERY_THRESHOLD, DELIVERY_FEE } from "@/lib/pricing";
 import type { Cart, CartIssue, CartLine, Coupon, GuestLine } from "./types";
-
-const FREE_DELIVERY_THRESHOLD = 999;
-const DELIVERY_FEE = 49;
 
 type RawLine = { product_id: string; qty: number; price_at_add?: number | null };
 
