@@ -63,6 +63,32 @@ export type DualBannerPayload = {
   banners: Array<{ image_url: string; href: string; alt?: string }>;
 };
 
+export type FooterColumn = {
+  heading: string;
+  links: Array<{ label: string; href: string }>;
+};
+
+export type FooterSocialPlatform = "instagram" | "x" | "youtube" | "facebook" | "linkedin";
+
+export type FooterPayload = {
+  tagline: string;
+  columns: FooterColumn[];
+  social: Array<{ platform: FooterSocialPlatform; url: string }>;
+  payment_icons: Array<{ image_url: string; alt: string }>;
+  app_badges: {
+    google_play_href?: string;
+    google_play_image_url?: string;
+    app_store_href?: string;
+    app_store_image_url?: string;
+  };
+  legal: {
+    copyright_text: string;
+    privacy_href: string;
+    terms_href: string;
+    gst_text: string;
+  };
+};
+
 export type CmsSection =
   | { id: string; position: number; kind: "hero"; payload: HeroPayload }
   | { id: string; position: number; kind: "category_strip"; payload: CategoryCardsPayload }

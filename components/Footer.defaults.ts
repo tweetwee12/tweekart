@@ -1,0 +1,67 @@
+import type { FooterPayload } from "@/features/cms/types";
+
+// Fallback used when the cms_sections row for the footer is missing.
+// Mirrors the seed in lib/supabase/migrations/008_footer_cms_seed.sql so the
+// rendered footer stays identical whether the row exists or not.
+export const DEFAULT_FOOTER: FooterPayload = {
+  tagline:
+    "India's marketplace for new and refurbished electronics. B2C, B2B, and agent-led sales — all on one platform.",
+  columns: [
+    {
+      heading: "Shop",
+      links: [
+        { label: "All products", href: "/products" },
+        { label: "Refurbished", href: "/products?tag=refurbished" },
+        { label: "Flash sale", href: "/products?tag=flash-sale" },
+        { label: "New arrivals", href: "/products?sort=new" },
+        { label: "Brands", href: "/products" }
+      ]
+    },
+    {
+      heading: "B2B",
+      links: [
+        { label: "Bulk pricing", href: "/b2b/products" },
+        { label: "MOQ products", href: "/b2b/products" },
+        { label: "Become a buyer", href: "/b2b/apply" },
+        { label: "Request quote", href: "/b2b/apply" }
+      ]
+    },
+    {
+      heading: "Sell",
+      links: [
+        { label: "Become a seller", href: "/seller/apply" },
+        { label: "Seller dashboard", href: "/seller/dashboard" },
+        { label: "Commission", href: "/seller/apply" },
+        { label: "Logistics", href: "/seller/apply" }
+      ]
+    },
+    {
+      heading: "Help",
+      links: [
+        { label: "Contact", href: "/" },
+        { label: "Returns", href: "/" },
+        { label: "Shipping", href: "/" },
+        { label: "Buyer protection", href: "/" },
+        { label: "Track order", href: "/account/orders" }
+      ]
+    },
+    {
+      heading: "Company",
+      links: [
+        { label: "About", href: "/" },
+        { label: "Careers", href: "/" },
+        { label: "Press", href: "/" },
+        { label: "Blog", href: "/" }
+      ]
+    }
+  ],
+  social: [],
+  payment_icons: [],
+  app_badges: {},
+  legal: {
+    copyright_text: "© 2026 Tweekart. All rights reserved.",
+    privacy_href: "/",
+    terms_href: "/",
+    gst_text: "GST · 29ABCDE1234F1Z5"
+  }
+};

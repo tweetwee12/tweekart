@@ -1,47 +1,162 @@
 import Link from "next/link";
+import { Instagram, Youtube, Facebook, Linkedin } from "lucide-react";
+import { getFooter } from "@/features/cms/queries";
+import type { FooterSocialPlatform } from "@/features/cms/types";
 
-const COLS = [
-  { h: "Shop", links: ["All products", "Refurbished", "Flash sale", "New arrivals", "Brands"] },
-  { h: "B2B", links: ["Bulk pricing", "MOQ products", "Become a buyer", "Request quote"] },
-  { h: "Sell", links: ["Become a seller", "Seller dashboard", "Commission", "Logistics"] },
-  { h: "Help", links: ["Contact", "Returns", "Shipping", "Buyer protection", "Track order"] },
-  { h: "Company", links: ["About", "Careers", "Press", "Blog"] }
-];
+// Permissive type — lucide-react icons and the local XIcon don't share an
+// exact prop signature, but every consumer here only passes size/strokeWidth.
+type IconLike = React.ComponentType<{ size?: number; strokeWidth?: number }>;
+const SOCIAL_ICON: Record<FooterSocialPlatform, IconLike> = {
+  instagram: Instagram as unknown as IconLike,
+  x: XIcon,
+  youtube: Youtube as unknown as IconLike,
+  facebook: Facebook as unknown as IconLike,
+  linkedin: Linkedin as unknown as IconLike
+};
 
-export function Footer() {
+const SOCIAL_LABEL: Record<FooterSocialPlatform, string> = {
+  instagram: "Instagram",
+  x: "X",
+  youtube: "YouTube",
+  facebook: "Facebook",
+  linkedin: "LinkedIn"
+};
+
+function isInternalHref(href: string): boolean {
+  return href.startsWith("/");
+}
+
+function FooterLink({ href, children }: { href: string; children: React.ReactNode }) {
+  const cls = "text-[13px] text-white/70 hover:text-white";
+  if (isInternalHref(href)) {
+    return (
+      <Link href={href} className={cls}>
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className={cls}>
+      {children}
+    </a>
+  );
+}
+
+// lucide-react has no first-party X (formerly Twitter) glyph at the time of
+// writing — render a small inline SVG so the social row stays visually consistent.
+function XIcon({ size = 16, strokeWidth = 1.75 }: { size?: number; strokeWidth?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 4l16 16M20 4L4 20" />
+    </svg>
+  );
+}
+
+export async function Footer() {
+  const footer = await getFooter();
+  const colCount = footer.columns.length;
+  const hasSocial = footer.social.length > 0;
+  const hasPayments = footer.payment_icons.length > 0;
+  const b = footer.app_badges;
+  const hasGooglePlay = !!(b.google_play_href && b.google_play_image_url);
+  const hasAppStore = !!(b.app_store_href && b.app_store_image_url);
+  const hasBadges = hasGooglePlay || hasAppStore;
+  const hasExtras = hasSocial || hasPayments || hasBadges;
+
   return (
     <footer className="bg-navy-800 text-white/80 mt-16">
       <div className="max-w-[1280px] mx-auto px-6 pt-14 pb-8">
-        <div className="grid grid-cols-[1.4fr_repeat(5,1fr)] gap-8">
+        <div
+          className="grid gap-8"
+          style={{ gridTemplateColumns: `1.4fr repeat(${colCount}, 1fr)` }}
+        >
           <div>
             <Link href="/" className="font-display font-extrabold text-xl text-white">
               <span className="text-orange-400">tweek</span>art
             </Link>
             <p className="text-sm leading-relaxed text-white/60 mt-4 max-w-[280px]">
-              India&apos;s marketplace for new and refurbished electronics. B2C, B2B, and agent-led sales — all on one platform.
+              {footer.tagline}
             </p>
           </div>
-          {COLS.map(c => (
-            <div key={c.h}>
+          {footer.columns.map((c, i) => (
+            <div key={`${c.heading}-${i}`}>
               <h4 className="text-white font-display text-[13px] font-extrabold uppercase tracking-wider mb-3.5">
-                {c.h}
+                {c.heading}
               </h4>
               <ul className="space-y-2">
-                {c.links.map(l => (
-                  <li key={l}>
-                    <a className="text-[13px] text-white/70 hover:text-white cursor-pointer">{l}</a>
+                {c.links.map((l, j) => (
+                  <li key={`${l.label}-${j}`}>
+                    <FooterLink href={l.href}>{l.label}</FooterLink>
                   </li>
                 ))}
               </ul>
             </div>
           ))}
         </div>
+
+        {hasExtras && (
+          <div className="mt-10 pt-6 border-t border-white/10 flex flex-wrap items-center gap-x-10 gap-y-5">
+            {hasSocial && (
+              <ul className="flex items-center gap-4">
+                {footer.social.map((s, i) => {
+                  const Icon = SOCIAL_ICON[s.platform];
+                  return (
+                    <li key={`${s.platform}-${i}`}>
+                      <a
+                        href={s.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={SOCIAL_LABEL[s.platform]}
+                        className="text-white/70 hover:text-white inline-flex"
+                      >
+                        <Icon size={18} strokeWidth={1.75} />
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+
+            {hasPayments && (
+              <ul className="flex items-center gap-3 flex-wrap">
+                {footer.payment_icons.map((p, i) => (
+                  <li key={`${p.alt}-${i}`}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={p.image_url}
+                      alt={p.alt}
+                      className="h-6 w-auto opacity-90"
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {hasBadges && (
+              <div className="flex items-center gap-3 ml-auto">
+                {hasGooglePlay && (
+                  <a href={b.google_play_href!} target="_blank" rel="noopener noreferrer" aria-label="Get it on Google Play">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={b.google_play_image_url!} alt="" className="h-10 w-auto" />
+                  </a>
+                )}
+                {hasAppStore && (
+                  <a href={b.app_store_href!} target="_blank" rel="noopener noreferrer" aria-label="Download on the App Store">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={b.app_store_image_url!} alt="" className="h-10 w-auto" />
+                  </a>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="border-t border-white/10 mt-10 pt-5 flex justify-between text-xs text-white/50">
-          <span>© 2026 Tweekart. All rights reserved.</span>
+          <span>{footer.legal.copyright_text}</span>
           <span className="flex gap-4">
-            <a>Privacy</a>
-            <a>Terms</a>
-            <span>GST · 29ABCDE1234F1Z5</span>
+            <FooterLink href={footer.legal.privacy_href}>Privacy</FooterLink>
+            <FooterLink href={footer.legal.terms_href}>Terms</FooterLink>
+            <span>{footer.legal.gst_text}</span>
           </span>
         </div>
       </div>
