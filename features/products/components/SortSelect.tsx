@@ -1,17 +1,6 @@
 "use client";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
-
-const OPTIONS: Array<{ value: string; label: string }> = [
-  { value: "relevance",  label: "Sort: Relevance" },
-  { value: "price-asc",  label: "Sort: Price (low → high)" },
-  { value: "price-desc", label: "Sort: Price (high → low)" },
-  { value: "discount",   label: "Sort: Biggest discount" },
-  { value: "new",        label: "Sort: New arrivals" }
-];
-
-export function sortLabel(value: string): string {
-  return OPTIONS.find(o => o.value === value)?.label.replace(/^Sort:\s*/, "") ?? value;
-}
+import { SORT_OPTIONS } from "../sort-labels";
 
 export function SortSelect({ value }: { value: string }) {
   const router = useRouter();
@@ -29,7 +18,7 @@ export function SortSelect({ value }: { value: string }) {
       }}
       className="h-10 border border-ink-200 rounded-md px-3 bg-white font-ui text-sm outline-none focus:border-orange-500"
     >
-      {OPTIONS.map(o => (
+      {SORT_OPTIONS.map(o => (
         <option key={o.value} value={o.value}>{o.label}</option>
       ))}
     </select>

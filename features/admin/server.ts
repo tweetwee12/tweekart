@@ -93,6 +93,32 @@ export async function getAdminDashboard() {
 
 // ----------- Products ----------------------------------------------------
 
+// Sellers and categories are hydrated separately rather than via PostgREST
+// embedding because products.seller_id has no declared FK to sellers(user_id),
+// so `seller:sellers(...)` returns PGRST200 "no relationship found in schema".
+async function hydrateSellersAndCategories<T extends { seller_id: string | null; category_id: string | null }>(
+  sb: Awaited<ReturnType<typeof supabaseServer>>,
+  rows: T[]
+): Promise<Array<T & { seller: { user_id: string; business_name: string } | null; category: { name: string } | null }>> {
+  const sellerIds = Array.from(new Set(rows.map(r => r.seller_id).filter((x): x is string => !!x)));
+  const categoryIds = Array.from(new Set(rows.map(r => r.category_id).filter((x): x is string => !!x)));
+  const [sellersRes, categoriesRes] = await Promise.all([
+    sellerIds.length
+      ? sb.from("sellers").select("user_id, business_name").in("user_id", sellerIds)
+      : Promise.resolve({ data: [] as Array<{ user_id: string; business_name: string }> }),
+    categoryIds.length
+      ? sb.from("categories").select("id, name").in("id", categoryIds)
+      : Promise.resolve({ data: [] as Array<{ id: string; name: string }> })
+  ]);
+  const sellersMap = new Map((sellersRes.data ?? []).map(s => [s.user_id, s]));
+  const categoriesMap = new Map((categoriesRes.data ?? []).map(c => [c.id, { name: c.name }]));
+  return rows.map(r => ({
+    ...r,
+    seller: r.seller_id ? sellersMap.get(r.seller_id) ?? null : null,
+    category: r.category_id ? categoriesMap.get(r.category_id) ?? null : null
+  }));
+}
+
 export async function listAdminProducts(status: "pending" | "approved" | "rejected" | "all") {
   const sb = await supabaseServer();
   let q = sb
@@ -100,15 +126,14 @@ export async function listAdminProducts(status: "pending" | "approved" | "reject
     .select(`
       id, slug, name, condition, price, mrp, stock, images, specs, description,
       approval_status, visible, rejection_reason, submitted_at, rejected_at,
-      seller:sellers(user_id, business_name),
-      category:categories(name)
+      seller_id, category_id
     `)
     .order("submitted_at", { ascending: false })
     .limit(60);
   if (status !== "all") q = q.eq("approval_status", status);
   const { data, error } = await q;
   if (error) throw error;
-  return data ?? [];
+  return hydrateSellersAndCategories(sb, (data ?? []) as Array<{ seller_id: string | null; category_id: string | null }>);
 }
 
 export async function getAdminProduct(id: string) {
@@ -118,12 +143,13 @@ export async function getAdminProduct(id: string) {
     .select(`
       id, slug, name, condition, price, mrp, stock, images, specs, description,
       approval_status, visible, rejection_reason, submitted_at, rejected_at,
-      seller:sellers(user_id, business_name),
-      category:categories(name)
+      seller_id, category_id
     `)
     .eq("id", id)
     .maybeSingle();
-  return data;
+  if (!data) return null;
+  const [hydrated] = await hydrateSellersAndCategories(sb, [data as { seller_id: string | null; category_id: string | null }]);
+  return hydrated;
 }
 
 // ----------- Admin-owned product creation -------------------------------
@@ -218,15 +244,29 @@ export async function createAdminProduct(
 
 export async function listAdminSellers() {
   const sb = await supabaseServer();
-  const { data, error } = await sb
+  // Hydrate user_profiles separately — sellers.user_id has no declared FK
+  // to user_profiles.user_id, so PostgREST embedding returns PGRST200.
+  const { data: sellers, error } = await sb
     .from("sellers")
-    .select(`
-      user_id, business_name, commission_pct,
-      profile:user_profiles!inner(user_id, role, status)
-    `)
+    .select("user_id, business_name, commission_pct")
     .order("business_name", { ascending: true });
   if (error) throw error;
-  return data ?? [];
+  const rows = sellers ?? [];
+  if (rows.length === 0) return [];
+
+  const userIds = rows.map(s => s.user_id as string);
+  const { data: profiles } = await sb
+    .from("user_profiles")
+    .select("user_id, role, status")
+    .in("user_id", userIds);
+  const profileMap = new Map((profiles ?? []).map(p => [p.user_id, p]));
+
+  return rows.map(s => ({
+    ...s,
+    profile: (profileMap.get(s.user_id as string) ?? null) as
+      | { user_id: string; role: string; status: string }
+      | null
+  }));
 }
 
 export async function listSellerApplications(status: "pending" | "approved" | "rejected" | "all") {
