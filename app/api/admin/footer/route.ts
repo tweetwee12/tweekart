@@ -165,7 +165,7 @@ export async function PUT(req: Request) {
   } else {
     const { data: inserted, error } = await sb
       .from("cms_sections")
-      .insert({ surface: "footer", kind: "footer", position: 0, active: true, payload })
+      .insert({ surface: "footer", slot: "footer", kind: "footer", position: 0, active: true, payload })
       .select("id")
       .single();
     if (error) return NextResponse.json({ ok: false, reason: error.message }, { status: 500 });

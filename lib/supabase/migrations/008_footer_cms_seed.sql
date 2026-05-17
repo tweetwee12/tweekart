@@ -3,9 +3,9 @@
 -- /admin/footer editor has content to load on first deploy.
 -- Idempotent: re-running is a no-op once the row exists.
 
-insert into cms_sections (surface, kind, position, active, payload)
+insert into cms_sections (surface, slot, kind, position, active, payload)
 select
-  'footer', 'footer', 0, true,
+  'footer', 'footer', 'footer', 0, true,
   $${
     "tagline": "India's marketplace for new and refurbished electronics. B2C, B2B, and agent-led sales — all on one platform.",
     "columns": [
