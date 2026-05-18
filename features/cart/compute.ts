@@ -25,10 +25,17 @@ type ProductRow = {
   brand: { name: string } | null;
 };
 
+type BuildCartOptions = {
+  coupon?: Coupon | null;
+  // Async resolver invoked once the subtotal is known. Lets callers consult a
+  // stored coupon code against the DB without a two-pass buildCart.
+  resolveCoupon?: (subtotal: number) => Promise<Coupon | null>;
+};
+
 // Hydrate raw {product_id, qty} lines against the current products table.
 // Returns a fully validated cart with per-line issues and a summary.
 // Same function powers both DB-backed and guest carts.
-export async function buildCart(rawLines: RawLine[], coupon: Coupon | null = null): Promise<Cart> {
+export async function buildCart(rawLines: RawLine[], options: BuildCartOptions = {}): Promise<Cart> {
   if (rawLines.length === 0) {
     return {
       lines: [],
@@ -95,9 +102,13 @@ export async function buildCart(rawLines: RawLine[], coupon: Coupon | null = nul
     return s + Math.max(0, l.product.mrp - l.product.price) * l.qty;
   }, 0);
 
+  const coupon = options.resolveCoupon ? await options.resolveCoupon(subtotal) : options.coupon ?? null;
   const discount = coupon ? Math.min(coupon.discount, subtotal) : 0;
   const afterDiscount = Math.max(0, subtotal - discount);
-  const delivery = afterDiscount === 0 || afterDiscount >= FREE_DELIVERY_THRESHOLD ? 0 : DELIVERY_FEE;
+  const waivesDelivery = coupon?.waives_delivery ?? false;
+  const delivery = waivesDelivery || afterDiscount === 0 || afterDiscount >= FREE_DELIVERY_THRESHOLD
+    ? 0
+    : DELIVERY_FEE;
   const total = afterDiscount + delivery;
 
   const can_checkout =

@@ -6,5 +6,6 @@ import { validateGuestCart } from "@/features/cart/server";
 export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
   const lines = Array.isArray(body?.lines) ? body.lines : [];
-  return NextResponse.json(await validateGuestCart(lines));
+  const appliedCode = typeof body?.applied_code === "string" ? body.applied_code : null;
+  return NextResponse.json(await validateGuestCart(lines, appliedCode));
 }

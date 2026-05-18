@@ -1,22 +1,57 @@
 "use client";
-import { Tag } from "lucide-react";
+import { Tag, X } from "lucide-react";
 import { useState } from "react";
+import { useCart } from "../CartProvider";
 
-// Coupon application is a stub — wire to /api/cart/coupon once that endpoint exists.
-// For now this just shows the design-system anatomy and surfaces a stub error.
 export function CouponInput() {
+  const { cart, applyCoupon, removeCoupon } = useCart();
+  const applied = cart.coupon;
   const [code, setCode] = useState("");
   const [status, setStatus] = useState<{ ok: boolean; msg: string } | null>(null);
   const [pending, setPending] = useState(false);
 
   async function apply() {
-    if (!code.trim()) return;
+    if (!code.trim() || pending) return;
     setPending(true);
     setStatus(null);
-    // TODO: POST /api/cart/coupon { code }
-    await new Promise(r => setTimeout(r, 350));
+    const result = await applyCoupon(code);
     setPending(false);
-    setStatus({ ok: false, msg: "Coupon system coming soon" });
+    if (result.ok) {
+      setCode("");
+      setStatus(null);
+    } else {
+      setStatus({ ok: false, msg: result.message ?? "Couldn't apply coupon" });
+    }
+  }
+
+  async function remove() {
+    if (pending) return;
+    setPending(true);
+    await removeCoupon();
+    setPending(false);
+    setStatus(null);
+  }
+
+  if (applied) {
+    return (
+      <div className="mt-3">
+        <div className="flex items-center gap-2 px-3.5 py-2.5 bg-success-50 rounded-md">
+          <Tag size={16} strokeWidth={1.75} className="text-success-700 shrink-0" />
+          <div className="flex-1 min-w-0">
+            <div className="text-[13px] font-semibold text-success-800 truncate">{applied.label}</div>
+          </div>
+          <button
+            type="button"
+            onClick={remove}
+            disabled={pending}
+            aria-label="Remove coupon"
+            className="text-success-700 hover:text-success-900 disabled:opacity-50"
+          >
+            <X size={16} strokeWidth={2} />
+          </button>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -26,6 +61,7 @@ export function CouponInput() {
         <input
           value={code}
           onChange={e => setCode(e.target.value.toUpperCase())}
+          onKeyDown={e => { if (e.key === "Enter") void apply(); }}
           placeholder="Coupon code · TWEEK40"
           className="flex-1 bg-transparent outline-none text-[13px] font-ui placeholder:text-ink-500"
           maxLength={32}
@@ -33,7 +69,7 @@ export function CouponInput() {
         <button
           type="button"
           onClick={apply}
-          disabled={pending}
+          disabled={pending || !code.trim()}
           className="text-xs font-bold text-orange-600 hover:text-orange-700 disabled:opacity-50"
         >
           {pending ? "…" : "APPLY"}

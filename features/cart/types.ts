@@ -28,6 +28,7 @@ export type Coupon = {
   code: string;
   discount: number;       // absolute ₹ off subtotal
   label: string;          // e.g. "TWEEK40 · 40% off refurbished"
+  waives_delivery: boolean;
 };
 
 export type CartSummary = {

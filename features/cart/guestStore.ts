@@ -1,6 +1,19 @@
 "use client";
 import { GUEST_CART_KEY, type GuestLine } from "./types";
 
+const GUEST_COUPON_KEY = "tweekart_coupon";
+
+export function readGuestCoupon(): string | null {
+  if (typeof window === "undefined") return null;
+  return window.localStorage.getItem(GUEST_COUPON_KEY);
+}
+
+export function writeGuestCoupon(code: string | null) {
+  if (typeof window === "undefined") return;
+  if (code) window.localStorage.setItem(GUEST_COUPON_KEY, code);
+  else window.localStorage.removeItem(GUEST_COUPON_KEY);
+}
+
 // localStorage-backed guest cart store. Holds {product_id, qty} only — never prices.
 // All hydration (names, prices, stock checks) happens server-side via /api/cart/validate.
 

@@ -1,6 +1,7 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
 import { buildCart } from "./compute";
+import { resolveStoredCoupon, validateCoupon } from "@/features/coupons/server";
 import type { Cart } from "./types";
 
 // Resolves the signed-in Supabase auth user's UUID, or null for a guest.
@@ -28,7 +29,10 @@ export async function readDbCart(userId: string): Promise<Cart> {
     .select("product_id, qty, price_at_add")
     .eq("cart_id", cartId);
   if (error) throw error;
-  return buildCart((data ?? []) as { product_id: string; qty: number; price_at_add: number }[]);
+  return buildCart(
+    (data ?? []) as { product_id: string; qty: number; price_at_add: number }[],
+    { resolveCoupon: subtotal => resolveStoredCoupon(userId, cartId, subtotal) }
+  );
 }
 
 // Server-side product validity check used by /add and /update before mutating.
@@ -161,7 +165,17 @@ export async function mergeGuestCart(
   return readDbCart(userId);
 }
 
-// Guest cart validation — body { lines: GuestLine[] } returns a fully hydrated Cart.
-export async function validateGuestCart(lines: { product_id: string; qty: number }[]): Promise<Cart> {
-  return buildCart(lines);
+// Guest cart validation — body { lines: GuestLine[], applied_code? } returns a fully hydrated Cart.
+// Guest coupons aren't persisted server-side; the client passes the code on every call.
+export async function validateGuestCart(
+  lines: { product_id: string; qty: number }[],
+  appliedCode?: string | null
+): Promise<Cart> {
+  if (!appliedCode) return buildCart(lines);
+  return buildCart(lines, {
+    resolveCoupon: async subtotal => {
+      const result = await validateCoupon(null, appliedCode, subtotal);
+      return result.ok ? result.applied : null;
+    }
+  });
 }

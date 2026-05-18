@@ -3,8 +3,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import {
   addGuestQty,
   clearGuestLines,
+  readGuestCoupon,
   readGuestLines,
   setGuestQty,
+  writeGuestCoupon,
   writeGuestLines
 } from "./guestStore";
 import type { Cart } from "./types";
@@ -28,6 +30,8 @@ type CartContextValue = {
   remove: (productId: string) => Promise<void>;
   clear: () => Promise<void>;
   refresh: () => Promise<void>;
+  applyCoupon: (code: string) => Promise<{ ok: boolean; message?: string }>;
+  removeCoupon: () => Promise<void>;
   toast: string | null;
 };
 
@@ -40,6 +44,10 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
     body: JSON.stringify(body)
   });
   return res.json();
+}
+
+async function validateGuestCart(lines: { product_id: string; qty: number }[]): Promise<Cart> {
+  return postJson<Cart>("/api/cart/validate", { lines, applied_code: readGuestCoupon() });
 }
 
 type ApiResponse = { ok: true; cart: Cart } | { ok: false; reason: string; available?: number };
@@ -83,7 +91,7 @@ export function CartProvider({ children, isAuth }: { children: React.ReactNode; 
         setCart(reconcileDeleted(data));
       } else {
         const lines = readGuestLines();
-        const data = await postJson<Cart>("/api/cart/validate", { lines });
+        const data = await validateGuestCart(lines);
         setCart(reconcileDeleted(data));
       }
     } finally {
@@ -112,7 +120,7 @@ export function CartProvider({ children, isAuth }: { children: React.ReactNode; 
       if (!isAuth) {
         addGuestQty(productId, qty);
         const lines = readGuestLines();
-        const data = await postJson<Cart>("/api/cart/validate", { lines });
+        const data = await validateGuestCart(lines);
         setCart(reconcileDeleted(data));
         setDrawerOpen(true);
         return;
@@ -140,7 +148,7 @@ export function CartProvider({ children, isAuth }: { children: React.ReactNode; 
       if (!isAuth) {
         setGuestQty(productId, qty);
         const lines = readGuestLines();
-        const data = await postJson<Cart>("/api/cart/validate", { lines });
+        const data = await validateGuestCart(lines);
         setCart(reconcileDeleted(data));
         return;
       }
@@ -161,7 +169,7 @@ export function CartProvider({ children, isAuth }: { children: React.ReactNode; 
       if (!isAuth) {
         setGuestQty(productId, 0);
         const lines = readGuestLines();
-        const data = await postJson<Cart>("/api/cart/validate", { lines });
+        const data = await validateGuestCart(lines);
         setCart(reconcileDeleted(data));
         return;
       }
@@ -171,9 +179,50 @@ export function CartProvider({ children, isAuth }: { children: React.ReactNode; 
     [isAuth, reconcileDeleted]
   );
 
+  const applyCoupon = useCallback(
+    async (code: string): Promise<{ ok: boolean; message?: string }> => {
+      const trimmed = code.trim().toUpperCase();
+      if (!trimmed) return { ok: false, message: "Enter a coupon code" };
+      if (isAuth) {
+        const res = await fetch("/api/cart/coupon", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code: trimmed })
+        });
+        const json = (await res.json()) as { ok: boolean; message?: string };
+        if (json.ok) await refresh();
+        return json;
+      }
+      // Guest: validate against the current cart, persist only if it sticks.
+      const subtotal = cart.summary.subtotal;
+      const res = await fetch("/api/cart/coupon", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: trimmed, guest_subtotal: subtotal })
+      });
+      const json = (await res.json()) as { ok: boolean; message?: string };
+      if (json.ok) {
+        writeGuestCoupon(trimmed);
+        await refresh();
+      }
+      return json;
+    },
+    [isAuth, refresh, cart.summary.subtotal]
+  );
+
+  const removeCoupon = useCallback(async () => {
+    if (isAuth) {
+      await fetch("/api/cart/coupon", { method: "DELETE" });
+    } else {
+      writeGuestCoupon(null);
+    }
+    await refresh();
+  }, [isAuth, refresh]);
+
   const clear = useCallback(async () => {
     if (!isAuth) {
       clearGuestLines();
+      writeGuestCoupon(null);
       setCart(EMPTY_CART);
       return;
     }
@@ -194,9 +243,11 @@ export function CartProvider({ children, isAuth }: { children: React.ReactNode; 
       remove,
       clear,
       refresh,
+      applyCoupon,
+      removeCoupon,
       toast
     }),
-    [cart, loading, isAuth, drawerOpen, add, updateQty, remove, clear, refresh, toast]
+    [cart, loading, isAuth, drawerOpen, add, updateQty, remove, clear, refresh, applyCoupon, removeCoupon, toast]
   );
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
