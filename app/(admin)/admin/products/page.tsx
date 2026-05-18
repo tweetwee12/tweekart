@@ -1,6 +1,9 @@
 import Link from "next/link";
+import Image from "next/image";
 import { listAdminProducts } from "@/features/admin/server";
 import { ProductReviewCard } from "@/features/admin/components/ProductReviewCard";
+import { AdminProductDeleteButton } from "@/features/admin/components/AdminProductDeleteButton";
+import { rupees } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -10,6 +13,22 @@ const TABS: Array<{ value: "pending" | "approved" | "rejected" | "all"; label: s
   { value: "rejected", label: "Rejected" },
   { value: "all", label: "All" }
 ];
+
+type ListRow = {
+  id: string;
+  slug: string;
+  name: string;
+  price: number;
+  mrp: number;
+  stock: number;
+  images: string[];
+  approval_status: "pending" | "approved" | "rejected";
+  visible: boolean;
+  cod_available: boolean;
+  rejection_reason: string | null;
+  seller: { business_name: string } | null;
+  category: { name: string } | null;
+};
 
 export default async function AdminProductsPage({
   searchParams
@@ -24,9 +43,9 @@ export default async function AdminProductsPage({
     <div className="space-y-5">
       <header className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="font-display font-extrabold text-3xl tracking-tight">Product approval</h1>
+          <h1 className="font-display font-extrabold text-3xl tracking-tight">Products</h1>
           <p className="text-sm text-ink-600 mt-1">
-            Every approve / reject is audit-logged. Rejecting requires a reason that&apos;s sent to the seller.
+            Approve, edit, or hide products. Every change is audit-logged.
           </p>
         </div>
         <Link
@@ -66,27 +85,111 @@ export default async function AdminProductsPage({
           ))}
         </div>
       ) : (
-        <ul className="bg-white border border-ink-200 rounded-xl divide-y divide-ink-100">
-          {(products as unknown as Array<{ id: string; name: string; approval_status: string; rejection_reason: string | null; seller: { business_name: string } | null }>).map(p => (
-            <li key={p.id} className="px-5 py-3 flex items-center justify-between text-sm">
-              <div>
-                <div className="font-semibold">{p.name}</div>
-                <div className="text-[12px] text-ink-500">{p.seller?.business_name ?? "—"}</div>
-                {p.approval_status === "rejected" && p.rejection_reason && (
-                  <p className="text-[12px] text-danger-700 mt-1">Reason: {p.rejection_reason}</p>
-                )}
-              </div>
-              <span className={`text-[11px] font-bold px-2 py-0.5 rounded-pill ${
-                p.approval_status === "approved" ? "bg-success-50 text-success-700" :
-                p.approval_status === "rejected" ? "bg-danger-50 text-danger-700" :
-                "bg-warning-50 text-warning-700"
-              }`}>
-                {p.approval_status}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <ProductTable rows={products as unknown as ListRow[]} />
       )}
     </div>
+  );
+}
+
+function ProductTable({ rows }: { rows: ListRow[] }) {
+  return (
+    <div className="bg-white border border-ink-200 rounded-xl overflow-hidden">
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="bg-[var(--bg-page)] text-[11px] uppercase tracking-wider text-ink-600">
+            <tr>
+              <th className="text-left font-bold px-4 py-2.5">Product</th>
+              <th className="text-left font-bold px-4 py-2.5">Seller</th>
+              <th className="text-right font-bold px-4 py-2.5">Price</th>
+              <th className="text-right font-bold px-4 py-2.5">Stock</th>
+              <th className="text-left font-bold px-4 py-2.5">Flags</th>
+              <th className="text-left font-bold px-4 py-2.5">Status</th>
+              <th className="text-right font-bold px-4 py-2.5">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-ink-100">
+            {rows.map(p => (
+              <tr key={p.id} className="hover:bg-[var(--bg-page)]">
+                <td className="px-4 py-3">
+                  <div className="flex items-center gap-3">
+                    <div className="relative w-11 h-11 rounded-md bg-[var(--bg-page)] border border-ink-100 overflow-hidden shrink-0">
+                      {p.images?.[0] && (
+                        <Image src={p.images[0]} alt="" fill className="object-contain p-1" sizes="44px" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-semibold truncate max-w-[280px]">{p.name}</div>
+                      <div className="text-[12px] text-ink-500 truncate max-w-[280px]">
+                        {p.category?.name ?? "—"}
+                      </div>
+                    </div>
+                  </div>
+                </td>
+                <td className="px-4 py-3 text-ink-700">{p.seller?.business_name ?? "—"}</td>
+                <td className="px-4 py-3 text-right" style={{ fontVariantNumeric: "tabular-nums" }}>
+                  <div className="font-semibold">{rupees(p.price)}</div>
+                  {p.mrp > p.price && (
+                    <div className="text-[11px] text-ink-500 line-through">{rupees(p.mrp)}</div>
+                  )}
+                </td>
+                <td
+                  className="px-4 py-3 text-right font-semibold"
+                  style={{ fontVariantNumeric: "tabular-nums" }}
+                >
+                  <span className={p.stock <= 0 ? "text-danger-700" : "text-ink-700"}>{p.stock}</span>
+                </td>
+                <td className="px-4 py-3">
+                  <div className="flex flex-wrap gap-1">
+                    <Flag on={p.cod_available} label="COD" />
+                    <Flag on={p.visible} label="Visible" />
+                  </div>
+                </td>
+                <td className="px-4 py-3">
+                  <span
+                    className={`text-[11px] font-bold px-2 py-0.5 rounded-pill ${
+                      p.approval_status === "approved"
+                        ? "bg-success-50 text-success-700"
+                        : p.approval_status === "rejected"
+                        ? "bg-danger-50 text-danger-700"
+                        : "bg-warning-50 text-warning-700"
+                    }`}
+                  >
+                    {p.approval_status}
+                  </span>
+                  {p.approval_status === "rejected" && p.rejection_reason && (
+                    <p className="text-[11px] text-danger-700 mt-1 max-w-[200px]">
+                      {p.rejection_reason}
+                    </p>
+                  )}
+                </td>
+                <td className="px-4 py-3 text-right">
+                  <div className="inline-flex items-center gap-2">
+                    <Link
+                      href={`/admin/products/${p.id}/edit`}
+                      className="inline-flex items-center h-8 px-2.5 rounded-md border border-ink-200 text-[12px] font-bold text-ink-700 hover:bg-ink-100"
+                    >
+                      Edit
+                    </Link>
+                    <AdminProductDeleteButton id={p.id} name={p.name} />
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function Flag({ on, label }: { on: boolean; label: string }) {
+  return (
+    <span
+      className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+        on ? "bg-success-50 text-success-700" : "bg-ink-100 text-ink-500"
+      }`}
+    >
+      {label}
+    </span>
   );
 }

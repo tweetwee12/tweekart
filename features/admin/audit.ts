@@ -38,7 +38,9 @@ export type AuditAction =
   | "coupon_update"
   | "coupon_delete"
   | "return_received"
-  | "refund_initiated";
+  | "refund_initiated"
+  | "product_update"
+  | "product_delete";
 
 // Single entry point for every admin mutation's audit trail.
 // Every approve/reject/suspend/override route MUST call this in the same handler.

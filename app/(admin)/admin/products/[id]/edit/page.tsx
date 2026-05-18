@@ -1,0 +1,70 @@
+import { notFound } from "next/navigation";
+import { requireAdmin } from "@/features/admin/auth";
+import { supabaseServer } from "@/lib/supabase/server";
+import { ProductForm } from "@/features/seller/components/ProductForm";
+
+export const dynamic = "force-dynamic";
+
+export default async function AdminEditProductPage({ params }: { params: Promise<{ id: string }> }) {
+  const auth = await requireAdmin();
+  if (!auth.ok) return null;
+  const { id } = await params;
+
+  const sb = await supabaseServer();
+  const { data } = await sb
+    .from("products")
+    .select(`
+      id, slug, name, description, condition, price, mrp, stock, images, specs,
+      approval_status, visible, cod_available, b2b_moq,
+      rejection_reason, submitted_at, rejected_at,
+      category:categories(slug, name)
+    `)
+    .eq("id", id)
+    .maybeSingle();
+
+  if (!data) notFound();
+  const product = data as unknown as {
+    id: string; slug: string; name: string; description: string; condition: "new" | "refurbished";
+    price: number; mrp: number; stock: number; images: string[]; specs: Record<string, string>;
+    approval_status: "pending" | "approved" | "rejected"; visible: boolean; cod_available: boolean;
+    rejection_reason: string | null; submitted_at: string | null; rejected_at: string | null;
+    b2b_moq: number | null;
+    category: { slug: string; name: string } | null;
+  };
+
+  return (
+    <div className="space-y-5">
+      <header>
+        <h1 className="font-display font-extrabold text-3xl tracking-tight">{product.name}</h1>
+        <p className="text-sm text-ink-600 mt-1">Admin edit — changes are audit-logged.</p>
+      </header>
+      <ProductForm
+        existing={{
+          id: product.id,
+          slug: product.slug,
+          name: product.name,
+          description: product.description,
+          category: product.category?.name ?? "",
+          category_slug: product.category?.slug ?? "",
+          condition: product.condition,
+          price: product.price,
+          mrp: product.mrp,
+          stock: product.stock,
+          images: product.images,
+          specs: product.specs,
+          approval_status: product.approval_status,
+          visible: product.visible,
+          rejection_reason: product.rejection_reason,
+          submitted_at: product.submitted_at,
+          rejected_at: product.rejected_at,
+          b2b_moq: product.b2b_moq
+        }}
+        updateUrl={`/api/admin/products/${product.id}`}
+        redirectTo="/admin/products?status=all"
+        submitLabel="Save changes"
+        helperText="Edits go live immediately. The COD and visibility toggles override seller settings."
+        adminFlags={{ cod_available: product.cod_available, visible: product.visible }}
+      />
+    </div>
+  );
+}

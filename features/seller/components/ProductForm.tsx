@@ -10,20 +10,29 @@ type Props = {
   existing?: SellerProduct & { description: string; specs: Record<string, string>; b2b_moq: number | null; category_slug: string };
   /** Where to POST a brand-new draft. Defaults to seller route. */
   createUrl?: string;
+  /** Where to PATCH an existing draft. Defaults to the seller route `/api/seller/products/:id`. */
+  updateUrl?: string;
   /** Where to navigate after a successful save. Defaults to seller list. */
   redirectTo?: string;
   /** Override the primary button label for a non-seller surface (e.g. admin). */
   submitLabel?: string;
   /** Helper sentence shown beneath the form. */
   helperText?: string;
+  /** When provided, renders admin-only override toggles and sends them with PATCH. */
+  adminFlags?: { cod_available: boolean; visible: boolean };
 };
 
-export function ProductForm({ existing, createUrl, redirectTo, submitLabel, helperText }: Props) {
+export function ProductForm({ existing, createUrl, updateUrl, redirectTo, submitLabel, helperText, adminFlags }: Props) {
   const router = useRouter();
   const isResubmit = !!existing;
   const targetCreateUrl = createUrl ?? "/api/seller/products";
+  const targetUpdateUrl = updateUrl ?? (existing ? `/api/seller/products/${existing.id}` : "");
   const targetRedirect = redirectTo ?? "/seller/products";
   const rejectedReason = existing?.rejection_reason ?? null;
+  const [flags, setFlags] = useState({
+    cod_available: adminFlags?.cod_available ?? true,
+    visible: adminFlags?.visible ?? true
+  });
 
   const [draft, setDraft] = useState({
     name: existing?.name ?? "",
@@ -107,12 +116,13 @@ export function ProductForm({ existing, createUrl, redirectTo, submitLabel, help
       return;
     }
     setPending(true);
-    const url = isResubmit ? `/api/seller/products/${existing!.id}` : targetCreateUrl;
+    const url = isResubmit ? targetUpdateUrl : targetCreateUrl;
     const method = isResubmit ? "PATCH" : "POST";
+    const body = adminFlags ? { ...v.value, cod_available: flags.cod_available, visible: flags.visible } : v.value;
     const res = await fetch(url, {
       method,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(v.value)
+      body: JSON.stringify(body)
     });
     const data = await res.json();
     setPending(false);
@@ -269,6 +279,31 @@ export function ProductForm({ existing, createUrl, redirectTo, submitLabel, help
         </div>
       </Section>
 
+      {adminFlags && (
+        <Section title="Admin overrides">
+          <div className="col-span-2 flex flex-col gap-3">
+            <label className="inline-flex items-center gap-2.5 text-sm font-semibold text-ink-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={flags.cod_available}
+                onChange={e => setFlags(f => ({ ...f, cod_available: e.target.checked }))}
+                className="w-4 h-4 accent-[var(--tk-orange-500)]"
+              />
+              Cash on delivery available
+            </label>
+            <label className="inline-flex items-center gap-2.5 text-sm font-semibold text-ink-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={flags.visible}
+                onChange={e => setFlags(f => ({ ...f, visible: e.target.checked }))}
+                className="w-4 h-4 accent-[var(--tk-orange-500)]"
+              />
+              Visible to buyers
+            </label>
+          </div>
+        </Section>
+      )}
+
       {serverError && <p className="text-danger-700 text-sm font-semibold">{serverError}</p>}
 
       <div className="flex gap-2.5">
@@ -278,7 +313,7 @@ export function ProductForm({ existing, createUrl, redirectTo, submitLabel, help
           disabled={pending}
           className="h-12 px-6 rounded-md bg-orange-500 text-white font-semibold shadow-orange disabled:opacity-50 hover:bg-orange-600"
         >
-          {pending ? "Saving…" : isResubmit ? "Resubmit for review" : (submitLabel ?? "Submit for review")}
+          {pending ? "Saving…" : submitLabel ?? (isResubmit ? "Resubmit for review" : "Submit for review")}
         </button>
         <button
           type="button"

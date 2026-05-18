@@ -125,11 +125,12 @@ export async function listAdminProducts(status: "pending" | "approved" | "reject
     .from("products")
     .select(`
       id, slug, name, condition, price, mrp, stock, images, specs, description,
-      approval_status, visible, rejection_reason, submitted_at, rejected_at,
-      seller_id, category_id
+      approval_status, visible, cod_available, b2b_available, b2b_moq,
+      rejection_reason, submitted_at, rejected_at,
+      seller_id, category_id, created_at
     `)
-    .order("submitted_at", { ascending: false })
-    .limit(60);
+    .order("created_at", { ascending: false })
+    .limit(200);
   if (status !== "all") q = q.eq("approval_status", status);
   const { data, error } = await q;
   if (error) throw error;
@@ -142,7 +143,8 @@ export async function getAdminProduct(id: string) {
     .from("products")
     .select(`
       id, slug, name, condition, price, mrp, stock, images, specs, description,
-      approval_status, visible, rejection_reason, submitted_at, rejected_at,
+      approval_status, visible, cod_available, b2b_available, b2b_moq,
+      rejection_reason, submitted_at, rejected_at,
       seller_id, category_id
     `)
     .eq("id", id)
@@ -150,6 +152,63 @@ export async function getAdminProduct(id: string) {
   if (!data) return null;
   const [hydrated] = await hydrateSellersAndCategories(sb, [data as { seller_id: string | null; category_id: string | null }]);
   return hydrated;
+}
+
+// Full admin edit: rewrites the editable product fields and (optionally) the
+// admin-only override flags (cod_available, visible). Approval status is NOT
+// changed here — use the approve/reject routes for that. Stock is updated as
+// the new absolute value (no atomic delta).
+export async function updateAdminProduct(
+  id: string,
+  draft: {
+    name: string;
+    description: string;
+    category_slug: string;
+    condition: "new" | "refurbished";
+    base_price: number;
+    discount_price?: number | null;
+    stock: number;
+    images: string[];
+    specs: Record<string, string>;
+    b2b_moq?: number | null;
+  },
+  flags: { cod_available?: boolean; visible?: boolean } = {}
+): Promise<void> {
+  const sb = await supabaseServer();
+  const { data: cat } = await sb
+    .from("categories")
+    .select("id")
+    .eq("slug", draft.category_slug)
+    .maybeSingle();
+
+  const price = draft.discount_price ?? draft.base_price;
+  const update: Record<string, unknown> = {
+    name: draft.name,
+    description: draft.description,
+    category_id: cat?.id ?? null,
+    condition: draft.condition,
+    price,
+    mrp: draft.base_price,
+    stock: draft.stock,
+    images: draft.images,
+    specs: draft.specs,
+    b2b_moq: draft.b2b_moq ?? null,
+    b2b_available: draft.b2b_moq != null
+  };
+  if (typeof flags.cod_available === "boolean") update.cod_available = flags.cod_available;
+  if (typeof flags.visible === "boolean") update.visible = flags.visible;
+
+  const { error } = await sb.from("products").update(update).eq("id", id);
+  if (error) throw error;
+}
+
+// Soft delete: hides the product from storefront while preserving the row so
+// past order_items / payouts keep their foreign-key target. Use a hard delete
+// only when no order has ever referenced the product.
+export async function softDeleteAdminProduct(id: string): Promise<void> {
+  const sb = await supabaseServer();
+  const { error } = await sb.from("products").update({ visible: false }).eq("id", id);
+  if (error) throw error;
 }
 
 // ----------- Admin-owned product creation -------------------------------
