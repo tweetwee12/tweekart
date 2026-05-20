@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Instagram, Youtube, Facebook, Linkedin } from "lucide-react";
 import { getFooter } from "@/features/cms/queries";
+import { PaymentMarks } from "@/components/PaymentMarks";
 import type { FooterSocialPlatform } from "@/features/cms/types";
 
 // Permissive type — lucide-react icons and the local XIcon don't share an
@@ -61,7 +62,6 @@ export async function Footer() {
   const hasGooglePlay = !!(b.google_play_href && b.google_play_image_url);
   const hasAppStore = !!(b.app_store_href && b.app_store_image_url);
   const hasBadges = hasGooglePlay || hasAppStore;
-  const hasExtras = hasSocial || hasPayments || hasBadges;
 
   return (
     <footer className="bg-navy-800 text-white/80 mt-16">
@@ -94,8 +94,7 @@ export async function Footer() {
           ))}
         </div>
 
-        {hasExtras && (
-          <div className="mt-10 pt-6 border-t border-white/10 flex flex-wrap items-center gap-x-10 gap-y-5">
+        <div className="mt-10 pt-6 border-t border-white/10 flex flex-wrap items-center gap-x-10 gap-y-5">
             {hasSocial && (
               <ul className="flex items-center gap-4">
                 {footer.social.map((s, i) => {
@@ -116,6 +115,8 @@ export async function Footer() {
                 })}
               </ul>
             )}
+
+            <PaymentMarks />
 
             {hasPayments && (
               <ul className="flex items-center gap-3 flex-wrap">
@@ -148,15 +149,14 @@ export async function Footer() {
                 )}
               </div>
             )}
-          </div>
-        )}
+        </div>
 
         <div className="border-t border-white/10 mt-10 pt-5 flex justify-between text-xs text-white/50">
           <span>{footer.legal.copyright_text}</span>
           <span className="flex gap-4">
             <FooterLink href={footer.legal.privacy_href}>Privacy</FooterLink>
             <FooterLink href={footer.legal.terms_href}>Terms</FooterLink>
-            <span>{footer.legal.gst_text}</span>
+            {footer.legal.gst_text && <span>{footer.legal.gst_text}</span>}
           </span>
         </div>
       </div>

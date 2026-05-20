@@ -1,0 +1,69 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { StaticPage, Section, List } from "@/components/StaticPage";
+
+export const metadata: Metadata = {
+  title: "Returns & refunds",
+  description: "How to return an item and get a refund on Tweekart."
+};
+
+export default function ReturnsPage() {
+  return (
+    <StaticPage
+      eyebrow="Help"
+      title="Returns & refunds"
+      intro="Changed your mind or received a faulty item? Here's how returns work on Tweekart."
+    >
+      <Section id="window" title="Return window">
+        <p>
+          Most items can be returned within <span className="font-semibold text-ink-900">7 days</span> of
+          delivery. Some categories — such as opened software or hygiene-sensitive accessories — may be
+          non-returnable; this is noted on the product page before you buy.
+        </p>
+      </Section>
+
+      <Section id="condition" title="Condition for return">
+        <List
+          items={[
+            "The item is unused and in its original condition.",
+            "All original accessories, manuals, and packaging are included.",
+            "The invoice or order ID is available for verification.",
+            "For refurbished items, the certification seal is intact."
+          ]}
+        />
+      </Section>
+
+      <Section id="how" title="How to start a return">
+        <p>
+          Go to{" "}
+          <Link href="/account/orders" className="text-orange-600 hover:underline">your orders</Link>,
+          open the order, and choose <span className="font-semibold text-ink-900">Return</span>. Tell us
+          what&apos;s wrong and what you&apos;d like us to do. We&apos;ll arrange a pickup or share a drop-off option.
+        </p>
+      </Section>
+
+      <Section id="refunds" title="Refunds">
+        <p>
+          Once we receive and inspect the item, your refund is issued to the original payment method.
+          Online payments are typically refunded within 5&ndash;7 business days; cash-on-delivery
+          orders are refunded to your bank account or as Tweekart credit.
+        </p>
+      </Section>
+
+      <Section id="replacements" title="Replacements">
+        <p>
+          For a defective or wrong item, you can request a replacement instead of a refund where stock
+          is available. If we can&apos;t replace it, we&apos;ll refund you in full, including delivery charges.
+        </p>
+      </Section>
+
+      <Section id="help" title="Need help?">
+        <p>
+          Email{" "}
+          <a href="mailto:support@tweekart.com" className="text-orange-600 hover:underline">support@tweekart.com</a>{" "}
+          with your order ID and we&apos;ll sort it out.
+        </p>
+      </Section>
+    </StaticPage>
+  );
+}

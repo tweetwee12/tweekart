@@ -29,17 +29,17 @@ select
         {"label": "Logistics", "href": "/seller/apply"}
       ]},
       {"heading": "Help", "links": [
-        {"label": "Contact", "href": "/"},
-        {"label": "Returns", "href": "/"},
-        {"label": "Shipping", "href": "/"},
-        {"label": "Buyer protection", "href": "/"},
+        {"label": "Contact", "href": "/contact"},
+        {"label": "Returns", "href": "/returns"},
+        {"label": "Shipping", "href": "/shipping"},
+        {"label": "Buyer protection", "href": "/buyer-protection"},
         {"label": "Track order", "href": "/account/orders"}
       ]},
       {"heading": "Company", "links": [
-        {"label": "About", "href": "/"},
-        {"label": "Careers", "href": "/"},
-        {"label": "Press", "href": "/"},
-        {"label": "Blog", "href": "/"}
+        {"label": "About", "href": "/about"},
+        {"label": "Careers", "href": "/careers"},
+        {"label": "Press", "href": "/press"},
+        {"label": "Blog", "href": "/blog"}
       ]}
     ],
     "social": [],
@@ -47,9 +47,9 @@ select
     "app_badges": {},
     "legal": {
       "copyright_text": "© 2026 Tweekart. All rights reserved.",
-      "privacy_href": "/",
-      "terms_href": "/",
-      "gst_text": "GST · 29ABCDE1234F1Z5"
+      "privacy_href": "/privacy",
+      "terms_href": "/terms",
+      "gst_text": ""
     }
   }$$::jsonb
 where not exists (
