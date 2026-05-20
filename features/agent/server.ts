@@ -3,11 +3,12 @@ import { supabaseServer } from "@/lib/supabase/server";
 import type {
   CoinSummary,
   LedgerEntry,
-  ReferralRegistration,
-  ReferredOrder,
+  ReferredSeller,
+  ReferredSellerProduct,
   WithdrawalDestination,
   WithdrawalRequest
 } from "./types";
+import { updateAdminProduct } from "@/features/admin/server";
 
 // ----------- Balance -----------------------------------------------------
 
@@ -128,40 +129,104 @@ export async function listWithdrawals(agentId: string): Promise<WithdrawalReques
   return (data ?? []) as WithdrawalRequest[];
 }
 
-// ----------- Activity ----------------------------------------------------
+// ----------- Activity (seller-referral focused) --------------------------
 
-export async function recentReferrals(agentId: string, limit = 10): Promise<ReferralRegistration[]> {
+export type RecentSellerSignup = {
+  seller_id: string;
+  business_name: string;
+  registered_at: string;
+};
+
+export type RecentSellerOrder = {
+  order_id: string;
+  order_no: string;
+  seller_id: string;
+  business_name: string;
+  amount: number;          // qty × unit_price for this seller's lines in the order
+  coins_earned: number;
+  status: "pending" | "confirmed";
+  placed_at: string;
+};
+
+export async function recentSellerSignups(agentId: string, limit = 10): Promise<RecentSellerSignup[]> {
   const sb = await supabaseServer();
-  const { data, error } = await sb
-    .from("agent_referrals")
-    .select("buyer_id, registered_at")
+  const { data: refs } = await sb
+    .from("agent_seller_referrals")
+    .select("seller_id, registered_at")
     .eq("agent_id", agentId)
     .order("registered_at", { ascending: false })
     .limit(limit);
-  if (error) throw error;
-  return (data ?? []) as ReferralRegistration[];
+  const rows = (refs ?? []) as { seller_id: string; registered_at: string }[];
+  if (rows.length === 0) return [];
+  const { data: sellers } = await sb
+    .from("sellers")
+    .select("user_id, business_name")
+    .in("user_id", rows.map(r => r.seller_id));
+  const nameById = new Map(
+    ((sellers ?? []) as { user_id: string; business_name: string }[]).map(s => [s.user_id, s.business_name])
+  );
+  return rows.map(r => ({
+    seller_id: r.seller_id,
+    business_name: nameById.get(r.seller_id) ?? "(unknown)",
+    registered_at: r.registered_at
+  }));
 }
 
-export async function recentReferredOrders(agentId: string, limit = 10): Promise<ReferredOrder[]> {
+// Recent B2B orders that include at least one item from a seller this agent
+// referred. The line subtotal is summed so the agent sees the slice that
+// drove their attribution.
+export async function recentSellerReferralOrders(agentId: string, limit = 10): Promise<RecentSellerOrder[]> {
   const sb = await supabaseServer();
-  // All B2B orders by buyers referred by this agent.
   const { data: refs } = await sb
-    .from("agent_referrals")
-    .select("buyer_id")
+    .from("agent_seller_referrals")
+    .select("seller_id")
     .eq("agent_id", agentId);
-  const buyerIds = (refs ?? []).map((r: { buyer_id: string }) => r.buyer_id);
-  if (buyerIds.length === 0) return [];
+  const sellerIds = ((refs ?? []) as { seller_id: string }[]).map(r => r.seller_id);
+  if (sellerIds.length === 0) return [];
 
-  const { data: orders, error } = await sb
-    .from("b2b_orders")
-    .select("id, order_no, user_id, total, status, submitted_at")
-    .in("user_id", buyerIds)
-    .order("submitted_at", { ascending: false })
-    .limit(limit);
-  if (error) throw error;
+  const { data: items } = await sb
+    .from("b2b_order_items")
+    .select(`
+      order_id, line_total,
+      product:products!inner(seller_id),
+      order:b2b_orders!inner(order_no, submitted_at)
+    `)
+    .in("product.seller_id", sellerIds)
+    .order("submitted_at", { referencedTable: "b2b_orders", ascending: false })
+    .limit(limit * 4); // overfetch — collapse to (order, seller) below
 
-  // Lookup the agent's pending/confirmed coin entries by order so we can show the actual credited amount.
-  const orderIds = (orders ?? []).map((o: { id: string }) => o.id);
+  type Row = {
+    order_id: string;
+    line_total: number;
+    product: { seller_id: string } | { seller_id: string }[] | null;
+    order: { order_no: string; submitted_at: string } | { order_no: string; submitted_at: string }[] | null;
+  };
+  type GroupKey = string; // `${order_id}::${seller_id}`
+  const groups = new Map<GroupKey, RecentSellerOrder>();
+  for (const raw of (items ?? []) as Row[]) {
+    const product = Array.isArray(raw.product) ? raw.product[0] : raw.product;
+    const order = Array.isArray(raw.order) ? raw.order[0] : raw.order;
+    const sid = product?.seller_id;
+    if (!sid || !order) continue;
+    const key = `${raw.order_id}::${sid}`;
+    const existing = groups.get(key);
+    if (existing) {
+      existing.amount += raw.line_total;
+    } else {
+      groups.set(key, {
+        order_id: raw.order_id,
+        order_no: order.order_no,
+        seller_id: sid,
+        business_name: "",          // hydrated below
+        amount: raw.line_total,
+        coins_earned: 0,
+        status: "pending",
+        placed_at: order.submitted_at
+      });
+    }
+  }
+
+  const orderIds = Array.from(new Set(Array.from(groups.values()).map(g => g.order_id)));
   const { data: ledger } = await sb
     .from("agent_ledger")
     .select("related_order_id, amount, status")
@@ -172,19 +237,26 @@ export async function recentReferredOrders(agentId: string, limit = 10): Promise
     coinByOrder.set(row.related_order_id, { amount: row.amount, status: row.status });
   }
 
-  type OrderRow = { id: string; order_no: string; user_id: string; total: number; status: string; submitted_at: string };
-  return ((orders ?? []) as OrderRow[]).map(o => {
-    const coin = coinByOrder.get(o.id);
-    return {
-      order_id: o.id,
-      order_no: o.order_no,
-      buyer_id: o.user_id,
-      amount: o.total,
-      coins_earned: coin?.amount ?? 0,
-      status: coin?.status === "confirmed" ? "confirmed" : "pending",
-      placed_at: o.submitted_at
-    };
-  });
+  const { data: sellers } = await sb
+    .from("sellers")
+    .select("user_id, business_name")
+    .in("user_id", Array.from(new Set(Array.from(groups.values()).map(g => g.seller_id))));
+  const nameById = new Map(
+    ((sellers ?? []) as { user_id: string; business_name: string }[]).map(s => [s.user_id, s.business_name])
+  );
+
+  return Array.from(groups.values())
+    .map(g => {
+      const coin = coinByOrder.get(g.order_id);
+      return {
+        ...g,
+        business_name: nameById.get(g.seller_id) ?? "(unknown)",
+        coins_earned: coin?.amount ?? 0,
+        status: (coin?.status === "confirmed" ? "confirmed" : "pending") as "pending" | "confirmed"
+      };
+    })
+    .sort((a, b) => new Date(b.placed_at).getTime() - new Date(a.placed_at).getTime())
+    .slice(0, limit);
 }
 
 // ----------- Account -----------------------------------------------------
@@ -234,29 +306,204 @@ export async function getAgentAccount(agentId: string): Promise<AgentAccountSumm
   };
 }
 
+// ----------- Referred sellers --------------------------------------------
+
+export async function listReferredSellers(agentId: string): Promise<ReferredSeller[]> {
+  const sb = await supabaseServer();
+  const { data: refs, error } = await sb
+    .from("agent_seller_referrals")
+    .select("seller_id, registered_at")
+    .eq("agent_id", agentId)
+    .order("registered_at", { ascending: false });
+  if (error) throw error;
+
+  const rows = (refs ?? []) as { seller_id: string; registered_at: string }[];
+  if (rows.length === 0) return [];
+
+  const sellerIds = rows.map(r => r.seller_id);
+
+  // Business names from the sellers table.
+  const { data: sellers } = await sb
+    .from("sellers")
+    .select("user_id, business_name")
+    .in("user_id", sellerIds);
+  const nameById = new Map(
+    ((sellers ?? []) as { user_id: string; business_name: string }[]).map(s => [s.user_id, s.business_name])
+  );
+
+  // Product counts per seller.
+  const { data: prods } = await sb
+    .from("products")
+    .select("seller_id")
+    .in("seller_id", sellerIds);
+  const productCount = new Map<string, number>();
+  for (const row of (prods ?? []) as { seller_id: string }[]) {
+    productCount.set(row.seller_id, (productCount.get(row.seller_id) ?? 0) + 1);
+  }
+
+  // B2B order items where the parent product belongs to one of these sellers.
+  // Each row carries the order_id + qty; we'll roll up distinct orders & qty.
+  const { data: items } = await sb
+    .from("b2b_order_items")
+    .select("order_id, qty, product:products!inner(seller_id)")
+    .in("product.seller_id", sellerIds);
+
+  type ItemRow = { order_id: string; qty: number; product: { seller_id: string } | { seller_id: string }[] | null };
+  const ordersBySeller = new Map<string, Set<string>>();
+  const itemsBySeller = new Map<string, number>();
+  const orderIdsBySeller = new Map<string, Set<string>>();
+  for (const raw of (items ?? []) as ItemRow[]) {
+    const product = Array.isArray(raw.product) ? raw.product[0] : raw.product;
+    const sid = product?.seller_id;
+    if (!sid) continue;
+    const orderSet = ordersBySeller.get(sid) ?? new Set<string>();
+    orderSet.add(raw.order_id);
+    ordersBySeller.set(sid, orderSet);
+    itemsBySeller.set(sid, (itemsBySeller.get(sid) ?? 0) + raw.qty);
+    const idSet = orderIdsBySeller.get(sid) ?? new Set<string>();
+    idSet.add(raw.order_id);
+    orderIdsBySeller.set(sid, idSet);
+  }
+
+  // Agent ledger entries tied to those orders, summed per seller.
+  const allOrderIds = Array.from(new Set(Array.from(orderIdsBySeller.values()).flatMap(s => Array.from(s))));
+  const earningsBySeller = new Map<string, number>();
+  if (allOrderIds.length > 0) {
+    const { data: ledger } = await sb
+      .from("agent_ledger")
+      .select("amount, status, related_order_id")
+      .eq("agent_id", agentId)
+      .in("related_order_id", allOrderIds);
+    type LedgerRow = { amount: number; status: string; related_order_id: string };
+    const orderToSeller = new Map<string, string[]>();
+    for (const [sid, set] of orderIdsBySeller) {
+      for (const oid of set) {
+        const arr = orderToSeller.get(oid) ?? [];
+        arr.push(sid);
+        orderToSeller.set(oid, arr);
+      }
+    }
+    for (const row of (ledger ?? []) as LedgerRow[]) {
+      if (row.status === "rejected") continue;
+      const sids = orderToSeller.get(row.related_order_id) ?? [];
+      // If an order contains items from multiple referred sellers, credit each
+      // — this is a coarse attribution; the commission flow can refine later.
+      for (const sid of sids) {
+        earningsBySeller.set(sid, (earningsBySeller.get(sid) ?? 0) + row.amount);
+      }
+    }
+  }
+
+  return rows.map(r => ({
+    seller_id: r.seller_id,
+    business_name: nameById.get(r.seller_id) ?? "(unknown)",
+    registered_at: r.registered_at,
+    total_products: productCount.get(r.seller_id) ?? 0,
+    total_b2b_orders: ordersBySeller.get(r.seller_id)?.size ?? 0,
+    total_items_sold: itemsBySeller.get(r.seller_id) ?? 0,
+    earnings_credited: earningsBySeller.get(r.seller_id) ?? 0
+  }));
+}
+
+// Confirms the agent referred this seller. Used as the auth gate before any
+// list/edit operation on the seller's catalogue.
+export async function agentOwnsSellerReferral(agentId: string, sellerId: string): Promise<boolean> {
+  const sb = await supabaseServer();
+  const { data } = await sb
+    .from("agent_seller_referrals")
+    .select("seller_id")
+    .eq("agent_id", agentId)
+    .eq("seller_id", sellerId)
+    .maybeSingle();
+  return !!data;
+}
+
+export async function listReferredSellerProducts(
+  agentId: string,
+  sellerId: string
+): Promise<ReferredSellerProduct[] | null> {
+  if (!(await agentOwnsSellerReferral(agentId, sellerId))) return null;
+  const sb = await supabaseServer();
+  const { data, error } = await sb
+    .from("products")
+    .select(`
+      id, slug, name, condition, price, mrp, stock, images,
+      approval_status, visible, b2b_available, b2c_available, b2b_moq
+    `)
+    .eq("seller_id", sellerId)
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  type Row = {
+    id: string; slug: string; name: string;
+    condition: "new" | "refurbished";
+    price: number; mrp: number; stock: number; images: string[];
+    approval_status: "pending" | "approved" | "rejected";
+    visible: boolean;
+    b2b_available: boolean; b2c_available: boolean; b2b_moq: number | null;
+  };
+  return ((data ?? []) as Row[]).map(p => ({
+    id: p.id,
+    slug: p.slug,
+    name: p.name,
+    condition: p.condition,
+    price: p.price,
+    mrp: p.mrp,
+    stock: p.stock,
+    images: p.images,
+    approval_status: p.approval_status,
+    visible: p.visible,
+    channel: p.b2b_available ? "b2b" : "b2c",
+    b2b_moq: p.b2b_moq
+  }));
+}
+
+// Auth gate + delegation to the admin update routine so the agent-edit path
+// shares the same write semantics. Returns false if the product isn't owned
+// by a seller this agent referred.
+export async function updateReferredSellerProduct(
+  agentId: string,
+  productId: string,
+  draft: Parameters<typeof updateAdminProduct>[1],
+  flags: Parameters<typeof updateAdminProduct>[2] = {}
+): Promise<boolean> {
+  const sb = await supabaseServer();
+  const { data: product } = await sb
+    .from("products")
+    .select("seller_id")
+    .eq("id", productId)
+    .maybeSingle();
+  const sellerId = (product as { seller_id: string | null } | null)?.seller_id ?? null;
+  if (!sellerId) return false;
+  if (!(await agentOwnsSellerReferral(agentId, sellerId))) return false;
+  await updateAdminProduct(productId, draft, flags);
+  return true;
+}
+
 // ----------- Referral code redemption ------------------------------------
 
-// Called from the B2B buyer signup flow. Hooks the new user_id to the referral code's owner.
-export async function redeemReferralCode(
-  newUserId: string,
+// Called from the seller application/approval flow to attribute a new seller
+// to an agent's referral code. Mirrors redeemReferralCode but targets the
+// seller table (one referral per seller).
+export async function redeemSellerReferralCode(
+  sellerUserId: string,
   code: string
 ): Promise<{ ok: true } | { ok: false; reason: "code_not_found" | "self_referral" | "already_referred" }> {
   const sb = await supabaseServer();
   const trimmed = code.trim().toUpperCase();
   const { data: agent } = await sb.from("agents").select("user_id").eq("referral_code", trimmed).maybeSingle();
   if (!agent) return { ok: false, reason: "code_not_found" };
-  if (agent.user_id === newUserId) return { ok: false, reason: "self_referral" };
+  if (agent.user_id === sellerUserId) return { ok: false, reason: "self_referral" };
 
   const { data: existing } = await sb
-    .from("agent_referrals")
-    .select("id")
-    .eq("buyer_id", newUserId)
+    .from("agent_seller_referrals")
+    .select("seller_id")
+    .eq("seller_id", sellerUserId)
     .maybeSingle();
   if (existing) return { ok: false, reason: "already_referred" };
 
-  const { error } = await sb.from("agent_referrals").insert({
+  const { error } = await sb.from("agent_seller_referrals").insert({
     agent_id: agent.user_id,
-    buyer_id: newUserId,
+    seller_id: sellerUserId,
     referral_code: trimmed
   });
   if (error) return { ok: false, reason: "code_not_found" };

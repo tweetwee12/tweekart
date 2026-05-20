@@ -39,20 +39,29 @@ export type WithdrawalDestination =
   | { kind: "upi"; vpa: string }
   | { kind: "bank"; account_number: string; ifsc: string; beneficiary_name: string };
 
-export type ReferralRegistration = {
-  buyer_id: string;
+export type ReferredSeller = {
+  seller_id: string;
+  business_name: string;
   registered_at: string;
-  buyer_business?: string | null;
+  total_products: number;
+  total_b2b_orders: number;       // distinct B2B orders that contain at least one item from this seller
+  total_items_sold: number;       // total qty across this seller's B2B order items
+  earnings_credited: number;      // sum of agent_ledger entries tied to those orders (₹)
 };
 
-export type ReferredOrder = {
-  order_id: string;
-  order_no: string;
-  buyer_id: string;
-  amount: number;
-  coins_earned: number;
-  status: "pending" | "confirmed";
-  placed_at: string;
+export type ReferredSellerProduct = {
+  id: string;
+  slug: string;
+  name: string;
+  condition: "new" | "refurbished";
+  price: number;
+  mrp: number;
+  stock: number;
+  images: string[];
+  approval_status: "pending" | "approved" | "rejected";
+  visible: boolean;
+  channel: "b2c" | "b2b";
+  b2b_moq: number | null;
 };
 
 export function validateWithdrawalDestination(d: unknown): { ok: true; value: WithdrawalDestination } | { ok: false; errors: Record<string, string> } {

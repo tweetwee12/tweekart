@@ -1,11 +1,11 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutGrid, Link2, Wallet, ArrowDownToLine, User } from "lucide-react";
+import { LayoutGrid, Store, Wallet, ArrowDownToLine, User } from "lucide-react";
 
 const ITEMS = [
   { href: "/agent/dashboard", label: "Dashboard", Icon: LayoutGrid },
-  { href: "/agent/referrals", label: "Referrals", Icon: Link2 },
+  { href: "/agent/sellers", label: "Referred sellers", Icon: Store },
   { href: "/agent/earnings", label: "Earnings", Icon: Wallet },
   { href: "/agent/withdrawals", label: "Withdrawals", Icon: ArrowDownToLine },
   { href: "/agent/account", label: "Account", Icon: User }

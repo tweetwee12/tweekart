@@ -14,16 +14,11 @@ function LoginForm() {
   const searchParams = useSearchParams();
   const next = searchParams.get("next") || "/";
   const initialMode: Mode = searchParams.get("mode") === "signup" ? "signup" : "signin";
-  // Agent referral code: pre-filled from the share link (?ref=CODE) but the
-  // buyer can also type or correct it on the form. Redeemed via /api/agent/redeem
-  // after the session lands (PRD §14.5 / §14.7).
-  const initialRef = searchParams.get("ref") ?? "";
 
   const [method, setMethod] = useState<Method>("password");
   const [mode, setMode] = useState<Mode>(initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [refCode, setRefCode] = useState(initialRef);
   const [otp, setOtp] = useState("");
   const [otpSent, setOtpSent] = useState(false);
   const [pending, setPending] = useState(false);
@@ -46,29 +41,6 @@ function LoginForm() {
     }
   }
 
-  // Apply the agent referral if one was provided. Idempotent server-side —
-  // a second call with the same code returns 'already_referred' and is ignored.
-  async function redeemRefIfAny() {
-    const code = refCode.trim();
-    if (!code) return;
-    try {
-      await fetch("/api/agent/redeem", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code })
-      });
-    } catch {
-      // Non-fatal — user is signed in either way; agent link can be added later.
-    }
-  }
-
-  function showRefField(): boolean {
-    // Show referral input whenever the user is creating an account, or when
-    // a ref is already present in the URL (so they can see/edit it before
-    // submitting).
-    return mode === "signup" || method === "otp" || initialRef !== "";
-  }
-
   async function onPasswordSubmit(e: React.FormEvent) {
     e.preventDefault();
     setPending(true);
@@ -85,17 +57,12 @@ function LoginForm() {
         return;
       }
       if (!data.session) {
-        setNotice(
-          refCode.trim()
-            ? `Check your email to confirm your account. Your referral code ${refCode.trim()} will be applied on first sign-in.`
-            : "Check your email to confirm your account, then sign in."
-        );
+        setNotice("Check your email to confirm your account, then sign in.");
         setMode("signin");
         setPending(false);
         return;
       }
       await mergeGuestCart();
-      await redeemRefIfAny();
       router.replace(next);
       router.refresh();
       return;
@@ -108,7 +75,6 @@ function LoginForm() {
       return;
     }
     await mergeGuestCart();
-    await redeemRefIfAny();
     router.replace(next);
     router.refresh();
   }
@@ -157,7 +123,6 @@ function LoginForm() {
       return;
     }
     await mergeGuestCart();
-    await redeemRefIfAny();
     router.replace(next);
     router.refresh();
   }
@@ -259,10 +224,6 @@ function LoginForm() {
                 />
               </div>
 
-              {showRefField() && (
-                <RefField value={refCode} onChange={setRefCode} />
-              )}
-
               <button
                 type="submit"
                 disabled={pending}
@@ -287,10 +248,6 @@ function LoginForm() {
                   placeholder="you@example.com"
                 />
               </div>
-
-              {showRefField() && (
-                <RefField value={refCode} onChange={setRefCode} />
-              )}
 
               <button
                 type="submit"
@@ -374,27 +331,6 @@ function LoginForm() {
         </div>
       </div>
     </main>
-  );
-}
-
-function RefField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  return (
-    <div>
-      <label className="text-[13px] font-semibold text-ink-700 block mb-1">
-        Agent referral code <span className="font-normal text-ink-500">(optional)</span>
-      </label>
-      <input
-        type="text"
-        value={value}
-        onChange={(e) => onChange(e.target.value.toUpperCase())}
-        maxLength={32}
-        className="w-full h-11 px-3.5 rounded-md border border-ink-300 text-sm font-mono tracking-wider outline-none focus:border-orange-500 transition-colors"
-        placeholder="TK-A1F4"
-      />
-      <p className="text-[11px] text-ink-500 mt-1">
-        If an agent referred you, enter their code so they get credit.
-      </p>
-    </div>
   );
 }
 

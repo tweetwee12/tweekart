@@ -12,7 +12,8 @@ export function SellerApplyForm() {
     city: "",
     state: "",
     pincode: "",
-    reason: ""
+    reason: "",
+    referral_code: ""
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
@@ -50,7 +51,8 @@ export function SellerApplyForm() {
           state: draft.state,
           pincode: draft.pincode
         },
-        reason: draft.reason || undefined
+        reason: draft.reason || undefined,
+        referral_code: draft.referral_code.trim() || undefined
       })
     });
     const data = await res.json();
@@ -87,6 +89,14 @@ export function SellerApplyForm() {
       </Field>
       <Field label="What will you sell? (optional)" span={2}>
         <textarea value={draft.reason} onChange={e => set("reason", e.target.value)} rows={3} className={`${input(false)} h-auto py-2`} />
+      </Field>
+      <Field label="Agent referral code (optional)" span={2}>
+        <input
+          value={draft.referral_code}
+          onChange={e => set("referral_code", e.target.value.toUpperCase())}
+          placeholder="e.g. TK-XXXX"
+          className={input(false)}
+        />
       </Field>
       {serverError && <p className="col-span-2 text-danger-700 text-sm font-semibold">{serverError}</p>}
       <button

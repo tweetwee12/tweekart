@@ -9,6 +9,13 @@ export async function POST(req: Request) {
   if (!body?.business_name || !body?.contact_phone || !body?.pickup_address) {
     return NextResponse.json({ ok: false, reason: "bad_request" }, { status: 400 });
   }
-  const result = await submitSellerApplication(userId, body);
+  const result = await submitSellerApplication(userId, {
+    business_name: body.business_name,
+    contact_phone: body.contact_phone,
+    gst_number: body.gst_number,
+    pickup_address: body.pickup_address,
+    reason: body.reason,
+    referral_code: typeof body.referral_code === "string" ? body.referral_code : undefined
+  });
   return NextResponse.json(result, { status: result.ok ? 200 : 409 });
 }

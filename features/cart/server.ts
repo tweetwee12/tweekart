@@ -16,7 +16,14 @@ async function ensureCartId(userId: string): Promise<string> {
   const sb = await supabaseServer();
   const { data: existing } = await sb.from("carts").select("id").eq("user_id", userId).maybeSingle();
   if (existing?.id) return existing.id;
-  const { data, error } = await sb.from("carts").insert({ user_id: userId }).select("id").single();
+  // Upsert on the unique user_id index — two concurrent requests for the same
+  // user (e.g. page load + add-to-cart) would otherwise race the SELECT/INSERT
+  // and one would 23505 on carts_user_id_key.
+  const { error: upsertErr } = await sb
+    .from("carts")
+    .upsert({ user_id: userId }, { onConflict: "user_id", ignoreDuplicates: true });
+  if (upsertErr) throw upsertErr;
+  const { data, error } = await sb.from("carts").select("id").eq("user_id", userId).single();
   if (error) throw error;
   return data.id;
 }
@@ -40,7 +47,7 @@ async function fetchProductForWrite(productId: string) {
   const sb = await supabaseServer();
   const { data, error } = await sb
     .from("products")
-    .select("id, price, stock, approval_status, visible")
+    .select("id, price, stock, approval_status, visible, b2c_available")
     .eq("id", productId)
     .maybeSingle();
   if (error) throw error;
@@ -55,7 +62,9 @@ export async function addToDbCart(userId: string, productId: string, qty: number
   if (qty <= 0) return { ok: false, reason: "qty_capped", available: 0 };
   const product = await fetchProductForWrite(productId);
   if (!product) return { ok: false, reason: "not_found" };
-  if (product.approval_status !== "approved" || !product.visible) return { ok: false, reason: "unavailable" };
+  if (product.approval_status !== "approved" || !product.visible || !product.b2c_available) {
+    return { ok: false, reason: "unavailable" };
+  }
   if (product.stock <= 0) return { ok: false, reason: "out_of_stock" };
 
   const sb = await supabaseServer();
@@ -137,7 +146,7 @@ export async function mergeGuestCart(
   for (const g of guestLines) {
     if (!g.product_id || g.qty <= 0) continue;
     const product = await fetchProductForWrite(g.product_id);
-    if (!product || product.approval_status !== "approved" || !product.visible || product.stock <= 0) continue;
+    if (!product || product.approval_status !== "approved" || !product.visible || !product.b2c_available || product.stock <= 0) continue;
 
     const sb = await supabaseServer();
     const cartId = await ensureCartId(userId);

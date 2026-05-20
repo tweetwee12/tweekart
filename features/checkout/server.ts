@@ -32,6 +32,7 @@ type ProductRow = {
   images: string[];
   approval_status: "approved" | "pending" | "rejected";
   visible: boolean;
+  b2c_available: boolean;
   cod_available: boolean;
   brand: { name: string } | null;
 };
@@ -65,7 +66,7 @@ async function fetchProducts(ids: string[]): Promise<Map<string, ProductRow>> {
     .from("products")
     .select(`
       id, slug, name, condition, price, mrp, stock, images,
-      approval_status, visible, cod_available,
+      approval_status, visible, b2c_available, cod_available,
       brand:brands(name)
     `)
     .in("id", ids);
@@ -111,7 +112,7 @@ export async function revalidateForCheckout(): Promise<CheckoutRevalidation> {
       valid = false;
       continue;
     }
-    if (product.approval_status !== "approved" || !product.visible) {
+    if (product.approval_status !== "approved" || !product.visible || !product.b2c_available) {
       issues.push({ product_id: line.product_id, kind: "unavailable", reason: "unpublished" });
       valid = false;
       continue;

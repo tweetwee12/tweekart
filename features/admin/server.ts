@@ -165,6 +165,7 @@ export async function updateAdminProduct(
     description: string;
     category_slug: string;
     condition: "new" | "refurbished";
+    channel: "b2c" | "b2b";
     base_price: number;
     discount_price?: number | null;
     stock: number;
@@ -182,6 +183,7 @@ export async function updateAdminProduct(
     .maybeSingle();
 
   const price = draft.discount_price ?? draft.base_price;
+  const isB2B = draft.channel === "b2b";
   const update: Record<string, unknown> = {
     name: draft.name,
     description: draft.description,
@@ -192,8 +194,9 @@ export async function updateAdminProduct(
     stock: draft.stock,
     images: draft.images,
     specs: draft.specs,
-    b2b_moq: draft.b2b_moq ?? null,
-    b2b_available: draft.b2b_moq != null
+    b2b_moq: isB2B ? draft.b2b_moq ?? null : null,
+    b2b_available: isB2B,
+    b2c_available: !isB2B
   };
   if (typeof flags.cod_available === "boolean") update.cod_available = flags.cod_available;
   if (typeof flags.visible === "boolean") update.visible = flags.visible;
@@ -251,6 +254,7 @@ export async function createAdminProduct(
     description: string;
     category_slug: string;
     condition: "new" | "refurbished";
+    channel: "b2c" | "b2b";
     base_price: number;
     discount_price?: number | null;
     stock: number;
@@ -271,6 +275,7 @@ export async function createAdminProduct(
   const price = draft.discount_price ?? draft.base_price;
   const slug = `${slugifyForAdmin(draft.name)}-${Math.random().toString(36).slice(2, 8)}`;
   const now = new Date().toISOString();
+  const isB2B = draft.channel === "b2b";
 
   const { data, error } = await sb
     .from("products")
@@ -286,8 +291,9 @@ export async function createAdminProduct(
       stock: draft.stock,
       images: draft.images,
       specs: draft.specs,
-      b2b_moq: draft.b2b_moq ?? null,
-      b2b_available: draft.b2b_moq != null,
+      b2b_moq: isB2B ? draft.b2b_moq ?? null : null,
+      b2b_available: isB2B,
+      b2c_available: !isB2B,
       approval_status: "approved",
       visible: true,
       submitted_at: now

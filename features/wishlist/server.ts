@@ -15,7 +15,7 @@ export async function listWishlistProducts(userId: string) {
       added_at,
       product:products!inner(
         id, slug, name, condition, price, mrp, stock, images,
-        approval_status, visible,
+        approval_status, visible, b2c_available,
         brand:brands(name)
       )
     `)
@@ -37,6 +37,7 @@ export async function listWishlistProducts(userId: string) {
       images: string[];
       approval_status: string;
       visible: boolean;
+      b2c_available: boolean;
       brand: { name: string } | null;
     };
   };
@@ -44,7 +45,11 @@ export async function listWishlistProducts(userId: string) {
     added_at: row.added_at,
     ...row.product,
     brand: row.product.brand?.name ?? "",
-    available: row.product.approval_status === "approved" && row.product.visible && row.product.stock > 0
+    available:
+      row.product.approval_status === "approved" &&
+      row.product.visible &&
+      row.product.b2c_available &&
+      row.product.stock > 0
   }));
 }
 

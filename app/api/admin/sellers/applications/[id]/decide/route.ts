@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireAdmin } from "@/features/admin/auth";
 import { writeAuditLog } from "@/features/admin/audit";
+import { redeemSellerReferralCode } from "@/features/agent/server";
 
 // POST /api/admin/sellers/applications/[id]/decide  { decision: "approve" | "reject", reason? }
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -35,6 +36,21 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     await sb
       .from("sellers")
       .upsert({ user_id: app.user_id, business_name: app.business_name }, { onConflict: "user_id" });
+    // Attribute the new seller to the agent whose code was used at apply time.
+    // Failures (bad code, self-referral, already-attributed) are swallowed —
+    // they shouldn't block the seller approval; the admin will see the audit.
+    if (app.referral_code) {
+      const redeem = await redeemSellerReferralCode(app.user_id, app.referral_code);
+      if (!redeem.ok) {
+        // Don't block approval — surface in server logs for follow-up.
+        console.error("seller_referral_redeem_failed", {
+          application_id: id,
+          user_id: app.user_id,
+          referral_code: app.referral_code,
+          reason: redeem.reason
+        });
+      }
+    }
   } else {
     await sb
       .from("seller_applications")

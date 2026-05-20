@@ -15,7 +15,8 @@ export default async function AdminEditProductPage({ params }: { params: Promise
     .from("products")
     .select(`
       id, slug, name, description, condition, price, mrp, stock, images, specs,
-      approval_status, visible, cod_available, b2b_moq,
+      approval_status, visible, cod_available,
+      b2b_moq, b2b_available, b2c_available,
       rejection_reason, submitted_at, rejected_at,
       category:categories(slug, name)
     `)
@@ -29,6 +30,8 @@ export default async function AdminEditProductPage({ params }: { params: Promise
     approval_status: "pending" | "approved" | "rejected"; visible: boolean; cod_available: boolean;
     rejection_reason: string | null; submitted_at: string | null; rejected_at: string | null;
     b2b_moq: number | null;
+    b2b_available: boolean;
+    b2c_available: boolean;
     category: { slug: string; name: string } | null;
   };
 
@@ -47,6 +50,7 @@ export default async function AdminEditProductPage({ params }: { params: Promise
           category: product.category?.name ?? "",
           category_slug: product.category?.slug ?? "",
           condition: product.condition,
+          channel: product.b2b_available ? "b2b" : "b2c",
           price: product.price,
           mrp: product.mrp,
           stock: product.stock,

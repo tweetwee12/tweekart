@@ -98,7 +98,10 @@ create table if not exists products (
   rejection_reason text,
   rejected_at timestamptz,
   submitted_at timestamptz,
-  -- B2B configuration.
+  -- Channel availability. A listing is exposed on the customer storefront
+  -- iff b2c_available, and in the B2B portal iff b2b_available. Sellers pick
+  -- one channel at create-time; admins can flip via the edit screen.
+  b2c_available boolean not null default true,
   b2b_available boolean not null default false,
   b2b_moq integer,                                  -- minimum order qty for B2B
   created_at timestamptz not null default now()
@@ -106,7 +109,10 @@ create table if not exists products (
 
 create index if not exists idx_products_storefront
   on products (approval_status, visible, stock)
-  where approval_status = 'approved' and visible = true and stock > 0;
+  where approval_status = 'approved'
+    and visible = true
+    and stock > 0
+    and b2c_available = true;
 create index if not exists idx_products_seller on products (seller_id, approval_status);
 
 -- =========================================================================
@@ -344,6 +350,19 @@ create table if not exists agent_referrals (
 
 create index if not exists idx_referrals_agent on agent_referrals (agent_id, registered_at desc);
 
+-- Seller-side referrals. Lets an agent earn from sellers they brought in and
+-- gives them edit-rights over those sellers' catalogue (see features/agent).
+create table if not exists agent_seller_referrals (
+  agent_id uuid not null,
+  seller_id uuid not null,                        -- references sellers.user_id
+  referral_code text not null,
+  registered_at timestamptz not null default now(),
+  primary key (seller_id)
+);
+
+create index if not exists idx_agent_seller_referrals_agent
+  on agent_seller_referrals (agent_id, registered_at desc);
+
 create table if not exists agent_ledger (
   id uuid primary key default gen_random_uuid(),
   agent_id uuid not null,
@@ -391,6 +410,7 @@ create table if not exists seller_applications (
   gst_number text,
   pickup_address jsonb not null,
   reason text,                                  -- why they want to sell
+  referral_code text,                           -- optional agent referral at signup
   status seller_app_status not null default 'pending',
   rejection_reason text,
   reviewed_by uuid,

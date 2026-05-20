@@ -7,7 +7,13 @@ import type { ProductDraft, SellerProduct } from "../types";
 import { validateProductDraft } from "../types";
 
 type Props = {
-  existing?: SellerProduct & { description: string; specs: Record<string, string>; b2b_moq: number | null; category_slug: string };
+  existing?: SellerProduct & {
+    description: string;
+    specs: Record<string, string>;
+    b2b_moq: number | null;
+    category_slug: string;
+    channel: "b2c" | "b2b";
+  };
   /** Where to POST a brand-new draft. Defaults to seller route. */
   createUrl?: string;
   /** Where to PATCH an existing draft. Defaults to the seller route `/api/seller/products/:id`. */
@@ -39,6 +45,7 @@ export function ProductForm({ existing, createUrl, updateUrl, redirectTo, submit
     description: existing?.description ?? "",
     category_slug: existing?.category_slug ?? "",
     condition: (existing?.condition ?? "new") as "new" | "refurbished",
+    channel: (existing?.channel ?? "b2c") as "b2c" | "b2b",
     base_price: existing?.mrp ?? 0,
     discount_price: existing?.price && existing.price < existing.mrp ? existing.price : ("" as number | ""),
     stock: existing?.stock ?? 0,
@@ -103,12 +110,13 @@ export function ProductForm({ existing, createUrl, updateUrl, redirectTo, submit
       description: draft.description,
       category_slug: draft.category_slug,
       condition: draft.condition,
+      channel: draft.channel,
       base_price: Number(draft.base_price),
       discount_price: draft.discount_price === "" ? null : Number(draft.discount_price),
       stock: Number(draft.stock),
       images: draft.images,
       specs,
-      b2b_moq: draft.b2b_moq === "" ? null : Number(draft.b2b_moq)
+      b2b_moq: draft.channel === "b2b" && draft.b2b_moq !== "" ? Number(draft.b2b_moq) : null
     };
     const v = validateProductDraft(payload);
     if (!v.ok) {
@@ -165,6 +173,35 @@ export function ProductForm({ existing, createUrl, updateUrl, redirectTo, submit
             <option value="refurbished">Refurbished</option>
           </select>
         </Field>
+        <Field label="Selling channel" error={errors.channel} span={2}>
+          <div className="flex gap-2">
+            <label className={`flex-1 cursor-pointer rounded-md border px-4 py-2.5 text-sm font-semibold ${draft.channel === "b2c" ? "border-orange-500 bg-orange-50 text-orange-700" : "border-ink-200 text-ink-700"}`}>
+              <input
+                type="radio"
+                name="channel"
+                value="b2c"
+                checked={draft.channel === "b2c"}
+                onChange={() => set("channel", "b2c")}
+                className="sr-only"
+              />
+              B2C — sell to customers
+            </label>
+            <label className={`flex-1 cursor-pointer rounded-md border px-4 py-2.5 text-sm font-semibold ${draft.channel === "b2b" ? "border-orange-500 bg-orange-50 text-orange-700" : "border-ink-200 text-ink-700"}`}>
+              <input
+                type="radio"
+                name="channel"
+                value="b2b"
+                checked={draft.channel === "b2b"}
+                onChange={() => set("channel", "b2b")}
+                className="sr-only"
+              />
+              B2B — sell to businesses
+            </label>
+          </div>
+          <p className="text-[11px] text-ink-500 mt-1.5">
+            B2C listings appear only on the customer storefront. B2B listings appear only in the B2B portal.
+          </p>
+        </Field>
       </Section>
 
       <Section title="Pricing & stock">
@@ -195,15 +232,17 @@ export function ProductForm({ existing, createUrl, updateUrl, redirectTo, submit
             className={input(!!errors.stock)}
           />
         </Field>
-        <Field label="B2B MOQ (optional)" error={errors.b2b_moq}>
-          <input
-            type="number"
-            min={1}
-            value={draft.b2b_moq === "" ? "" : draft.b2b_moq}
-            onChange={e => set("b2b_moq", e.target.value === "" ? "" : Number(e.target.value))}
-            className={input(!!errors.b2b_moq)}
-          />
-        </Field>
+        {draft.channel === "b2b" && (
+          <Field label="B2B MOQ" error={errors.b2b_moq}>
+            <input
+              type="number"
+              min={1}
+              value={draft.b2b_moq === "" ? "" : draft.b2b_moq}
+              onChange={e => set("b2b_moq", e.target.value === "" ? "" : Number(e.target.value))}
+              className={input(!!errors.b2b_moq)}
+            />
+          </Field>
+        )}
       </Section>
 
       <Section title="Images">

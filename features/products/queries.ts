@@ -8,12 +8,13 @@ const SELECT = `
   id, slug, name, condition, price, mrp, stock, images, specs, processor,
   rating_avg, rating_count, review_count,
   cod_available, free_delivery, delivery_eta_days,
-  approval_status, visible,
+  approval_status, visible, b2c_available,
   brand:brands(slug, name),
   category:categories(slug, name)
 `;
 
 type Row = Omit<Product, "brand" | "brand_slug" | "category" | "category_slug" | "discount_pct"> & {
+  b2c_available: boolean;
   brand: { slug: string; name: string } | null;
   category: { slug: string; name: string } | null;
 };
@@ -32,10 +33,11 @@ function mapRow(r: Row): Product {
   };
 }
 
-// Base storefront filter — applies the 3 visibility rules from the spec.
+// Base storefront filter — visibility rules + the B2C channel gate so that
+// B2B-only listings never leak onto the customer storefront.
 function applyStorefrontVisibility<T>(q: T): T {
   // @ts-expect-error chained query builder
-  return q.eq("approval_status", "approved").eq("visible", true).gt("stock", 0);
+  return q.eq("approval_status", "approved").eq("visible", true).gt("stock", 0).eq("b2c_available", true);
 }
 
 export type FilterFacets = {
@@ -135,6 +137,7 @@ export async function getProductBySlug(slug: string): Promise<Product | null> {
   if (!data) return null;
   const row = data as unknown as Row;
   // Per spec: not approved + visible → 404. Out of stock is rendered, not 404.
-  if (row.approval_status !== "approved" || !row.visible) return null;
+  // B2B-only listings (b2c_available=false) are also 404 on the customer surface.
+  if (row.approval_status !== "approved" || !row.visible || !row.b2c_available) return null;
   return mapRow(row);
 }

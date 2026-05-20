@@ -95,11 +95,14 @@ export type Payout = {
   utr: string | null;
 };
 
+export type ProductChannel = "b2c" | "b2b";
+
 export type ProductDraft = {
   name: string;
   description: string;
   category_slug: string;
   condition: "new" | "refurbished";
+  channel: ProductChannel;
   base_price: number;
   discount_price?: number | null;
   stock: number;
@@ -114,13 +117,19 @@ export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; valu
   if (!d.description?.trim()) errors.description = "Required";
   if (!d.category_slug?.trim()) errors.category_slug = "Required";
   if (d.condition !== "new" && d.condition !== "refurbished") errors.condition = "Pick one";
+  if (d.channel !== "b2c" && d.channel !== "b2b") errors.channel = "Pick a selling channel";
   if (typeof d.base_price !== "number" || d.base_price <= 0) errors.base_price = "Enter a price greater than 0";
   if (d.discount_price != null && (typeof d.discount_price !== "number" || d.discount_price <= 0 || d.discount_price >= (d.base_price ?? 0))) {
     errors.discount_price = "Must be less than the base price";
   }
   if (typeof d.stock !== "number" || d.stock < 0 || !Number.isInteger(d.stock)) errors.stock = "Enter a whole number ≥ 0";
   if (!Array.isArray(d.images) || d.images.length === 0) errors.images = "Add at least one image";
-  if (d.b2b_moq != null && (typeof d.b2b_moq !== "number" || d.b2b_moq < 1)) errors.b2b_moq = "MOQ must be at least 1";
+  // MOQ rules depend on channel: B2B listings must declare an MOQ ≥ 1; B2C listings ignore it.
+  if (d.channel === "b2b") {
+    if (typeof d.b2b_moq !== "number" || d.b2b_moq < 1) errors.b2b_moq = "B2B listings need an MOQ of at least 1";
+  } else if (d.b2b_moq != null && (typeof d.b2b_moq !== "number" || d.b2b_moq < 1)) {
+    errors.b2b_moq = "MOQ must be at least 1";
+  }
 
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   return {
@@ -130,12 +139,13 @@ export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; valu
       description: d.description!.trim(),
       category_slug: d.category_slug!.trim(),
       condition: d.condition!,
+      channel: d.channel!,
       base_price: d.base_price!,
       discount_price: d.discount_price ?? null,
       stock: d.stock!,
       images: d.images!,
       specs: d.specs ?? {},
-      b2b_moq: d.b2b_moq ?? null
+      b2b_moq: d.channel === "b2b" ? d.b2b_moq! : null
     }
   };
 }

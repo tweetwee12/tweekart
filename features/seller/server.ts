@@ -135,6 +135,7 @@ export async function createSellerProduct(sellerId: string, draft: ProductDraft)
   const { data: cat } = await sb.from("categories").select("id").eq("slug", draft.category_slug).maybeSingle();
   const price = draft.discount_price ?? draft.base_price;
   const slug = `${slugify(draft.name)}-${Math.random().toString(36).slice(2, 8)}`;
+  const isB2B = draft.channel === "b2b";
   const { data, error } = await sb
     .from("products")
     .insert({
@@ -149,8 +150,9 @@ export async function createSellerProduct(sellerId: string, draft: ProductDraft)
       stock: draft.stock,
       images: draft.images,
       specs: draft.specs,
-      b2b_moq: draft.b2b_moq ?? null,
-      b2b_available: draft.b2b_moq != null,
+      b2b_moq: isB2B ? draft.b2b_moq ?? null : null,
+      b2b_available: isB2B,
+      b2c_available: !isB2B,
       approval_status: "pending",
       visible: false,
       submitted_at: new Date().toISOString()
@@ -165,6 +167,7 @@ export async function resubmitSellerProduct(sellerId: string, id: string, draft:
   const sb = await supabaseServer();
   const { data: cat } = await sb.from("categories").select("id").eq("slug", draft.category_slug).maybeSingle();
   const price = draft.discount_price ?? draft.base_price;
+  const isB2B = draft.channel === "b2b";
   await sb
     .from("products")
     .update({
@@ -177,8 +180,9 @@ export async function resubmitSellerProduct(sellerId: string, id: string, draft:
       stock: draft.stock,
       images: draft.images,
       specs: draft.specs,
-      b2b_moq: draft.b2b_moq ?? null,
-      b2b_available: draft.b2b_moq != null,
+      b2b_moq: isB2B ? draft.b2b_moq ?? null : null,
+      b2b_available: isB2B,
+      b2c_available: !isB2B,
       approval_status: "pending",
       visible: false,
       rejection_reason: null,
@@ -200,7 +204,7 @@ export async function listSellerOrders(sellerId: string): Promise<SellerOrder[]>
       order:orders!inner(id, order_no, status, placed_at, address_snapshot)
     `)
     .eq("seller_id", sellerId)
-    .order("orders.placed_at", { ascending: false })
+    .order("placed_at", { referencedTable: "orders", ascending: false })
     .limit(200);
   if (error) throw error;
   type Row = {
@@ -476,7 +480,14 @@ export async function upsertSellerBankAccount(
 
 export async function submitSellerApplication(
   userId: string,
-  body: { business_name: string; contact_phone: string; gst_number?: string; pickup_address: Record<string, string>; reason?: string }
+  body: {
+    business_name: string;
+    contact_phone: string;
+    gst_number?: string;
+    pickup_address: Record<string, string>;
+    reason?: string;
+    referral_code?: string;
+  }
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   const sb = await supabaseServer();
   // Block double-submit while a pending app exists.
@@ -489,6 +500,7 @@ export async function submitSellerApplication(
     .maybeSingle();
   if (existing?.status === "pending") return { ok: false, reason: "already_pending" };
 
+  const referral = body.referral_code?.trim().toUpperCase();
   const { error } = await sb.from("seller_applications").insert({
     user_id: userId,
     business_name: body.business_name,
@@ -496,6 +508,7 @@ export async function submitSellerApplication(
     gst_number: body.gst_number ?? null,
     pickup_address: body.pickup_address,
     reason: body.reason ?? null,
+    referral_code: referral && referral.length > 0 ? referral : null,
     status: "pending"
   });
   if (error) return { ok: false, reason: error.message };
