@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Package, MapPin, Heart, ArrowRight } from "lucide-react";
+import { Package, MapPin, Heart, ArrowRight, LogOut } from "lucide-react";
 import { supabaseServer } from "@/lib/supabase/server";
 import { getAuthUserId } from "@/features/cart/server";
 import { listAddresses } from "@/features/addresses/server";
@@ -26,11 +26,21 @@ export default async function AccountOverview() {
 
   return (
     <div className="space-y-6">
-      <header>
-        <h1 className="font-display font-extrabold text-3xl tracking-tight">
-          Hi{user?.email ? `, ${user.email.split("@")[0]}` : ""}
-        </h1>
-        <p className="text-sm text-ink-600 mt-1">{user?.email}</p>
+      <header className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="font-display font-extrabold text-3xl tracking-tight">
+            Hi{user?.email ? `, ${user.email.split("@")[0]}` : ""}
+          </h1>
+          <p className="text-sm text-ink-600 mt-1">{user?.email}</p>
+        </div>
+        <form action="/auth/signout" method="post" className="shrink-0">
+          <button
+            type="submit"
+            className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-md border border-ink-300 bg-white text-sm font-semibold text-ink-700 hover:bg-ink-100 transition-colors"
+          >
+            <LogOut size={16} strokeWidth={1.75} /> Log out
+          </button>
+        </form>
       </header>
 
       <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
