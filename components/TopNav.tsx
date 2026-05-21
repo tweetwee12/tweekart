@@ -11,18 +11,20 @@ export function TopNav() {
   return (
     <header className="sticky top-0 z-50 bg-white border-b border-ink-200 shadow-xs">
       <div className="max-w-[1280px] mx-auto px-6 h-[68px] flex items-center gap-6">
-        <Link href="/" className="shrink-0" aria-label="Tweekart home">
-          <Image
-            src="/tweekart-logo.png"
-            alt="Tweekart"
-            width={934}
-            height={190}
-            priority
-            className="h-8 w-auto"
-          />
-        </Link>
+        <div className="flex-1 flex items-center">
+          <Link href="/" className="shrink-0" aria-label="Tweekart home">
+            <Image
+              src="/tweekart-logo.png"
+              alt="Tweekart"
+              width={934}
+              height={190}
+              priority
+              className="h-8 w-auto"
+            />
+          </Link>
+        </div>
 
-        <form action="/products" className="flex-1 max-w-[560px] relative">
+        <form action="/products" className="basis-[560px] shrink relative">
           <Search size={16} strokeWidth={1.75} className="absolute left-4 top-1/2 -translate-y-1/2 text-ink-500" />
           <input
             type="search"
@@ -32,7 +34,8 @@ export function TopNav() {
           />
         </form>
 
-        <nav className="ml-auto flex items-center gap-5 text-sm font-semibold text-ink-600">
+        <div className="flex-1 flex justify-end">
+        <nav className="flex items-center gap-5 text-sm font-semibold text-ink-600">
           <Link href="/account" className="flex items-center gap-1.5 hover:text-orange-600">
             <User size={16} strokeWidth={1.75} /> Account
           </Link>
@@ -53,6 +56,7 @@ export function TopNav() {
             )}
           </button>
         </nav>
+        </div>
       </div>
     </header>
   );
