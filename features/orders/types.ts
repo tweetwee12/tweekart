@@ -56,10 +56,18 @@ export type RevalidationIssue =
   | { product_id: string; kind: "qty_capped"; available: number }
   | { product_id: string; kind: "price_changed"; old_price: number; new_price: number };
 
+export type CouponResult =
+  | { ok: true; applied: { code: string; label: string; discount: number; waives_delivery: boolean } }
+  | { ok: false; reason: string; message: string };
+
 export type CheckoutRevalidation = {
   valid: boolean;
   totals: OrderTotals;
   issues: RevalidationIssue[];
   cod_eligible: boolean;
   cod_reason?: string;
+  // Buy-now mode only: the single line for summary display, plus the coupon
+  // outcome (cart mode resolves the coupon silently from the stored cart code).
+  items?: OrderItem[];
+  coupon?: CouponResult;
 };

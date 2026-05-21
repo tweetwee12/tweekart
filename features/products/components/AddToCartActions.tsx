@@ -15,20 +15,26 @@ export function AddToCartActions({
 }) {
   const [qty, setQty] = useState(1);
   const [pending, setPending] = useState(false);
-  const { add } = useCart();
+  const { add, isAuth } = useCart();
   const router = useRouter();
 
   const disabled = !inStock || pending;
   const cap = Math.max(1, Math.min(maxQty, 10));
 
-  async function addAndMaybeCheckout(buyNow: boolean) {
+  async function addToCart() {
     setPending(true);
     try {
       await add(productId, qty);
-      if (buyNow) router.push("/checkout");
     } finally {
       setPending(false);
     }
+  }
+
+  // Buy now is a direct single-product purchase — it never touches the cart.
+  // Guests sign in first, then land back on the buy-now checkout.
+  function buyNow() {
+    const target = `/checkout?buy_now=${productId}&qty=${qty}`;
+    router.push(isAuth ? target : `/login?next=${encodeURIComponent(target)}`);
   }
 
   return (
@@ -59,7 +65,7 @@ export function AddToCartActions({
       <button
         type="button"
         disabled={disabled}
-        onClick={() => addAndMaybeCheckout(false)}
+        onClick={addToCart}
         className="flex-1 h-13 px-5 py-3 rounded-md bg-orange-500 text-white text-sm font-semibold shadow-orange hover:bg-orange-600 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 transition-colors"
       >
         <ShoppingCart size={16} strokeWidth={1.75} />
@@ -68,7 +74,7 @@ export function AddToCartActions({
       <button
         type="button"
         disabled={disabled}
-        onClick={() => addAndMaybeCheckout(true)}
+        onClick={buyNow}
         className="flex-1 h-13 px-5 py-3 rounded-md bg-navy-800 text-white text-sm font-semibold hover:bg-navy-900 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
       >
         Buy now

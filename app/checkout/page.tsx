@@ -1,8 +1,8 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { ArrowLeft, ArrowRight, Tag, X } from "lucide-react";
 import { CheckoutStepper } from "@/features/checkout/CheckoutStepper";
 import { AddressStep } from "@/features/checkout/AddressStep";
 import { PaymentStep } from "@/features/checkout/PaymentStep";
@@ -20,8 +20,13 @@ import { rupees } from "@/lib/format";
 
 type CartLineLite = { product_id: string; name: string; brand: string; condition: "new" | "refurbished"; image: string | null; unit_price: number; qty: number; line_total: number };
 
-export default function CheckoutPage() {
+function CheckoutInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const buyNowId = searchParams.get("buy_now");
+  const buyNowQty = Math.max(1, Number(searchParams.get("qty")) || 1);
+  const isBuyNow = !!buyNowId;
+
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [reval, setReval] = useState<CheckoutRevalidation | null>(null);
   const [items, setItems] = useState<CartLineLite[]>([]);
@@ -29,8 +34,37 @@ export default function CheckoutPage() {
   const [payment, setPayment] = useState<PaymentMethod>("razorpay");
   const [pending, setPending] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  // Buy-now coupon: `couponCode` is the submitted code, `couponDraft` the input text.
+  const [couponCode, setCouponCode] = useState("");
+  const [couponDraft, setCouponDraft] = useState("");
 
   const refreshReval = useCallback(async () => {
+    if (isBuyNow) {
+      const revalRes = await fetch("/api/checkout/revalidate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          buy_now: { product_id: buyNowId, qty: buyNowQty },
+          coupon_code: couponCode || null
+        })
+      }).then(r => r.json() as Promise<CheckoutRevalidation>);
+      setReval(revalRes);
+      setItems(
+        (revalRes.items ?? []).map(i => ({
+          product_id: i.product_id,
+          name: i.name,
+          brand: i.brand ?? "",
+          condition: i.condition,
+          image: i.image,
+          unit_price: i.unit_price,
+          qty: i.qty,
+          line_total: i.line_total
+        }))
+      );
+      if (!revalRes.cod_eligible && payment === "cod") setPayment("razorpay");
+      return;
+    }
+
     const [revalRes, cartRes] = await Promise.all([
       fetch("/api/checkout/revalidate", { method: "POST" }).then(r => r.json() as Promise<CheckoutRevalidation>),
       fetch("/api/cart").then(r => r.json())
@@ -52,7 +86,7 @@ export default function CheckoutPage() {
         }))
     );
     if (!revalRes.cod_eligible && payment === "cod") setPayment("razorpay");
-  }, [payment]);
+  }, [isBuyNow, buyNowId, buyNowQty, couponCode, payment]);
 
   useEffect(() => {
     void refreshReval();
@@ -80,6 +114,8 @@ export default function CheckoutPage() {
 
   const totals = reval?.totals ?? { subtotal: 0, discount: 0, delivery_fee: 0, tax: 0, total: 0 };
   const issues: RevalidationIssue[] = reval?.issues ?? [];
+  const appliedCoupon = reval?.coupon?.ok ? reval.coupon.applied : null;
+  const couponError = reval?.coupon && !reval.coupon.ok ? reval.coupon.message : null;
 
   async function placeOrder() {
     if (!reval?.valid || !addressId) return;
@@ -89,7 +125,11 @@ export default function CheckoutPage() {
     const orderRes = await fetch("/api/orders", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ address_id: addressId, payment_method: payment })
+      body: JSON.stringify({
+        address_id: addressId,
+        payment_method: payment,
+        ...(isBuyNow ? { buy_now: { product_id: buyNowId, qty: buyNowQty }, coupon_code: couponCode || null } : {})
+      })
     });
     const orderData = (await orderRes.json()) as
       | { ok: true; order: Order }
@@ -196,9 +236,13 @@ export default function CheckoutPage() {
 
             {step === 1 && (
               <section className="bg-white border border-ink-200 rounded-xl p-6">
-                <h2 className="font-display font-extrabold text-lg mb-4">Review your cart</h2>
+                <h2 className="font-display font-extrabold text-lg mb-4">
+                  {isBuyNow ? "Buy now" : "Review your cart"}
+                </h2>
                 {items.length === 0 ? (
-                  <p className="text-sm text-ink-500">Your cart is empty.</p>
+                  <p className="text-sm text-ink-500">
+                    {isBuyNow ? "This product is no longer available." : "Your cart is empty."}
+                  </p>
                 ) : (
                   <ul className="divide-y divide-ink-100">
                     {items.map(i => (
@@ -211,6 +255,53 @@ export default function CheckoutPage() {
                     ))}
                   </ul>
                 )}
+
+                {isBuyNow && items.length > 0 && (
+                  <div className="mt-4">
+                    {appliedCoupon ? (
+                      <div className="flex items-center gap-2 px-3.5 py-2.5 bg-success-50 rounded-md">
+                        <Tag size={16} strokeWidth={1.75} className="text-success-700 shrink-0" />
+                        <div className="flex-1 min-w-0">
+                          <div className="text-[13px] font-semibold text-success-800 truncate">{appliedCoupon.label}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => { setCouponCode(""); setCouponDraft(""); }}
+                          aria-label="Remove coupon"
+                          className="text-success-700 hover:text-success-900"
+                        >
+                          <X size={16} strokeWidth={2} />
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex items-center gap-2 px-3.5 py-2.5 bg-orange-50 rounded-md">
+                          <Tag size={16} strokeWidth={1.75} className="text-orange-600 shrink-0" />
+                          <input
+                            value={couponDraft}
+                            onChange={e => setCouponDraft(e.target.value.toUpperCase())}
+                            onKeyDown={e => { if (e.key === "Enter") setCouponCode(couponDraft.trim()); }}
+                            placeholder="Coupon code · TWEEK40"
+                            className="flex-1 bg-transparent outline-none text-[13px] font-ui placeholder:text-ink-500"
+                            maxLength={32}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setCouponCode(couponDraft.trim())}
+                            disabled={!couponDraft.trim()}
+                            className="text-xs font-bold text-orange-600 hover:text-orange-700 disabled:opacity-50"
+                          >
+                            APPLY
+                          </button>
+                        </div>
+                        {couponError && (
+                          <p className="text-[12px] mt-1.5 font-semibold text-danger-700">{couponError}</p>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+
                 <button
                   type="button"
                   onClick={() => setStep(2)}
@@ -256,5 +347,13 @@ export default function CheckoutPage() {
         </div>
       </div>
     </main>
+  );
+}
+
+export default function CheckoutPage() {
+  return (
+    <Suspense fallback={<main className="bg-[var(--bg-page)] min-h-[calc(100vh-200px)]" />}>
+      <CheckoutInner />
+    </Suspense>
   );
 }

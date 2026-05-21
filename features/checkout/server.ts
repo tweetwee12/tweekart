@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import { supabaseServer } from "@/lib/supabase/server";
 import { getAuthUserId } from "@/features/cart/server";
 import { getAddress } from "@/features/addresses/server";
-import { resolveStoredCoupon } from "@/features/coupons/server";
+import { resolveStoredCoupon, validateCoupon, errorCopy } from "@/features/coupons/server";
 import {
   COD_MAX,
   PENDING_ORDER_TTL_MIN,
@@ -12,6 +12,7 @@ import {
 } from "@/lib/pricing";
 import type {
   CheckoutRevalidation,
+  CouponResult,
   Order,
   OrderItem,
   OrderTotals,
@@ -77,7 +78,9 @@ async function fetchProducts(ids: string[]): Promise<Map<string, ProductRow>> {
 // Revalidates the cart against products at checkout time.
 // Returns the *current* server-priced totals (incl. applied coupon) plus
 // a per-line issue list. The PRD §14.2 trust boundary check.
-export async function revalidateForCheckout(): Promise<CheckoutRevalidation> {
+export type BuyNowInput = { productId: string; qty: number; couponCode?: string | null };
+
+export async function revalidateForCheckout(buyNow?: BuyNowInput): Promise<CheckoutRevalidation> {
   const userId = await getAuthUserId();
   if (!userId) {
     return {
@@ -88,6 +91,7 @@ export async function revalidateForCheckout(): Promise<CheckoutRevalidation> {
       cod_reason: "Sign in to check out"
     };
   }
+  if (buyNow) return revalidateBuyNow(userId, buyNow);
   const { cartId, lines, couponCode } = await readUserCart(userId);
   if (!cartId || lines.length === 0) {
     return {
@@ -181,6 +185,121 @@ export async function revalidateForCheckout(): Promise<CheckoutRevalidation> {
     : undefined;
 
   return { valid, totals, issues, cod_eligible, cod_reason };
+}
+
+// Buy-now revalidation: validates a single product (no cart) and returns the
+// same shape as cart revalidation, plus the single line item and an explicit
+// coupon outcome the buy-now checkout can surface.
+async function revalidateBuyNow(userId: string, input: BuyNowInput): Promise<CheckoutRevalidation> {
+  const empty: OrderTotals = { subtotal: 0, discount: 0, delivery_fee: 0, tax: 0, total: 0 };
+  const product = (await fetchProducts([input.productId])).get(input.productId);
+  const issues: RevalidationIssue[] = [];
+
+  if (!product) {
+    issues.push({ product_id: input.productId, kind: "unavailable", reason: "deleted" });
+    return { valid: false, totals: empty, issues, items: [], cod_eligible: false, cod_reason: "Product is no longer available" };
+  }
+  if (product.approval_status !== "approved" || !product.visible || !product.b2c_available) {
+    issues.push({ product_id: input.productId, kind: "unavailable", reason: "unpublished" });
+    return { valid: false, totals: empty, issues, items: [], cod_eligible: false, cod_reason: "Product is no longer available" };
+  }
+  if (product.stock <= 0) {
+    issues.push({ product_id: input.productId, kind: "unavailable", reason: "out_of_stock" });
+    return { valid: false, totals: empty, issues, items: [], cod_eligible: false, cod_reason: "Out of stock" };
+  }
+
+  let qty = Math.max(1, Math.floor(input.qty) || 1);
+  if (qty > product.stock) {
+    issues.push({ product_id: input.productId, kind: "qty_capped", available: product.stock });
+    qty = product.stock;
+  }
+
+  const item: OrderItem = {
+    product_id: product.id,
+    name: product.name,
+    brand: product.brand?.name ?? null,
+    condition: product.condition,
+    image: product.images[0] ?? null,
+    unit_price: product.price,
+    qty,
+    line_total: product.price * qty
+  };
+  const subtotal = item.line_total;
+
+  let discount = 0;
+  let freeShipping = false;
+  let coupon: CouponResult | undefined;
+  const code = input.couponCode?.trim();
+  if (code) {
+    const res = await validateCoupon(userId, code, subtotal);
+    if (res.ok) {
+      discount = res.applied.discount;
+      freeShipping = res.applied.waives_delivery;
+      coupon = { ok: true, applied: res.applied };
+    } else {
+      coupon = { ok: false, reason: res.reason, message: errorCopy(res.reason) };
+    }
+  }
+
+  const afterDiscount = Math.max(0, subtotal - discount);
+  const delivery_fee = computeDelivery(afterDiscount, freeShipping);
+  // GST-inclusive — extract embedded tax, do not add on top.
+  const tax = computeTax(afterDiscount);
+  const total = afterDiscount + delivery_fee;
+  const totals: OrderTotals = { subtotal, discount, delivery_fee, tax, total };
+
+  const cod_eligible = product.cod_available && total <= COD_MAX;
+  const cod_reason = !product.cod_available
+    ? "This item isn't eligible for COD"
+    : total > COD_MAX
+    ? `COD limit is ₹${COD_MAX.toLocaleString("en-IN")}`
+    : undefined;
+
+  return { valid: true, totals, issues, items: [item], coupon, cod_eligible, cod_reason };
+}
+
+// Atomic single-product order creation. Sibling of createOrderFromCart that
+// delegates to the `place_buy_now_order` RPC (014_buy_now.sql). The cart is
+// never read or cleared.
+export async function createBuyNowOrder(
+  productId: string,
+  qty: number,
+  addressId: string,
+  paymentMethod: PaymentMethod,
+  couponCode?: string | null
+): Promise<{ ok: true; order: Order } | { ok: false; reason: string }> {
+  const userId = await getAuthUserId();
+  if (!userId) return { ok: false, reason: "not_authenticated" };
+
+  const address = await getAddress(userId, addressId);
+  if (!address) return { ok: false, reason: "address_not_found" };
+
+  const sb = await supabaseServer();
+  const { data, error } = await sb.rpc("place_buy_now_order", {
+    p_user_id: userId,
+    p_product_id: productId,
+    p_qty: Math.max(1, Math.floor(qty) || 1),
+    p_address_id: addressId,
+    p_address_snapshot: {
+      name: address.name,
+      phone: address.phone,
+      line1: address.line1,
+      line2: address.line2,
+      city: address.city,
+      state: address.state,
+      pincode: address.pincode
+    },
+    p_payment_method: paymentMethod,
+    p_coupon_code: couponCode ?? null,
+    p_expires_in_minutes: PENDING_ORDER_TTL_MIN
+  });
+
+  if (error) return { ok: false, reason: normalizeRpcError(error.message) };
+
+  const result = data as { order_id: string };
+  const order = await getOrder(userId, result.order_id);
+  if (!order) return { ok: false, reason: "order_not_found_after_create" };
+  return { ok: true, order };
 }
 
 // Atomic order creation. Delegates the trust-boundary work to the
