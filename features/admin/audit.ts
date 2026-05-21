@@ -30,6 +30,7 @@ export type AuditAction =
   | "mark_paid"
   | "cms_reorder"
   | "cms_toggle"
+  | "cms_payload_update"
   | "footer_update"
   | "banner_create"
   | "banner_update"
