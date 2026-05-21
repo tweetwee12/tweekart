@@ -32,7 +32,7 @@ export function TopNav() {
           />
         </form>
 
-        <nav className="flex items-center gap-5 text-sm font-semibold text-ink-600">
+        <nav className="ml-auto flex items-center gap-5 text-sm font-semibold text-ink-600">
           <Link href="/account" className="flex items-center gap-1.5 hover:text-orange-600">
             <User size={16} strokeWidth={1.75} /> Account
           </Link>
