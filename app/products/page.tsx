@@ -5,6 +5,7 @@ import { ChevronRight } from "lucide-react";
 import { CartProvider } from "@/features/cart/CartProvider";
 import { CartDrawer } from "@/features/cart/components/CartDrawer";
 import { getAuthUserId } from "@/features/cart/server";
+import { WishlistProvider } from "@/features/wishlist/WishlistContext";
 import { ProductCard } from "@/features/products/components/ProductCard";
 import { FilterRail } from "@/features/products/components/FilterRail";
 import { SortSelect } from "@/features/products/components/SortSelect";
@@ -56,6 +57,7 @@ export default async function ListingPage({
 
   return (
     <CartProvider isAuth={isAuth}>
+      <WishlistProvider isAuth={isAuth}>
       <TopNav />
       <main className="bg-[var(--bg-page)] min-h-screen">
         <div className="max-w-[1280px] mx-auto px-6 py-6">
@@ -118,6 +120,7 @@ export default async function ListingPage({
       </main>
       <Footer />
       <CartDrawer />
+      </WishlistProvider>
     </CartProvider>
   );
 }

@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Product } from "@/lib/types";
 import { PriceBadge } from "./PriceBadge";
 import { ProductImage } from "./ProductImage";
+import { WishlistButton } from "@/features/wishlist/components/WishlistButton";
 
 export function ProductCard({ p }: { p: Product }) {
   const lowStock = p.stock > 0 && p.stock <= 3 ? p.stock : null;
@@ -13,16 +14,21 @@ export function ProductCard({ p }: { p: Product }) {
       className="group flex flex-col bg-white border border-ink-200 rounded-lg overflow-hidden shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-[180ms] ease-tk-out"
     >
       <div className="relative aspect-[1/0.85] bg-[var(--bg-page)] flex items-center justify-center">
-        {p.discount_pct != null && p.discount_pct > 0 && (
-          <span className="absolute top-2.5 left-2.5 bg-danger-500 text-white text-[11px] font-bold px-2.5 py-0.5 rounded-pill">
-            −{p.discount_pct}%
-          </span>
-        )}
-        {p.condition === "refurbished" && (
-          <span className="absolute top-2.5 right-2.5 bg-orange-50 text-orange-700 text-[10px] font-bold px-2 py-0.5 rounded-pill">
-            REFURBISHED
-          </span>
-        )}
+        <div className="absolute top-2.5 left-2.5 z-[1] flex flex-col items-start gap-1.5">
+          {p.discount_pct != null && p.discount_pct > 0 && (
+            <span className="bg-danger-500 text-white text-[11px] font-bold px-2.5 py-0.5 rounded-pill">
+              −{p.discount_pct}%
+            </span>
+          )}
+          {p.condition === "refurbished" && (
+            <span className="bg-orange-50 text-orange-700 text-[10px] font-bold px-2 py-0.5 rounded-pill">
+              REFURBISHED
+            </span>
+          )}
+        </div>
+        <div className="absolute top-2.5 right-2.5 z-[1]">
+          <WishlistButton productId={p.id} size="sm" />
+        </div>
         <ProductImage
           src={cover}
           alt={p.name}
