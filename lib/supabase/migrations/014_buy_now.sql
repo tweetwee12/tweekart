@@ -146,15 +146,18 @@ begin
     end if;
   end if;
 
-  -- 5) Totals
+  -- 5) Totals — TAX-INCLUSIVE (mirrors place_order after 006_tax_inclusive.sql).
+  --   subtotal is already GST-inclusive; tax is the *extracted* GST share,
+  --   recorded for the invoice only. total = afterDiscount + delivery_fee
+  --   (NO additive tax — must match lib/pricing.ts computeTax/computeDelivery).
   v_after_discount := greatest(0, v_subtotal - v_discount);
   if v_free_ship or v_after_discount <= 0 or v_after_discount >= c_free_delivery_threshold then
     v_delivery_fee := 0;
   else
     v_delivery_fee := c_delivery_fee;
   end if;
-  v_tax := round(v_after_discount * c_gst_rate);
-  v_total := v_after_discount + v_delivery_fee + v_tax;
+  v_tax := round((v_after_discount * c_gst_rate) / (1 + c_gst_rate));
+  v_total := v_after_discount + v_delivery_fee;
 
   -- 6) COD eligibility (re-checked here so client can't bypass)
   if p_payment_method = 'cod' then
