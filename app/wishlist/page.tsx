@@ -23,7 +23,7 @@ export default async function WishlistPage() {
       <WishlistProvider isAuth={true}>
         <TopNav />
         <main className="min-h-[calc(100vh-200px)] bg-[var(--bg-page)]">
-          <div className="max-w-[1280px] mx-auto px-6 py-8">
+          <div className="max-w-[1280px] mx-auto px-4 md:px-6 py-8">
             <h1 className="font-display font-extrabold text-3xl tracking-tight">Saved for later</h1>
             <p className="text-sm text-ink-600 mt-1">
               {items.length === 0

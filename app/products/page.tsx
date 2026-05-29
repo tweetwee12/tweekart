@@ -60,7 +60,7 @@ export default async function ListingPage({
       <WishlistProvider isAuth={isAuth}>
       <TopNav />
       <main className="bg-[var(--bg-page)] min-h-screen">
-        <div className="max-w-[1280px] mx-auto px-6 py-6">
+        <div className="max-w-[1280px] mx-auto px-4 md:px-6 py-6">
           <nav className="text-xs text-ink-500 flex items-center gap-1.5 mb-3.5" aria-label="Breadcrumb">
             <Link href="/" className="hover:text-orange-600">Home</Link>
             <ChevronRight size={12} strokeWidth={1.75} />
@@ -101,7 +101,7 @@ export default async function ListingPage({
                 </div>
               ) : (
                 <>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
                     {items.map(p => (
                       <ProductCard key={p.id} p={p} />
                     ))}

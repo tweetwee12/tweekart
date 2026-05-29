@@ -26,7 +26,7 @@ export function ReferralCard({ code, baseUrl }: { code: string; baseUrl: string 
   }
 
   return (
-    <section className="bg-white border border-ink-200 rounded-xl p-6 grid md:grid-cols-[1fr_auto] gap-6 items-center">
+    <section className="bg-white border border-ink-200 rounded-xl p-6 grid grid-cols-1 md:grid-cols-[1fr_auto] gap-6 items-center">
       <div className="space-y-4">
         <div>
           <div className="text-[11px] font-extrabold uppercase tracking-wider text-orange-600">Your referral code</div>
@@ -55,7 +55,7 @@ export function ReferralCard({ code, baseUrl }: { code: string; baseUrl: string 
             <Link2 size={12} strokeWidth={1.75} /> Shareable link
           </div>
           <div className="flex items-center gap-2 mt-1.5">
-            <code className="flex-1 bg-[var(--bg-page)] border border-ink-200 rounded-md px-3 py-2 text-[13px] text-ink-700 truncate">
+            <code className="flex-1 min-w-0 bg-[var(--bg-page)] border border-ink-200 rounded-md px-3 py-2 text-[13px] text-ink-700 truncate">
               {link}
             </code>
             <button

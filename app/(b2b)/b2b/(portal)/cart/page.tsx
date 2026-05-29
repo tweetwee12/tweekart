@@ -45,7 +45,7 @@ export default function B2BCartPage() {
         )}
       </header>
 
-      <div className="grid lg:grid-cols-[1.4fr_1fr] gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr] gap-6 items-start">
         <div>
           {cart ? (
             <B2BCartReview cart={cart} onSetQty={setQty} onContinue={() => router.push("/b2b/checkout")} />

@@ -220,7 +220,7 @@ function CheckoutInner() {
 
   return (
     <main className="bg-[var(--bg-page)] min-h-[calc(100vh-200px)]">
-      <div className="max-w-[1200px] mx-auto px-6 py-7">
+      <div className="max-w-[1200px] mx-auto px-4 md:px-6 py-7">
         <Link
           href="/products"
           className="text-[13px] font-semibold text-ink-600 hover:text-orange-600 inline-flex items-center gap-1 mb-3.5"
@@ -230,7 +230,7 @@ function CheckoutInner() {
 
         <CheckoutStepper step={step} />
 
-        <div className="grid lg:grid-cols-[1.4fr_1fr] gap-7 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr] gap-7 items-start">
           <div className="space-y-5">
             <IssuesPanel issues={issues} lookup={nameLookup} />
 

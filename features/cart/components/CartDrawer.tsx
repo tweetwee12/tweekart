@@ -46,7 +46,7 @@ export function CartDrawer() {
       )}
 
       <div
-        className={`fixed inset-0 z-[100] ${drawerOpen ? "pointer-events-auto" : "pointer-events-none"}`}
+        className={`fixed inset-0 z-[100] overflow-hidden ${drawerOpen ? "pointer-events-auto" : "pointer-events-none"}`}
         aria-hidden={!drawerOpen}
       >
         <button

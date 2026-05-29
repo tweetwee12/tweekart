@@ -12,13 +12,13 @@ export default async function AdminDashboardPage() {
     <div className="space-y-6">
       <h1 className="font-display font-extrabold text-3xl tracking-tight">Admin&apos;s overview</h1>
 
-      <section className="grid grid-cols-3 gap-4">
+      <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Kpi icon={IndianRupee} label="Revenue today" value={rupees(data.revenue.today)} />
         <Kpi icon={IndianRupee} label="Revenue this week" value={rupees(data.revenue.week)} />
         <Kpi icon={IndianRupee} label="Revenue this month" value={rupees(data.revenue.month)} />
       </section>
 
-      <section className="grid grid-cols-3 gap-4">
+      <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Kpi icon={ShoppingCart} label="Orders placed" value={data.orders.placed.toLocaleString("en-IN")} />
         <Kpi icon={ShoppingCart} label="Orders confirmed" value={data.orders.confirmed.toLocaleString("en-IN")} />
         <Kpi icon={Clock} label="Awaiting payment" value={data.orders.awaiting_payment.toLocaleString("en-IN")} tone="warn" />

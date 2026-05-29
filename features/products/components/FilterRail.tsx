@@ -96,7 +96,7 @@ export function FilterRail({ categories, brands }: { categories: Facet[]; brands
   const priceInput = "flex-1 w-full h-9 border border-ink-200 rounded px-2.5 text-sm font-ui outline-none focus:border-orange-500 transition-colors";
 
   return (
-    <aside className="w-60 shrink-0">
+    <aside className="hidden md:block w-60 shrink-0">
       <div className="bg-white border border-ink-200 rounded-lg px-4">
         <Section label="Category">
           <div className="flex flex-col">

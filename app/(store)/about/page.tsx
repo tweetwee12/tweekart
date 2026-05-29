@@ -35,7 +35,7 @@ export default function AboutPage() {
       </Section>
 
       <Section id="roles" title="One platform, five roles">
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {ROLES.map((r) => (
             <div key={r.name} className="rounded-md border border-ink-200 bg-white p-4">
               <h3 className="font-display text-sm font-bold text-ink-900">{r.name}</h3>

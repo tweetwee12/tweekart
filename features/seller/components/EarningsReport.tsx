@@ -70,18 +70,18 @@ export function EarningsReport({ commissionPct }: { commissionPct: number }) {
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-3 mt-5">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-5">
           <Kpi label="Gross sales" value={data ? rupees(data.total_gross) : "—"} />
           <Kpi label="Platform commission" value={data ? `−${rupees(data.total_commission)}` : "—"} tone="warn" />
           <Kpi label="Net earnings" value={data ? rupees(data.total_net) : "—"} tone="success" />
         </div>
       </section>
 
-      <section className="bg-white border border-ink-200 rounded-xl overflow-hidden">
+      <section className="bg-white border border-ink-200 rounded-xl overflow-x-auto">
         <header className="px-5 py-3 border-b border-ink-100">
           <h2 className="font-display font-extrabold text-base">Per-order breakdown</h2>
         </header>
-        <table className="w-full text-sm">
+        <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-ink-100 text-[12px] uppercase tracking-wider text-ink-600">
             <tr>
               <th className="text-left px-4 py-2.5">Date</th>
@@ -139,11 +139,11 @@ export function EarningsReport({ commissionPct }: { commissionPct: number }) {
         </table>
       </section>
 
-      <section className="bg-white border border-ink-200 rounded-xl overflow-hidden">
+      <section className="bg-white border border-ink-200 rounded-xl overflow-x-auto">
         <header className="px-5 py-3 border-b border-ink-100">
           <h2 className="font-display font-extrabold text-base">Payout history</h2>
         </header>
-        <table className="w-full text-sm">
+        <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-ink-100 text-[12px] uppercase tracking-wider text-ink-600">
             <tr>
               <th className="text-left px-4 py-2.5">Period</th>

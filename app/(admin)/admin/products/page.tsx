@@ -95,7 +95,7 @@ function ProductTable({ rows }: { rows: ListRow[] }) {
   return (
     <div className="bg-white border border-ink-200 rounded-xl overflow-hidden">
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-[var(--bg-page)] text-[11px] uppercase tracking-wider text-ink-600">
             <tr>
               <th className="text-left font-bold px-4 py-2.5">Product</th>

@@ -184,11 +184,11 @@ export function WithdrawalForm({ summary }: { summary: CoinSummary }) {
         </button>
       </section>
 
-      <section className="bg-white border border-ink-200 rounded-xl overflow-hidden">
+      <section className="bg-white border border-ink-200 rounded-xl overflow-x-auto">
         <header className="px-5 py-3 border-b border-ink-100">
           <h2 className="font-display font-extrabold text-base">Withdrawal history</h2>
         </header>
-        <table className="w-full text-sm">
+        <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-ink-100 text-[12px] uppercase tracking-wider text-ink-600">
             <tr>
               <th className="text-left px-4 py-2.5">Date</th>

@@ -4,7 +4,7 @@ import type { BrandSpotlightPayload } from "../types";
 
 export function BrandSpotlight({ p }: { p: BrandSpotlightPayload }) {
   return (
-    <section className="max-w-[1280px] mx-auto px-6 mt-12">
+    <section className="max-w-[1280px] mx-auto px-4 md:px-6 mt-12">
       <div className="text-[11px] font-extrabold uppercase tracking-wider text-orange-600">Brand spotlight</div>
       <h2 className="font-display font-extrabold text-2xl tracking-tight mt-1 mb-5">{p.title}</h2>
       <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-3">

@@ -5,7 +5,7 @@ type LucideIcon = React.ComponentType<{ size?: number; strokeWidth?: number; cla
 
 export function ServiceHighlights({ p }: { p: ServiceHighlightsPayload }) {
   return (
-    <section className="max-w-[1280px] mx-auto px-6 mt-12">
+    <section className="max-w-[1280px] mx-auto px-4 md:px-6 mt-12">
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 bg-orange-50 p-6 rounded-xl">
         {p.items.map((it, i) => {
           const Icon = ((Icons as unknown) as Record<string, LucideIcon>)[it.icon] ?? Icons.Truck;

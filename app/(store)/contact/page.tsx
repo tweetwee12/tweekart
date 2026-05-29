@@ -42,7 +42,7 @@ export default function ContactPage() {
       wide
       intro="We're email-first so every request is tracked and answered. Pick the right inbox below and we'll get back within one business day."
     >
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {CHANNELS.map(({ icon: Icon, title, body, email }) => (
           <div
             key={email}

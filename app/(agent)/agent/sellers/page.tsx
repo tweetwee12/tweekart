@@ -23,12 +23,12 @@ export default async function AgentReferredSellersPage() {
         </p>
       </header>
 
-      <section className="bg-white border border-ink-200 rounded-xl overflow-hidden">
+      <section className="bg-white border border-ink-200 rounded-xl overflow-x-auto">
         <header className="px-5 py-3 border-b border-ink-100 flex items-center justify-between">
           <h2 className="font-display font-extrabold text-base">All referred sellers</h2>
           <span className="text-[13px] text-ink-500">{sellers.length} total</span>
         </header>
-        <table className="w-full text-sm">
+        <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-ink-100 text-[12px] uppercase tracking-wider text-ink-600">
             <tr>
               <th className="text-left px-4 py-2.5">Business</th>

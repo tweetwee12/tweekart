@@ -65,12 +65,12 @@ export async function Footer() {
 
   return (
     <footer className="bg-navy-800 text-white/80 mt-16">
-      <div className="max-w-[1280px] mx-auto px-6 pt-14 pb-8">
+      <div className="max-w-[1280px] mx-auto px-4 md:px-6 pt-14 pb-8">
         <div
-          className="grid gap-8"
-          style={{ gridTemplateColumns: `1.4fr repeat(${colCount}, 1fr)` }}
+          className="grid gap-8 grid-cols-2 md:[grid-template-columns:var(--footer-cols)]"
+          style={{ "--footer-cols": `1.4fr repeat(${colCount}, 1fr)` } as React.CSSProperties}
         >
-          <div>
+          <div className="col-span-2 md:col-span-1">
             <Link href="/" className="font-display font-extrabold text-xl text-white">
               <span className="text-orange-400">tweek</span>art
             </Link>

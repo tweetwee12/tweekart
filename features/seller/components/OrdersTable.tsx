@@ -65,9 +65,9 @@ export function OrdersTable({ items, suspended }: { items: SellerOrder[]; suspen
   }
 
   return (
-    <div className="bg-white border border-ink-200 rounded-xl overflow-hidden">
+    <div className="bg-white border border-ink-200 rounded-xl overflow-x-auto">
       {error && <p className="px-4 pt-3 text-sm text-danger-700 font-semibold">{error}</p>}
-      <table className="w-full text-sm">
+      <table className="w-full min-w-[640px] text-sm">
         <thead className="bg-ink-100 text-[12px] uppercase tracking-wider text-ink-600">
           <tr>
             <th className="text-left px-4 py-2.5 w-8"></th>

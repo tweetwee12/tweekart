@@ -10,7 +10,7 @@ export async function FlashSaleRow({ p }: { p: FlashSalePayload }) {
   if (products.length === 0) return null;
 
   return (
-    <section className="max-w-[1280px] mx-auto px-6 mt-12">
+    <section className="max-w-[1280px] mx-auto px-4 md:px-6 mt-12">
       <div className="bg-gradient-to-r from-orange-500 to-orange-600 rounded-xl p-5 md:p-6">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-5">
           <div className="flex items-center gap-3">

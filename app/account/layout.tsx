@@ -13,7 +13,7 @@ export default async function AccountLayout({ children }: { children: React.Reac
     <CartProvider isAuth={true}>
       <TopNav />
       <main className="min-h-screen bg-[var(--bg-page)]">
-        <div className="max-w-[1280px] mx-auto px-6 py-6 grid grid-cols-1 md:grid-cols-[240px_1fr] gap-6 items-start">
+        <div className="max-w-[1280px] mx-auto px-4 md:px-6 py-6 grid grid-cols-1 md:grid-cols-[240px_1fr] gap-6 items-start">
           <AccountSidebar />
           <div>{children}</div>
         </div>

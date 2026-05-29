@@ -24,7 +24,7 @@ export function StaticPage({
 }) {
   return (
     <div className="bg-[var(--bg-page)]">
-      <div className={`mx-auto px-6 py-12 md:py-16 ${wide ? "max-w-[1100px]" : "max-w-[760px]"}`}>
+      <div className={`mx-auto px-4 md:px-6 py-12 md:py-16 ${wide ? "max-w-[1100px]" : "max-w-[760px]"}`}>
         <nav className="flex items-center gap-1.5 text-xs text-ink-500 mb-6">
           <Link href="/" className="hover:text-orange-600">Home</Link>
           <span className="text-ink-400">/</span>

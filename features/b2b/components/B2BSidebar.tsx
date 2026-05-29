@@ -14,19 +14,19 @@ const ITEMS = [
 export function B2BSidebar() {
   const pathname = usePathname();
   return (
-    <nav className="w-60 shrink-0 bg-white border border-ink-200 rounded-xl p-3 sticky top-24" aria-label="B2B navigation">
+    <nav className="w-full md:w-60 md:shrink-0 bg-white border border-ink-200 rounded-xl p-3 md:sticky md:top-24" aria-label="B2B navigation">
       <div className="text-[11px] font-extrabold uppercase tracking-wider text-b2b-500 px-2 mb-2 flex items-center gap-1">
         <span className="bg-b2b-500 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded">B2B</span>
         Portal
       </div>
-      <ul className="space-y-0.5">
+      <ul className="flex gap-1 overflow-x-auto pb-1 md:block md:gap-0 md:space-y-0.5 md:overflow-visible md:pb-0">
         {ITEMS.map(({ href, label, Icon }) => {
           const active = pathname === href || pathname.startsWith(`${href}/`);
           return (
-            <li key={href}>
+            <li key={href} className="shrink-0">
               <Link
                 href={href}
-                className={`flex items-center gap-2.5 px-3 py-2 rounded text-sm font-semibold ${
+                className={`flex items-center gap-2.5 px-3 py-2 rounded text-sm font-semibold whitespace-nowrap ${
                   active ? "bg-b2b-50 text-b2b-500" : "text-ink-700 hover:bg-ink-100"
                 }`}
               >

@@ -6,7 +6,7 @@ export function DualBanner({ p }: { p: DualBannerPayload }) {
   if (banners.length === 0) return null;
 
   return (
-    <section className="max-w-[1280px] mx-auto px-6 mt-8">
+    <section className="max-w-[1280px] mx-auto px-4 md:px-6 mt-8">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {banners.map((b, i) => (
           <Link

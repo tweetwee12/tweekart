@@ -11,7 +11,7 @@ export default async function NotFound() {
     <CartProvider isAuth={isAuth}>
       <TopNav />
       <main className="bg-[var(--bg-page)] min-h-[60vh]">
-        <div className="max-w-[640px] mx-auto px-6 py-20 text-center">
+        <div className="max-w-[640px] mx-auto px-4 md:px-6 py-20 text-center">
           <h1 className="font-display font-extrabold text-3xl tracking-tight">Product not found</h1>
           <p className="text-ink-600 mt-2">
             This product may have been removed, is not yet approved, or is no longer available.

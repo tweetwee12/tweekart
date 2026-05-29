@@ -9,7 +9,7 @@ export default function B2BApplyPage() {
     <CartProvider isAuth={true}>
       <TopNav />
       <main className="bg-[var(--bg-page)] min-h-[calc(100vh-200px)]">
-        <div className="max-w-[640px] mx-auto px-6 py-16 text-center">
+        <div className="max-w-[640px] mx-auto px-4 md:px-6 py-16 text-center">
           <div className="w-16 h-16 rounded-pill bg-orange-50 text-orange-600 mx-auto flex items-center justify-center mb-4">
             <Briefcase size={32} strokeWidth={1.75} />
           </div>

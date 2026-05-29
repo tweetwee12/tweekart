@@ -25,7 +25,7 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
   if (!slides.length) return null;
 
   return (
-    <section className="max-w-[1280px] mx-auto px-6 mt-6">
+    <section className="max-w-[1280px] mx-auto px-4 md:px-6 mt-6">
       <div
         className="relative rounded-xl overflow-hidden bg-ink-100 aspect-[1280/360]"
         onMouseEnter={() => setPaused(true)}

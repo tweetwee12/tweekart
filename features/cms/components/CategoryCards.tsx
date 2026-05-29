@@ -6,7 +6,7 @@ type LucideIcon = React.ComponentType<{ size?: number; strokeWidth?: number; cla
 
 export function CategoryCards({ p }: { p: CategoryCardsPayload }) {
   return (
-    <section className="max-w-[1280px] mx-auto px-6 mt-8">
+    <section className="max-w-[1280px] mx-auto px-4 md:px-6 mt-8">
       <div className="flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory md:grid md:grid-cols-8 md:overflow-visible">
         {p.cards.map(c => {
           const Icon = ((Icons as unknown) as Record<string, LucideIcon>)[c.icon] ?? Icons.Package;

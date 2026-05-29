@@ -27,7 +27,7 @@ export default async function OrderConfirmationPage({ params }: { params: Promis
       <TopNav />
       <ConfirmationGuard />
       <main className="bg-[var(--bg-page)] min-h-[calc(100vh-200px)]">
-        <div className="max-w-[720px] mx-auto px-6 py-10">
+        <div className="max-w-[720px] mx-auto px-4 md:px-6 py-10">
           <div className="bg-white border border-ink-200 rounded-xl p-8 text-center">
             <div className="w-16 h-16 rounded-pill bg-success-50 text-success-600 flex items-center justify-center mx-auto mb-4">
               <Check size={32} strokeWidth={2.5} />

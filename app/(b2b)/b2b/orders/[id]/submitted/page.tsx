@@ -18,7 +18,7 @@ export default async function B2BSubmittedPage({ params }: { params: Promise<{ i
   return (
     <main className="bg-[var(--bg-page)] min-h-[calc(100vh-200px)]">
       <SubmittedGuard />
-      <div className="max-w-[720px] mx-auto px-6 py-10">
+      <div className="max-w-[720px] mx-auto px-4 md:px-6 py-10">
         <div className="bg-white border border-ink-200 rounded-xl p-8 text-center">
           <div className="w-16 h-16 rounded-pill bg-b2b-50 text-b2b-500 flex items-center justify-center mx-auto mb-4">
             <FileCheck size={32} strokeWidth={1.75} />

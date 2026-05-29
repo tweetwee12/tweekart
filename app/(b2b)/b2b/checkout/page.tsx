@@ -77,7 +77,7 @@ export default function B2BCheckoutPage() {
 
   return (
     <main className="bg-[var(--bg-page)] min-h-[calc(100vh-200px)]">
-      <div className="max-w-[1200px] mx-auto px-6 py-7">
+      <div className="max-w-[1200px] mx-auto px-4 md:px-6 py-7">
         <Link
           href="/b2b"
           className="text-[13px] font-semibold text-ink-600 hover:text-b2b-500 inline-flex items-center gap-1 mb-3.5"
@@ -92,7 +92,7 @@ export default function B2BCheckoutPage() {
 
         <B2BCheckoutStepper step={step === 1 ? 1 : step === 2 ? 2 : 3} />
 
-        <div className="grid lg:grid-cols-[1.4fr_1fr] gap-7 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr] gap-7 items-start">
           <div className="space-y-5">
             {error && (
               <div className="bg-danger-50 border border-danger-100 text-danger-700 text-sm font-semibold rounded-md px-4 py-3">
