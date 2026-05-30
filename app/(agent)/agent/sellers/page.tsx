@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireAgent } from "@/features/agent/auth";
 import { listReferredSellers } from "@/features/agent/server";
+import { DataCard, DataCardList, DataCardHeader, DataCardRow, DataCardActions } from "@/components/DataCard";
 
 export const dynamic = "force-dynamic";
 
@@ -23,11 +24,33 @@ export default async function AgentReferredSellersPage() {
         </p>
       </header>
 
-      <section className="bg-white border border-ink-200 rounded-xl overflow-x-auto">
+      <section className="bg-white border border-ink-200 rounded-xl overflow-hidden">
         <header className="px-5 py-3 border-b border-ink-100 flex items-center justify-between">
           <h2 className="font-display font-extrabold text-base">All referred sellers</h2>
           <span className="text-[13px] text-ink-500">{sellers.length} total</span>
         </header>
+        {/* Mobile: stacked cards */}
+        <div className="md:hidden p-4 flex flex-col gap-3">
+          {sellers.length === 0 && <p className="text-center py-2 text-sm text-ink-500">No sellers have signed up with your code yet.</p>}
+          {sellers.map(s => (
+            <DataCard key={`m-${s.seller_id}`}>
+              <DataCardHeader trailing={<span className="text-[13px] font-semibold">{inr(s.earnings_credited)}</span>}>
+                <div className="font-semibold text-ink-800">{s.business_name}</div>
+                <div className="text-[11px] text-ink-500">Joined {new Date(s.registered_at).toLocaleDateString("en-IN")}</div>
+              </DataCardHeader>
+              <DataCardRow label="Products">{s.total_products}</DataCardRow>
+              <DataCardRow label="B2B orders">{s.total_b2b_orders}</DataCardRow>
+              <DataCardRow label="Items sold">{s.total_items_sold}</DataCardRow>
+              <DataCardActions>
+                <Link href={`/agent/sellers/${s.seller_id}`} className="text-[13px] font-bold text-orange-600 hover:text-orange-700">
+                  Manage products →
+                </Link>
+              </DataCardActions>
+            </DataCard>
+          ))}
+        </div>
+        {/* Desktop: table */}
+        <div className="hidden md:block overflow-x-auto">
         <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-ink-100 text-[12px] uppercase tracking-wider text-ink-600">
             <tr>
@@ -70,6 +93,7 @@ export default async function AgentReferredSellersPage() {
             ))}
           </tbody>
         </table>
+        </div>
       </section>
     </div>
   );

@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, XCircle, Loader2 } from "lucide-react";
+import { DataCard, DataCardList, DataCardHeader, DataCardRow, DataCardActions } from "@/components/DataCard";
 
 type Row = {
   user_id: string;
@@ -43,8 +44,61 @@ export function B2BApplicationsTable({ rows }: { rows: Row[] }) {
     );
   }
 
+  const statusBadge = (r: Row) => (
+    <span className={`text-[11px] font-bold px-2 py-0.5 rounded-pill ${
+      r.status === "verified" ? "bg-success-50 text-success-700" : "bg-warning-50 text-warning-700"
+    }`}>
+      {r.status}
+    </span>
+  );
+
+  const actionsCell = (r: Row) => {
+    const busy = pendingId === r.user_id;
+    if (busy) return <Loader2 size={16} className="inline-block animate-spin text-ink-500" />;
+    if (r.status !== "pending") return <span className="text-[12px] text-ink-500">—</span>;
+    return (
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => decide(r.user_id, "verify")}
+          className="inline-flex items-center gap-1.5 h-8 px-3 rounded bg-success-50 border border-success-200 text-success-700 text-[12px] font-bold hover:bg-success-100"
+        >
+          <CheckCircle2 size={14} strokeWidth={2} />
+          Verify
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const reason = prompt("Reason for rejection? (Buyer's role will be downgraded to customer.)");
+            if (reason && reason.trim()) decide(r.user_id, "reject", reason.trim());
+          }}
+          className="inline-flex items-center gap-1.5 h-8 px-3 rounded border border-danger-200 text-danger-700 text-[12px] font-bold hover:bg-danger-50"
+        >
+          <XCircle size={14} strokeWidth={2} />
+          Reject
+        </button>
+      </div>
+    );
+  };
+
   return (
-    <div className="bg-white border border-ink-200 rounded-xl overflow-x-auto">
+    <>
+      {/* Mobile: stacked cards */}
+      <DataCardList>
+        {rows.map(r => (
+          <DataCard key={`m-${r.user_id}`}>
+            <DataCardHeader trailing={statusBadge(r)}>
+              <div className="font-semibold break-all">{r.email ?? "—"}</div>
+              <div className="text-[11px] text-ink-500 font-mono">{r.user_id.slice(0, 8)}…</div>
+            </DataCardHeader>
+            <DataCardRow label="Applied">{new Date(r.applied_at).toLocaleString("en-IN")}</DataCardRow>
+            {r.status === "pending" && <DataCardActions>{actionsCell(r)}</DataCardActions>}
+          </DataCard>
+        ))}
+      </DataCardList>
+
+      {/* Desktop: table */}
+      <div className="hidden md:block bg-white border border-ink-200 rounded-xl overflow-x-auto">
       <table className="w-full min-w-[640px] text-sm">
         <thead className="bg-ink-100 text-ink-600 text-[11px] font-bold uppercase tracking-wider">
           <tr>
@@ -66,47 +120,16 @@ export function B2BApplicationsTable({ rows }: { rows: Row[] }) {
                 <td className="px-4 py-3 text-[12px] text-ink-600 whitespace-nowrap">
                   {new Date(r.applied_at).toLocaleString("en-IN")}
                 </td>
-                <td className="px-4 py-3">
-                  <span className={`text-[11px] font-bold px-2 py-0.5 rounded-pill ${
-                    r.status === "verified" ? "bg-success-50 text-success-700" : "bg-warning-50 text-warning-700"
-                  }`}>
-                    {r.status}
-                  </span>
-                </td>
+                <td className="px-4 py-3">{statusBadge(r)}</td>
                 <td className="px-4 py-3 text-right">
-                  {busy ? (
-                    <Loader2 size={16} className="inline-block animate-spin text-ink-500" />
-                  ) : r.status === "pending" ? (
-                    <div className="flex items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => decide(r.user_id, "verify")}
-                        className="inline-flex items-center gap-1.5 h-8 px-3 rounded bg-success-50 border border-success-200 text-success-700 text-[12px] font-bold hover:bg-success-100"
-                      >
-                        <CheckCircle2 size={14} strokeWidth={2} />
-                        Verify
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const reason = prompt("Reason for rejection? (Buyer's role will be downgraded to customer.)");
-                          if (reason && reason.trim()) decide(r.user_id, "reject", reason.trim());
-                        }}
-                        className="inline-flex items-center gap-1.5 h-8 px-3 rounded border border-danger-200 text-danger-700 text-[12px] font-bold hover:bg-danger-50"
-                      >
-                        <XCircle size={14} strokeWidth={2} />
-                        Reject
-                      </button>
-                    </div>
-                  ) : (
-                    <span className="text-[12px] text-ink-500">—</span>
-                  )}
+                  <div className="flex justify-end">{actionsCell(r)}</div>
                 </td>
               </tr>
             );
           })}
         </tbody>
       </table>
-    </div>
+      </div>
+    </>
   );
 }

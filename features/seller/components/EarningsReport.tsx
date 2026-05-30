@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { rupees } from "@/lib/format";
 import type { EarningsRow, Payout } from "../types";
+import { DataCard, DataCardList, DataCardHeader, DataCardRow } from "@/components/DataCard";
 
 function isoDate(d: Date): string {
   return d.toISOString().slice(0, 10);
@@ -77,10 +78,31 @@ export function EarningsReport({ commissionPct }: { commissionPct: number }) {
         </div>
       </section>
 
-      <section className="bg-white border border-ink-200 rounded-xl overflow-x-auto">
+      <section className="bg-white border border-ink-200 rounded-xl overflow-hidden">
         <header className="px-5 py-3 border-b border-ink-100">
           <h2 className="font-display font-extrabold text-base">Per-order breakdown</h2>
         </header>
+        {/* Mobile: stacked cards */}
+        <div className="md:hidden p-4 flex flex-col gap-3">
+          {loading && <p className="text-center py-2 text-sm text-ink-500">Loading…</p>}
+          {!loading && data?.rows.length === 0 && <p className="text-center py-2 text-sm text-ink-500">No sales in this period.</p>}
+          {data?.rows.map((r, i) => (
+            <DataCard key={`m-${r.order_no}-${i}`}>
+              <DataCardHeader trailing={<span className="font-bold text-success-700" style={{ fontVariantNumeric: "tabular-nums" }}>{rupees(r.net)}</span>}>
+                <div className="font-semibold">{r.item_name}</div>
+                <div className="text-[11px] text-ink-500 font-mono">{r.order_no} · {new Date(r.date).toLocaleDateString("en-IN")}</div>
+              </DataCardHeader>
+              <DataCardRow label="Qty / Gross">
+                <span style={{ fontVariantNumeric: "tabular-nums" }}>× {r.qty} · {rupees(r.gross)}</span>
+              </DataCardRow>
+              <DataCardRow label="Commission">
+                <span className="text-warning-700" style={{ fontVariantNumeric: "tabular-nums" }}>−{rupees(r.commission_amount)} ({r.commission_pct}%)</span>
+              </DataCardRow>
+            </DataCard>
+          ))}
+        </div>
+        {/* Desktop: table */}
+        <div className="hidden md:block overflow-x-auto">
         <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-ink-100 text-[12px] uppercase tracking-wider text-ink-600">
             <tr>
@@ -137,12 +159,38 @@ export function EarningsReport({ commissionPct }: { commissionPct: number }) {
             ))}
           </tbody>
         </table>
+        </div>
       </section>
 
-      <section className="bg-white border border-ink-200 rounded-xl overflow-x-auto">
+      <section className="bg-white border border-ink-200 rounded-xl overflow-hidden">
         <header className="px-5 py-3 border-b border-ink-100">
           <h2 className="font-display font-extrabold text-base">Payout history</h2>
         </header>
+        {/* Mobile: stacked cards */}
+        <div className="md:hidden p-4 flex flex-col gap-3">
+          {payouts.length === 0 && <p className="text-center py-2 text-sm text-ink-500">No payouts yet.</p>}
+          {payouts.map(p => (
+            <DataCard key={`m-${p.id}`}>
+              <DataCardHeader trailing={<PayoutStatus status={p.status} />}>
+                <div className="text-[13px] font-semibold">
+                  {new Date(p.period_start).toLocaleDateString("en-IN")} – {new Date(p.period_end).toLocaleDateString("en-IN")}
+                </div>
+              </DataCardHeader>
+              <DataCardRow label="Gross"><span style={{ fontVariantNumeric: "tabular-nums" }}>{rupees(p.gross)}</span></DataCardRow>
+              <DataCardRow label="Net"><span className="font-bold" style={{ fontVariantNumeric: "tabular-nums" }}>{rupees(p.net)}</span></DataCardRow>
+              <DataCardRow label="UTR / paid on">
+                {p.utr ? (
+                  <span className="text-right">
+                    <span className="font-mono">{p.utr}</span>
+                    {p.paid_at && <span className="block text-ink-500">{new Date(p.paid_at).toLocaleDateString("en-IN")}</span>}
+                  </span>
+                ) : "—"}
+              </DataCardRow>
+            </DataCard>
+          ))}
+        </div>
+        {/* Desktop: table */}
+        <div className="hidden md:block overflow-x-auto">
         <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-ink-100 text-[12px] uppercase tracking-wider text-ink-600">
             <tr>
@@ -192,6 +240,7 @@ export function EarningsReport({ commissionPct }: { commissionPct: number }) {
             ))}
           </tbody>
         </table>
+        </div>
       </section>
     </div>
   );

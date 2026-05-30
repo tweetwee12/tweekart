@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Plus, Power, Trash2, Loader2 } from "lucide-react";
 import { rupees } from "@/lib/format";
 import type { AdminCouponRow, CouponKind } from "@/features/admin/server";
+import { DataCard, DataCardList, DataCardHeader, DataCardRow, DataCardActions } from "@/components/DataCard";
 
 export function CouponManager({ coupons }: { coupons: AdminCouponRow[] }) {
   const router = useRouter();
@@ -83,6 +84,45 @@ export function CouponManager({ coupons }: { coupons: AdminCouponRow[] }) {
       else startTransition(() => router.refresh());
     } finally { setBusyId(null); }
   }
+
+  const statusBadge = (c: AdminCouponRow) => (
+    <span className={`text-[11px] font-bold px-2 py-0.5 rounded-pill ${
+      c.active ? "bg-success-50 text-success-700" : "bg-ink-100 text-ink-600"
+    }`}>
+      {c.active ? "active" : "disabled"}
+    </span>
+  );
+
+  const actionsCell = (c: AdminCouponRow) => {
+    if (busyId === c.id) return <Loader2 size={16} className="inline-block animate-spin text-ink-500" />;
+    return (
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => toggle(c.id, c.active)}
+          className="inline-flex items-center gap-1.5 h-8 px-3 rounded border border-ink-200 text-ink-700 text-[12px] font-bold hover:bg-ink-100"
+          title={c.active ? "Disable" : "Enable"}
+        >
+          <Power size={14} strokeWidth={2} />
+          {c.active ? "Disable" : "Enable"}
+        </button>
+        <button
+          type="button"
+          onClick={() => del(c.id, c.code)}
+          className="inline-flex items-center gap-1.5 h-8 px-3 rounded border border-danger-200 text-danger-700 text-[12px] font-bold hover:bg-danger-50"
+          title="Delete"
+        >
+          <Trash2 size={14} strokeWidth={2} />
+        </button>
+      </div>
+    );
+  };
+
+  const discountLabelOf = (c: AdminCouponRow) =>
+    c.kind === "percent" ? `${c.value}% off${c.max_discount ? ` (max ${rupees(c.max_discount)})` : ""}` :
+    c.kind === "flat" ? `${rupees(c.value)} off` : "Free shipping";
+
+  const usageOf = (c: AdminCouponRow) => (c.usage_limit ? `${c.redemptions} / ${c.usage_limit}` : `${c.redemptions} / ∞`);
 
   return (
     <div className="space-y-5">
@@ -165,7 +205,36 @@ export function CouponManager({ coupons }: { coupons: AdminCouponRow[] }) {
           No coupons yet.
         </div>
       ) : (
-        <div className="bg-white border border-ink-200 rounded-xl overflow-x-auto">
+        <>
+        {/* Mobile: stacked cards */}
+        <DataCardList>
+          {coupons.map(c => (
+            <DataCard key={`m-${c.id}`}>
+              <DataCardHeader trailing={statusBadge(c)}>
+                <div className="font-bold font-mono">{c.code}</div>
+                <div className="text-[11px] text-ink-500">{c.kind}</div>
+              </DataCardHeader>
+              <DataCardRow label="Discount">{discountLabelOf(c)}</DataCardRow>
+              <DataCardRow label="Rules">
+                <div className="text-right">
+                  {c.min_subtotal > 0 && <div>Min {rupees(c.min_subtotal)}</div>}
+                  <div>Per user: {c.per_user_limit}</div>
+                  {c.first_order_only && <div className="text-orange-700">First order only</div>}
+                </div>
+              </DataCardRow>
+              <DataCardRow label="Validity">
+                <div className="text-right">
+                  <div>{c.valid_to ? `To ${new Date(c.valid_to).toLocaleDateString("en-IN")}` : "No end"}</div>
+                </div>
+              </DataCardRow>
+              <DataCardRow label="Used"><span className="font-semibold tabular-nums">{usageOf(c)}</span></DataCardRow>
+              <DataCardActions>{actionsCell(c)}</DataCardActions>
+            </DataCard>
+          ))}
+        </DataCardList>
+
+        {/* Desktop: table */}
+        <div className="hidden md:block bg-white border border-ink-200 rounded-xl overflow-x-auto">
           <table className="w-full min-w-[640px] text-sm">
             <thead className="bg-ink-100 text-ink-600 text-[11px] font-bold uppercase tracking-wider">
               <tr>
@@ -181,17 +250,13 @@ export function CouponManager({ coupons }: { coupons: AdminCouponRow[] }) {
             <tbody className="divide-y divide-ink-100">
               {coupons.map(c => {
                 const busy = busyId === c.id;
-                const discountLabel =
-                  c.kind === "percent" ? `${c.value}% off${c.max_discount ? ` (max ${rupees(c.max_discount)})` : ""}` :
-                  c.kind === "flat" ? `${rupees(c.value)} off` : "Free shipping";
-                const usage = c.usage_limit ? `${c.redemptions} / ${c.usage_limit}` : `${c.redemptions} / ∞`;
                 return (
                   <tr key={c.id} className={busy ? "opacity-50" : ""}>
                     <td className="px-4 py-3">
                       <div className="font-bold font-mono">{c.code}</div>
                       <div className="text-[11px] text-ink-500">{c.kind}</div>
                     </td>
-                    <td className="px-4 py-3 text-[13px]">{discountLabel}</td>
+                    <td className="px-4 py-3 text-[13px]">{discountLabelOf(c)}</td>
                     <td className="px-4 py-3 text-[12px] text-ink-700">
                       {c.min_subtotal > 0 && <div>Min {rupees(c.min_subtotal)}</div>}
                       <div>Per user: {c.per_user_limit}</div>
@@ -201,38 +266,10 @@ export function CouponManager({ coupons }: { coupons: AdminCouponRow[] }) {
                       <div>{c.valid_from ? `From ${new Date(c.valid_from).toLocaleDateString("en-IN")}` : "From any time"}</div>
                       <div>{c.valid_to ? `To ${new Date(c.valid_to).toLocaleDateString("en-IN")}` : "No end"}</div>
                     </td>
-                    <td className="px-4 py-3 text-[13px] font-semibold tabular-nums">{usage}</td>
-                    <td className="px-4 py-3">
-                      <span className={`text-[11px] font-bold px-2 py-0.5 rounded-pill ${
-                        c.active ? "bg-success-50 text-success-700" : "bg-ink-100 text-ink-600"
-                      }`}>
-                        {c.active ? "active" : "disabled"}
-                      </span>
-                    </td>
+                    <td className="px-4 py-3 text-[13px] font-semibold tabular-nums">{usageOf(c)}</td>
+                    <td className="px-4 py-3">{statusBadge(c)}</td>
                     <td className="px-4 py-3 text-right">
-                      {busy ? (
-                        <Loader2 size={16} className="inline-block animate-spin text-ink-500" />
-                      ) : (
-                        <div className="flex items-center justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() => toggle(c.id, c.active)}
-                            className="inline-flex items-center gap-1.5 h-8 px-3 rounded border border-ink-200 text-ink-700 text-[12px] font-bold hover:bg-ink-100"
-                            title={c.active ? "Disable" : "Enable"}
-                          >
-                            <Power size={14} strokeWidth={2} />
-                            {c.active ? "Disable" : "Enable"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => del(c.id, c.code)}
-                            className="inline-flex items-center gap-1.5 h-8 px-3 rounded border border-danger-200 text-danger-700 text-[12px] font-bold hover:bg-danger-50"
-                            title="Delete"
-                          >
-                            <Trash2 size={14} strokeWidth={2} />
-                          </button>
-                        </div>
-                      )}
+                      <div className="flex justify-end">{actionsCell(c)}</div>
                     </td>
                   </tr>
                 );
@@ -240,6 +277,7 @@ export function CouponManager({ coupons }: { coupons: AdminCouponRow[] }) {
             </tbody>
           </table>
         </div>
+        </>
       )}
 
       <style>{`

@@ -4,6 +4,7 @@ import { listAdminProducts } from "@/features/admin/server";
 import { ProductReviewCard } from "@/features/admin/components/ProductReviewCard";
 import { AdminProductDeleteButton } from "@/features/admin/components/AdminProductDeleteButton";
 import { rupees } from "@/lib/format";
+import { DataCard, DataCardList, DataCardHeader, DataCardRow, DataCardActions } from "@/components/DataCard";
 
 export const dynamic = "force-dynamic";
 
@@ -91,9 +92,80 @@ export default async function AdminProductsPage({
   );
 }
 
+function StatusBadge({ p }: { p: ListRow }) {
+  return (
+    <span
+      className={`text-[11px] font-bold px-2 py-0.5 rounded-pill ${
+        p.approval_status === "approved"
+          ? "bg-success-50 text-success-700"
+          : p.approval_status === "rejected"
+          ? "bg-danger-50 text-danger-700"
+          : "bg-warning-50 text-warning-700"
+      }`}
+    >
+      {p.approval_status}
+    </span>
+  );
+}
+
+function RowActions({ p }: { p: ListRow }) {
+  return (
+    <div className="inline-flex items-center gap-2">
+      <Link
+        href={`/admin/products/${p.id}/edit`}
+        className="inline-flex items-center h-8 px-2.5 rounded-md border border-ink-200 text-[12px] font-bold text-ink-700 hover:bg-ink-100"
+      >
+        Edit
+      </Link>
+      <AdminProductDeleteButton id={p.id} name={p.name} />
+    </div>
+  );
+}
+
 function ProductTable({ rows }: { rows: ListRow[] }) {
   return (
-    <div className="bg-white border border-ink-200 rounded-xl overflow-hidden">
+    <>
+      {/* Mobile: stacked cards */}
+      <DataCardList>
+        {rows.map(p => (
+          <DataCard key={`m-${p.id}`}>
+            <DataCardHeader trailing={<StatusBadge p={p} />}>
+              <div className="flex items-center gap-3">
+                <div className="relative w-11 h-11 rounded-md bg-[var(--bg-page)] border border-ink-100 overflow-hidden shrink-0">
+                  {p.images?.[0] && (
+                    <Image src={p.images[0]} alt="" fill className="object-contain p-1" sizes="44px" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <div className="font-semibold truncate">{p.name}</div>
+                  <div className="text-[12px] text-ink-500 truncate">{p.category?.name ?? "—"}</div>
+                </div>
+              </div>
+            </DataCardHeader>
+            <DataCardRow label="Seller">{p.seller?.business_name ?? "—"}</DataCardRow>
+            <DataCardRow label="Price">
+              <span className="font-semibold" style={{ fontVariantNumeric: "tabular-nums" }}>{rupees(p.price)}</span>
+              {p.mrp > p.price && <span className="text-[11px] text-ink-500 line-through ml-1">{rupees(p.mrp)}</span>}
+            </DataCardRow>
+            <DataCardRow label="Stock">
+              <span className={`font-semibold ${p.stock <= 0 ? "text-danger-700" : "text-ink-700"}`} style={{ fontVariantNumeric: "tabular-nums" }}>{p.stock}</span>
+            </DataCardRow>
+            <DataCardRow label="Flags">
+              <div className="flex flex-wrap gap-1 justify-end">
+                <Flag on={p.cod_available} label="COD" />
+                <Flag on={p.visible} label="Visible" />
+              </div>
+            </DataCardRow>
+            {p.approval_status === "rejected" && p.rejection_reason && (
+              <DataCardRow label="Reason"><span className="text-danger-700">{p.rejection_reason}</span></DataCardRow>
+            )}
+            <DataCardActions><RowActions p={p} /></DataCardActions>
+          </DataCard>
+        ))}
+      </DataCardList>
+
+      {/* Desktop: table */}
+      <div className="hidden md:block bg-white border border-ink-200 rounded-xl overflow-hidden">
       <div className="overflow-x-auto">
         <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-[var(--bg-page)] text-[11px] uppercase tracking-wider text-ink-600">
@@ -145,40 +217,21 @@ function ProductTable({ rows }: { rows: ListRow[] }) {
                   </div>
                 </td>
                 <td className="px-4 py-3">
-                  <span
-                    className={`text-[11px] font-bold px-2 py-0.5 rounded-pill ${
-                      p.approval_status === "approved"
-                        ? "bg-success-50 text-success-700"
-                        : p.approval_status === "rejected"
-                        ? "bg-danger-50 text-danger-700"
-                        : "bg-warning-50 text-warning-700"
-                    }`}
-                  >
-                    {p.approval_status}
-                  </span>
+                  <StatusBadge p={p} />
                   {p.approval_status === "rejected" && p.rejection_reason && (
                     <p className="text-[11px] text-danger-700 mt-1 max-w-[200px]">
                       {p.rejection_reason}
                     </p>
                   )}
                 </td>
-                <td className="px-4 py-3 text-right">
-                  <div className="inline-flex items-center gap-2">
-                    <Link
-                      href={`/admin/products/${p.id}/edit`}
-                      className="inline-flex items-center h-8 px-2.5 rounded-md border border-ink-200 text-[12px] font-bold text-ink-700 hover:bg-ink-100"
-                    >
-                      Edit
-                    </Link>
-                    <AdminProductDeleteButton id={p.id} name={p.name} />
-                  </div>
-                </td>
+                <td className="px-4 py-3 text-right"><RowActions p={p} /></td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-    </div>
+      </div>
+    </>
   );
 }
 

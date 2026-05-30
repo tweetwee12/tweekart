@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowDownToLine } from "lucide-react";
 import type { CoinSummary, WithdrawalDestination, WithdrawalRequest } from "../types";
+import { DataCard, DataCardList, DataCardHeader, DataCardRow } from "@/components/DataCard";
 
 const MIN_AMOUNT = 100;
 
@@ -184,10 +185,34 @@ export function WithdrawalForm({ summary }: { summary: CoinSummary }) {
         </button>
       </section>
 
-      <section className="bg-white border border-ink-200 rounded-xl overflow-x-auto">
+      <section className="bg-white border border-ink-200 rounded-xl overflow-hidden">
         <header className="px-5 py-3 border-b border-ink-100">
           <h2 className="font-display font-extrabold text-base">Withdrawal history</h2>
         </header>
+        {/* Mobile: stacked cards */}
+        <div className="md:hidden p-4 flex flex-col gap-3">
+          {history.length === 0 && <p className="text-center py-2 text-sm text-ink-500">No withdrawals yet.</p>}
+          {history.map(w => (
+            <DataCard key={`m-${w.id}`}>
+              <DataCardHeader trailing={<WithdrawalStatusBadge status={w.status} />}>
+                <div className="font-bold" style={{ fontVariantNumeric: "tabular-nums" }}>{w.amount.toLocaleString("en-IN")} coins</div>
+                <div className="text-[11px] text-ink-500">{new Date(w.requested_at).toLocaleDateString("en-IN")}</div>
+              </DataCardHeader>
+              <DataCardRow label="Destination">
+                {w.destination.kind === "upi" ? (
+                  <>UPI · <span className="font-mono">{w.destination.vpa}</span></>
+                ) : (
+                  <>Bank · <span className="font-mono">{w.destination.account_number}</span></>
+                )}
+              </DataCardRow>
+              <DataCardRow label="UTR / note">
+                {w.utr ? <span className="font-mono">{w.utr}</span> : w.reviewer_note ?? "—"}
+              </DataCardRow>
+            </DataCard>
+          ))}
+        </div>
+        {/* Desktop: table */}
+        <div className="hidden md:block overflow-x-auto">
         <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-ink-100 text-[12px] uppercase tracking-wider text-ink-600">
             <tr>
@@ -236,6 +261,7 @@ export function WithdrawalForm({ summary }: { summary: CoinSummary }) {
             ))}
           </tbody>
         </table>
+        </div>
       </section>
     </div>
   );

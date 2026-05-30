@@ -22,3 +22,4 @@ _dbtools/
 /blob-report/
 /playwright/.cache/
 /playwright/.auth/
+/playwright/mobile-audit/

@@ -5,6 +5,7 @@ import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
 import type { SellerOrder, SellerOrderStatus, SellerReturnStatus } from "../types";
 import { OrderStatusBadge } from "./StatusBadge";
 import { rupees } from "@/lib/format";
+import { DataCard, DataCardList, DataCardHeader, DataCardRow, DataCardActions } from "@/components/DataCard";
 
 const NEXT_BY_STATUS: Record<SellerOrderStatus, { next: SellerOrderStatus; label: string } | null> = {
   placed: { next: "confirmed", label: "Confirm" },
@@ -64,8 +65,63 @@ export function OrdersTable({ items, suspended }: { items: SellerOrder[]; suspen
     );
   }
 
+  const returnTagEl = (o: SellerOrder) => {
+    const returnTag = RETURN_COPY[o.return_status];
+    if (!returnTag) return null;
+    return (
+      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-pill inline-flex items-center gap-1 ${returnTag.tone}`}>
+        <RotateCcw size={10} strokeWidth={2} />
+        {returnTag.label}
+      </span>
+    );
+  };
+
+  const actionButton = (o: SellerOrder) => {
+    const action = NEXT_BY_STATUS[o.status];
+    const blockedByReturn = o.return_status !== "none" && o.return_status !== "rejected";
+    if (!action || blockedByReturn) return <span className="text-[12px] text-ink-500">—</span>;
+    return (
+      <button
+        type="button"
+        disabled={suspended || pendingId === o.order_id}
+        onClick={() => advance(o.order_id, action.next)}
+        className="px-3 h-9 rounded-md bg-orange-500 text-white text-[13px] font-bold shadow-orange disabled:opacity-50 disabled:cursor-not-allowed hover:bg-orange-600"
+      >
+        {pendingId === o.order_id ? "…" : action.label}
+      </button>
+    );
+  };
+
   return (
-    <div className="bg-white border border-ink-200 rounded-xl overflow-x-auto">
+    <>
+      {/* Mobile: stacked cards */}
+      <DataCardList>
+        {error && <p className="text-sm text-danger-700 font-semibold">{error}</p>}
+        {items.map(o => (
+          <DataCard key={`m-${o.order_id}`}>
+            <DataCardHeader trailing={<OrderStatusBadge status={o.status} />}>
+              <div className="font-mono text-[12px] text-ink-700">{o.order_no}</div>
+              <div className="text-[11px] text-ink-500 mt-0.5">{new Date(o.placed_at).toLocaleDateString("en-IN")}</div>
+            </DataCardHeader>
+            <DataCardRow label="Items">
+              <div className="text-right">
+                {o.items.map(line => (
+                  <div key={line.id}>{line.product_name} <span className="text-ink-500">× {line.qty}</span></div>
+                ))}
+              </div>
+            </DataCardRow>
+            <DataCardRow label="Revenue">
+              <span className="font-semibold" style={{ fontVariantNumeric: "tabular-nums" }}>{rupees(o.total_for_seller)}</span>
+            </DataCardRow>
+            <DataCardRow label="Ships to">{o.buyer_city}</DataCardRow>
+            {returnTagEl(o) && <DataCardRow label="Return">{returnTagEl(o)}</DataCardRow>}
+            <DataCardActions>{actionButton(o)}</DataCardActions>
+          </DataCard>
+        ))}
+      </DataCardList>
+
+      {/* Desktop: table */}
+      <div className="hidden md:block bg-white border border-ink-200 rounded-xl overflow-x-auto">
       {error && <p className="px-4 pt-3 text-sm text-danger-700 font-semibold">{error}</p>}
       <table className="w-full min-w-[640px] text-sm">
         <thead className="bg-ink-100 text-[12px] uppercase tracking-wider text-ink-600">
@@ -173,6 +229,7 @@ export function OrdersTable({ items, suspended }: { items: SellerOrder[]; suspen
           })}
         </tbody>
       </table>
-    </div>
+      </div>
+    </>
   );
 }

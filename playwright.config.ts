@@ -20,6 +20,11 @@ export default defineConfig({
       name: "chromium",
       use: { ...devices["Desktop Chrome"] },
       dependencies: ["setup"]
+    },
+    {
+      // Self-contained: logs in within each test, no storage-state setup dep.
+      name: "chromium-mobile",
+      use: { ...devices["Pixel 7"] }
     }
   ],
   webServer: {

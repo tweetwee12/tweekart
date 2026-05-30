@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { listAuditLogs } from "@/features/admin/server";
+import { DataCard, DataCardList, DataCardHeader, DataCardRow } from "@/components/DataCard";
 
 export const dynamic = "force-dynamic";
 
@@ -142,7 +143,40 @@ export default async function AdminAuditPage({
           Nothing logged in this range.
         </div>
       ) : (
-        <div className="bg-white border border-ink-200 rounded-xl overflow-x-auto">
+        <>
+        {/* Mobile: stacked cards */}
+        <DataCardList>
+          {logs.map(l => {
+            const payloadText = Object.keys(l.payload).length === 0
+              ? "—"
+              : Object.entries(l.payload)
+                  .map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`)
+                  .join(" · ");
+            return (
+              <DataCard key={`m-${l.id}`}>
+                <DataCardHeader trailing={
+                  <span className={`text-[11px] font-bold px-2 py-0.5 rounded-pill ${actionBadge[l.action] ?? "bg-ink-100 text-ink-700"}`}>
+                    {l.action}
+                  </span>
+                }>
+                  <div className="font-semibold">{l.entity_type}</div>
+                  {l.entity_id && <div className="text-[11px] text-ink-500 font-mono">{l.entity_id.slice(0, 8)}…</div>}
+                </DataCardHeader>
+                <DataCardRow label="When">{new Date(l.created_at).toLocaleString("en-IN")}</DataCardRow>
+                <DataCardRow label="Actor">
+                  <div className="text-right">
+                    <div className="font-semibold">{l.actor_email ?? "—"}</div>
+                    <div className="text-[11px] text-ink-500 font-mono">{l.actor_user_id.slice(0, 8)}…</div>
+                  </div>
+                </DataCardRow>
+                <DataCardRow label="Details"><span className="break-words">{payloadText}</span></DataCardRow>
+              </DataCard>
+            );
+          })}
+        </DataCardList>
+
+        {/* Desktop: table */}
+        <div className="hidden md:block bg-white border border-ink-200 rounded-xl overflow-x-auto">
           <table className="w-full min-w-[640px] text-sm">
             <thead className="bg-ink-100 text-ink-600 text-[11px] font-bold uppercase tracking-wider">
               <tr>
@@ -189,6 +223,7 @@ export default async function AdminAuditPage({
             </tbody>
           </table>
         </div>
+        </>
       )}
     </div>
   );
