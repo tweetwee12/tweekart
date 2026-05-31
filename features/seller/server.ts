@@ -92,7 +92,7 @@ export async function listSellerProducts(sellerId: string): Promise<SellerProduc
   const { data, error } = await sb
     .from("products")
     .select(`
-      id, slug, name, condition, price, mrp, stock, images,
+      id, slug, name, condition, price, mrp, stock, images, sku, hsn_code,
       approval_status, visible, rejection_reason, submitted_at, rejected_at,
       category:categories(name)
     `)
@@ -110,7 +110,7 @@ export async function getSellerProduct(sellerId: string, id: string): Promise<Se
   const { data } = await sb
     .from("products")
     .select(`
-      id, slug, name, condition, price, mrp, stock, images,
+      id, slug, name, condition, price, mrp, stock, images, sku, hsn_code,
       approval_status, visible, rejection_reason, submitted_at, rejected_at,
       category:categories(name)
     `)
@@ -150,6 +150,8 @@ export async function createSellerProduct(sellerId: string, draft: ProductDraft)
       stock: draft.stock,
       images: draft.images,
       specs: draft.specs,
+      sku: draft.sku ?? null,
+      hsn_code: draft.hsn_code ?? null,
       b2b_moq: isB2B ? draft.b2b_moq ?? null : null,
       b2b_available: isB2B,
       b2c_available: !isB2B,
@@ -180,6 +182,8 @@ export async function resubmitSellerProduct(sellerId: string, id: string, draft:
       stock: draft.stock,
       images: draft.images,
       specs: draft.specs,
+      sku: draft.sku ?? null,
+      hsn_code: draft.hsn_code ?? null,
       b2b_moq: isB2B ? draft.b2b_moq ?? null : null,
       b2b_available: isB2B,
       b2c_available: !isB2B,

@@ -45,6 +45,13 @@ export default async function SellerProductsPage() {
                 <div className="text-[12px] text-ink-500 mt-0.5">
                   {p.category} · {p.condition === "refurbished" ? "Refurbished" : "New"}
                 </div>
+                {(p.sku || p.hsn_code) && (
+                  <div className="text-[11px] text-ink-400 mt-0.5 font-mono">
+                    {p.sku && <span>SKU {p.sku}</span>}
+                    {p.sku && p.hsn_code && <span> · </span>}
+                    {p.hsn_code && <span>HSN {p.hsn_code}</span>}
+                  </div>
+                )}
                 {p.approval_status === "rejected" && p.rejection_reason && (
                   <p className="mt-1 text-[12px] text-danger-700 bg-danger-50 inline-block px-2 py-0.5 rounded">
                     Reason: {p.rejection_reason}
@@ -86,6 +93,13 @@ export default async function SellerProductsPage() {
                     <div className="text-[12px] text-ink-500 mt-0.5">
                       {p.category} · {p.condition === "refurbished" ? "Refurbished" : "New"}
                     </div>
+                    {(p.sku || p.hsn_code) && (
+                      <div className="text-[11px] text-ink-400 mt-0.5 font-mono">
+                        {p.sku && <span>SKU {p.sku}</span>}
+                        {p.sku && p.hsn_code && <span> · </span>}
+                        {p.hsn_code && <span>HSN {p.hsn_code}</span>}
+                      </div>
+                    )}
                     {p.approval_status === "rejected" && p.rejection_reason && (
                       <p className="mt-1 text-[12px] text-danger-700 bg-danger-50 inline-block px-2 py-0.5 rounded">
                         Reason: {p.rejection_reason}

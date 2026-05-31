@@ -23,7 +23,7 @@ export default async function AgentEditReferredProductPage({
     .select(`
       id, slug, name, description, condition, price, mrp, stock, images, specs,
       approval_status, visible, cod_available,
-      b2b_moq, b2b_available, b2c_available,
+      b2b_moq, b2b_available, b2c_available, sku, hsn_code,
       rejection_reason, submitted_at, rejected_at,
       seller_id,
       category:categories(slug, name)
@@ -40,6 +40,7 @@ export default async function AgentEditReferredProductPage({
     approval_status: "pending" | "approved" | "rejected"; visible: boolean; cod_available: boolean;
     rejection_reason: string | null; submitted_at: string | null; rejected_at: string | null;
     b2b_moq: number | null; b2b_available: boolean; b2c_available: boolean;
+    sku: string | null; hsn_code: string | null;
     category: { slug: string; name: string } | null;
   };
 
@@ -71,7 +72,9 @@ export default async function AgentEditReferredProductPage({
           rejection_reason: product.rejection_reason,
           submitted_at: product.submitted_at,
           rejected_at: product.rejected_at,
-          b2b_moq: product.b2b_moq
+          b2b_moq: product.b2b_moq,
+          sku: product.sku,
+          hsn_code: product.hsn_code
         }}
         updateUrl={`/api/agent/sellers/${sellerId}/products/${product.id}`}
         redirectTo={`/agent/sellers/${sellerId}`}

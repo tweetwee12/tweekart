@@ -13,6 +13,8 @@ type Props = {
     b2b_moq: number | null;
     category_slug: string;
     channel: "b2c" | "b2b";
+    sku: string | null;
+    hsn_code: string | null;
   };
   /** Where to POST a brand-new draft. Defaults to seller route. */
   createUrl?: string;
@@ -51,7 +53,9 @@ export function ProductForm({ existing, createUrl, updateUrl, redirectTo, submit
     stock: existing?.stock ?? 0,
     images: existing?.images ?? [],
     specs: existing?.specs ?? {},
-    b2b_moq: existing?.b2b_moq ?? ("" as number | "")
+    b2b_moq: existing?.b2b_moq ?? ("" as number | ""),
+    sku: existing?.sku ?? "",
+    hsn_code: existing?.hsn_code ?? ""
   });
   const [specRows, setSpecRows] = useState<Array<{ k: string; v: string }>>(
     existing?.specs ? Object.entries(existing.specs).map(([k, v]) => ({ k, v })) : [{ k: "", v: "" }]
@@ -116,7 +120,9 @@ export function ProductForm({ existing, createUrl, updateUrl, redirectTo, submit
       stock: Number(draft.stock),
       images: draft.images,
       specs,
-      b2b_moq: draft.channel === "b2b" && draft.b2b_moq !== "" ? Number(draft.b2b_moq) : null
+      b2b_moq: draft.channel === "b2b" && draft.b2b_moq !== "" ? Number(draft.b2b_moq) : null,
+      sku: draft.sku.trim() || null,
+      hsn_code: draft.hsn_code.trim() || null
     };
     const v = validateProductDraft(payload);
     if (!v.ok) {
@@ -172,6 +178,24 @@ export function ProductForm({ existing, createUrl, updateUrl, redirectTo, submit
             <option value="new">New</option>
             <option value="refurbished">Refurbished</option>
           </select>
+        </Field>
+        <Field label="SKU (optional)" error={errors.sku}>
+          <input
+            value={draft.sku}
+            onChange={e => set("sku", e.target.value)}
+            placeholder="e.g. LAP-DELL-XPS13-16GB"
+            className={input(!!errors.sku)}
+            maxLength={64}
+          />
+        </Field>
+        <Field label="HSN code (optional)" error={errors.hsn_code}>
+          <input
+            inputMode="numeric"
+            value={draft.hsn_code}
+            onChange={e => set("hsn_code", e.target.value.replace(/\D/g, "").slice(0, 8))}
+            placeholder="e.g. 84713010"
+            className={input(!!errors.hsn_code)}
+          />
         </Field>
         <Field label="Selling channel" error={errors.channel} span={2}>
           <div className="flex gap-2">

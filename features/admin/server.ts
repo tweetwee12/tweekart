@@ -125,7 +125,7 @@ export async function listAdminProducts(status: "pending" | "approved" | "reject
     .from("products")
     .select(`
       id, slug, name, condition, price, mrp, stock, images, specs, description,
-      approval_status, visible, cod_available, b2b_available, b2b_moq,
+      approval_status, visible, cod_available, b2b_available, b2b_moq, sku, hsn_code,
       rejection_reason, submitted_at, rejected_at,
       seller_id, category_id, created_at
     `)
@@ -143,7 +143,7 @@ export async function getAdminProduct(id: string) {
     .from("products")
     .select(`
       id, slug, name, condition, price, mrp, stock, images, specs, description,
-      approval_status, visible, cod_available, b2b_available, b2b_moq,
+      approval_status, visible, cod_available, b2b_available, b2b_moq, sku, hsn_code,
       rejection_reason, submitted_at, rejected_at,
       seller_id, category_id
     `)
@@ -172,6 +172,8 @@ export async function updateAdminProduct(
     images: string[];
     specs: Record<string, string>;
     b2b_moq?: number | null;
+    sku?: string | null;
+    hsn_code?: string | null;
   },
   flags: { cod_available?: boolean; visible?: boolean } = {}
 ): Promise<void> {
@@ -194,6 +196,8 @@ export async function updateAdminProduct(
     stock: draft.stock,
     images: draft.images,
     specs: draft.specs,
+    sku: draft.sku ?? null,
+    hsn_code: draft.hsn_code ?? null,
     b2b_moq: isB2B ? draft.b2b_moq ?? null : null,
     b2b_available: isB2B,
     b2c_available: !isB2B
@@ -261,6 +265,8 @@ export async function createAdminProduct(
     images: string[];
     specs: Record<string, string>;
     b2b_moq?: number | null;
+    sku?: string | null;
+    hsn_code?: string | null;
   }
 ): Promise<{ id: string }> {
   const sb = await supabaseServer();
@@ -291,6 +297,8 @@ export async function createAdminProduct(
       stock: draft.stock,
       images: draft.images,
       specs: draft.specs,
+      sku: draft.sku ?? null,
+      hsn_code: draft.hsn_code ?? null,
       b2b_moq: isB2B ? draft.b2b_moq ?? null : null,
       b2b_available: isB2B,
       b2c_available: !isB2B,

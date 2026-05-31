@@ -23,6 +23,8 @@ type ListRow = {
   mrp: number;
   stock: number;
   images: string[];
+  sku: string | null;
+  hsn_code: string | null;
   approval_status: "pending" | "approved" | "rejected";
   visible: boolean;
   cod_available: boolean;
@@ -139,6 +141,11 @@ function ProductTable({ rows }: { rows: ListRow[] }) {
                 <div className="min-w-0">
                   <div className="font-semibold truncate">{p.name}</div>
                   <div className="text-[12px] text-ink-500 truncate">{p.category?.name ?? "—"}</div>
+                  {(p.sku || p.hsn_code) && (
+                    <div className="text-[11px] text-ink-400 truncate font-mono">
+                      {p.sku && `SKU ${p.sku}`}{p.sku && p.hsn_code && " · "}{p.hsn_code && `HSN ${p.hsn_code}`}
+                    </div>
+                  )}
                 </div>
               </div>
             </DataCardHeader>
@@ -194,6 +201,11 @@ function ProductTable({ rows }: { rows: ListRow[] }) {
                       <div className="text-[12px] text-ink-500 truncate max-w-[280px]">
                         {p.category?.name ?? "—"}
                       </div>
+                      {(p.sku || p.hsn_code) && (
+                        <div className="text-[11px] text-ink-400 truncate max-w-[280px] font-mono">
+                          {p.sku && `SKU ${p.sku}`}{p.sku && p.hsn_code && " · "}{p.hsn_code && `HSN ${p.hsn_code}`}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </td>

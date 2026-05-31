@@ -53,7 +53,13 @@ export async function getB2BOrder(userId: string, orderId: string): Promise<B2BO
   const sb = await supabaseServer();
   const { data: row } = await sb.from("b2b_orders").select("*").eq("user_id", userId).eq("id", orderId).maybeSingle();
   if (!row) return null;
-  const { data: items } = await sb.from("b2b_order_items").select("*").eq("order_id", orderId);
+  // HSN is read live from products (not snapshotted into b2b_order_items):
+  // it is a stable product classification, so the live value is correct for
+  // the tax invoice and also covers orders placed before HSN existed.
+  const { data: items } = await sb
+    .from("b2b_order_items")
+    .select("*, product:products(hsn_code)")
+    .eq("order_id", orderId);
   type Item = {
     product_id: string;
     name: string;
@@ -64,13 +70,14 @@ export async function getB2BOrder(userId: string, orderId: string): Promise<B2BO
     tier_label: string;
     unit_price: number;
     line_total: number;
+    product: { hsn_code: string | null } | null;
   };
   return {
     id: row.id,
     order_no: row.order_no,
     status: row.status,
     totals: { subtotal: row.subtotal, delivery_fee: row.delivery_fee, tax: row.tax, total: row.total },
-    items: ((items ?? []) as Item[]).map(it => it),
+    items: ((items ?? []) as Item[]).map(({ product, ...it }) => ({ ...it, hsn_code: product?.hsn_code ?? null })),
     address_snapshot: row.address_snapshot
   };
 }

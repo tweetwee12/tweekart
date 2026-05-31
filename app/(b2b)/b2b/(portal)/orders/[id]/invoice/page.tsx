@@ -73,6 +73,9 @@ export default async function B2BInvoicePage({ params }: { params: Promise<{ id:
                   <div className="text-[12px] text-ink-500">
                     {it.brand} · {it.condition === "refurbished" ? "Refurbished" : "New"}
                   </div>
+                  {it.hsn_code && (
+                    <div className="text-[11px] text-ink-500 font-mono">HSN {it.hsn_code}</div>
+                  )}
                 </td>
                 <td className="py-2.5 px-3 text-ink-700">{it.tier_label}</td>
                 <td className="py-2.5 px-3 text-right" style={{ fontVariantNumeric: "tabular-nums" }}>

@@ -104,6 +104,9 @@ create table if not exists products (
   b2c_available boolean not null default true,
   b2b_available boolean not null default false,
   b2b_moq integer,                                  -- minimum order qty for B2B
+  -- Optional product identifiers captured at upload (migration 015).
+  hsn_code text,                                    -- GST HSN code; shown on tax invoices
+  sku text,                                         -- seller-facing stock keeping unit; internal only
   created_at timestamptz not null default now()
 );
 

@@ -79,6 +79,7 @@ export type B2BOrder = {
     tier_label: string;
     unit_price: number;
     line_total: number;
+    hsn_code: string | null;
   }>;
   address_snapshot: {
     name: string;

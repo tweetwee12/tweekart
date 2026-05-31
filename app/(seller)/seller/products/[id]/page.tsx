@@ -16,7 +16,7 @@ export default async function EditSellerProductPage({ params }: { params: Promis
     .select(`
       id, slug, name, description, condition, price, mrp, stock, images, specs,
       approval_status, visible, rejection_reason, submitted_at, rejected_at,
-      b2b_moq, b2b_available, b2c_available,
+      b2b_moq, b2b_available, b2c_available, sku, hsn_code,
       category:categories(slug, name)
     `)
     .eq("id", id)
@@ -32,6 +32,8 @@ export default async function EditSellerProductPage({ params }: { params: Promis
     b2b_moq: number | null;
     b2b_available: boolean;
     b2c_available: boolean;
+    sku: string | null;
+    hsn_code: string | null;
     category: { slug: string; name: string } | null;
   };
 
@@ -58,7 +60,9 @@ export default async function EditSellerProductPage({ params }: { params: Promis
           rejection_reason: product.rejection_reason,
           submitted_at: product.submitted_at,
           rejected_at: product.rejected_at,
-          b2b_moq: product.b2b_moq
+          b2b_moq: product.b2b_moq,
+          sku: product.sku,
+          hsn_code: product.hsn_code
         }}
       />
     </div>

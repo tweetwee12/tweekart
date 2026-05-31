@@ -10,6 +10,8 @@ export type SellerProduct = {
   mrp: number;
   stock: number;
   images: string[];
+  sku: string | null;
+  hsn_code: string | null;
   approval_status: SellerApprovalStatus;
   visible: boolean;
   rejection_reason: string | null;
@@ -109,6 +111,8 @@ export type ProductDraft = {
   images: string[];
   specs: Record<string, string>;
   b2b_moq?: number | null;
+  hsn_code?: string | null;
+  sku?: string | null;
 };
 
 export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; value: ProductDraft } | { ok: false; errors: Record<string, string> } {
@@ -131,6 +135,13 @@ export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; valu
     errors.b2b_moq = "MOQ must be at least 1";
   }
 
+  // HSN + SKU are optional. Validate HSN format only when a value is entered;
+  // a GST HSN code is 4–8 digits.
+  const hsn = d.hsn_code?.trim() ?? "";
+  if (hsn.length > 0 && !/^\d{4,8}$/.test(hsn)) errors.hsn_code = "HSN must be 4–8 digits";
+  const sku = d.sku?.trim() ?? "";
+  if (sku.length > 64) errors.sku = "SKU must be 64 characters or fewer";
+
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   return {
     ok: true,
@@ -145,7 +156,9 @@ export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; valu
       stock: d.stock!,
       images: d.images!,
       specs: d.specs ?? {},
-      b2b_moq: d.channel === "b2b" ? d.b2b_moq! : null
+      b2b_moq: d.channel === "b2b" ? d.b2b_moq! : null,
+      hsn_code: hsn.length > 0 ? hsn : null,
+      sku: sku.length > 0 ? sku : null
     }
   };
 }
