@@ -12,20 +12,15 @@ test.describe("seller catalog picker", () => {
     await expect(page.getByText("Create from scratch")).toBeVisible();
   });
 
-  test("catalog API returns templates first", async ({ request }) => {
+  test("catalog API returns only templates", async ({ request }) => {
     const res = await request.get("/api/seller/catalog");
     expect(res.status()).toBe(200);
     const body = await res.json();
     expect(body.ok).toBe(true);
     expect(Array.isArray(body.items)).toBe(true);
-    // Curated templates must sort before non-templates: no false followed by a true.
-    const flags = body.items.map(
-      (t: { is_catalog_template: boolean }) => t.is_catalog_template
-    );
-    const firstFalse = flags.indexOf(false);
-    if (firstFalse !== -1) {
-      expect(flags.slice(firstFalse).every((f: boolean) => f === false)).toBe(true);
-    }
+    // Every returned item must be an admin-promoted catalog template.
+    const flags = body.items.map((t: { is_catalog_template: boolean }) => t.is_catalog_template);
+    expect(flags.every((f: boolean) => f === true)).toBe(true);
   });
 });
 

@@ -123,9 +123,8 @@ export async function getSellerProduct(sellerId: string, id: string): Promise<Se
   return { ...row, category: row.category?.name ?? "" };
 }
 
-// Catalog picker source: approved products, curated templates first, then all
-// other approved products as fallback ("curated first, fall back to all").
-// Optional case-insensitive name search.
+// Catalog picker source: admin-promoted templates only (approved + is_catalog_template),
+// ordered by name. Optional case-insensitive name search.
 export async function listCatalogTemplates(q?: string): Promise<CatalogTemplate[]> {
   const sb = await supabaseServer();
   let query = sb
@@ -135,7 +134,7 @@ export async function listCatalogTemplates(q?: string): Promise<CatalogTemplate[
       category:categories(slug)
     `)
     .eq("approval_status", "approved")
-    .order("is_catalog_template", { ascending: false })
+    .eq("is_catalog_template", true)
     .order("name", { ascending: true })
     .limit(50);
   const term = q?.trim();
