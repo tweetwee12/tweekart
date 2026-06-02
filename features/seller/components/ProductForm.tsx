@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { Upload, X, Plus } from "lucide-react";
-import type { ProductDraft, SellerProduct } from "../types";
+import type { ProductDraft, SellerProduct, CatalogTemplate } from "../types";
 import { validateProductDraft } from "../types";
 
 type Props = {
@@ -26,11 +26,13 @@ type Props = {
   submitLabel?: string;
   /** Helper sentence shown beneath the form. */
   helperText?: string;
+  /** Pre-fill descriptive fields for a brand-new listing from a catalog product. Ignored when `existing` is set. */
+  template?: CatalogTemplate;
   /** When provided, renders admin-only override toggles and sends them with PATCH. */
   adminFlags?: { cod_available: boolean; visible: boolean };
 };
 
-export function ProductForm({ existing, createUrl, updateUrl, redirectTo, submitLabel, helperText, adminFlags }: Props) {
+export function ProductForm({ existing, template, createUrl, updateUrl, redirectTo, submitLabel, helperText, adminFlags }: Props) {
   const router = useRouter();
   const isResubmit = !!existing;
   const targetCreateUrl = createUrl ?? "/api/seller/products";
@@ -43,23 +45,26 @@ export function ProductForm({ existing, createUrl, updateUrl, redirectTo, submit
   });
 
   const [draft, setDraft] = useState({
-    name: existing?.name ?? "",
-    description: existing?.description ?? "",
-    category_slug: existing?.category_slug ?? "",
-    condition: (existing?.condition ?? "new") as "new" | "refurbished",
+    name: existing?.name ?? template?.name ?? "",
+    description: existing?.description ?? template?.description ?? "",
+    category_slug: existing?.category_slug ?? template?.category_slug ?? "",
+    condition: (existing?.condition ?? template?.condition ?? "new") as "new" | "refurbished",
     channel: (existing?.channel ?? "b2c") as "b2c" | "b2b",
     base_price: existing?.mrp ?? 0,
     discount_price: existing?.price && existing.price < existing.mrp ? existing.price : ("" as number | ""),
     stock: existing?.stock ?? 0,
-    images: existing?.images ?? [],
-    specs: existing?.specs ?? {},
+    images: existing?.images ?? template?.images ?? [],
+    specs: existing?.specs ?? template?.specs ?? {},
     b2b_moq: existing?.b2b_moq ?? ("" as number | ""),
     sku: existing?.sku ?? "",
-    hsn_code: existing?.hsn_code ?? ""
+    hsn_code: existing?.hsn_code ?? template?.hsn_code ?? ""
   });
-  const [specRows, setSpecRows] = useState<Array<{ k: string; v: string }>>(
-    existing?.specs ? Object.entries(existing.specs).map(([k, v]) => ({ k, v })) : [{ k: "", v: "" }]
-  );
+  const [specRows, setSpecRows] = useState<Array<{ k: string; v: string }>>(() => {
+    const seedSpecs = existing?.specs ?? template?.specs;
+    return seedSpecs && Object.keys(seedSpecs).length > 0
+      ? Object.entries(seedSpecs).map(([k, v]) => ({ k, v }))
+      : [{ k: "", v: "" }];
+  });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -154,6 +159,11 @@ export function ProductForm({ existing, createUrl, updateUrl, redirectTo, submit
       {isResubmit && rejectedReason && (
         <div className="bg-danger-50 border border-danger-100 text-danger-700 rounded-md p-3 text-sm">
           <b>Rejection reason:</b> {rejectedReason}
+        </div>
+      )}
+      {!isResubmit && template && (
+        <div className="bg-orange-50 border border-orange-100 text-orange-700 rounded-md p-3 text-sm">
+          Pre-filled from catalog: <b>{template.name}</b>. Set your own price, stock, and SKU, then submit for review.
         </div>
       )}
 
