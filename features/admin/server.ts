@@ -126,7 +126,7 @@ export async function listAdminProducts(status: "pending" | "approved" | "reject
     .select(`
       id, slug, name, condition, price, mrp, stock, images, specs, description,
       approval_status, visible, cod_available, b2b_available, b2b_moq, sku, hsn_code,
-      rejection_reason, submitted_at, rejected_at,
+      is_catalog_template, rejection_reason, submitted_at, rejected_at,
       seller_id, category_id, created_at
     `)
     .order("created_at", { ascending: false })
@@ -152,6 +152,34 @@ export async function getAdminProduct(id: string) {
   if (!data) return null;
   const [hydrated] = await hydrateSellersAndCategories(sb, [data as { seller_id: string | null; category_id: string | null }]);
   return hydrated;
+}
+
+// Promote/demote a product as a reusable catalog template. Only APPROVED
+// products may be promoted (a template's data is shown to sellers as a starting
+// point, so it must be vetted). Returns the new flag or a denial reason.
+export async function setCatalogTemplate(
+  productId: string,
+  on: boolean
+): Promise<{ ok: true; is_catalog_template: boolean } | { ok: false; reason: string }> {
+  const sb = await supabaseServer();
+  const { data: product } = await sb
+    .from("products")
+    .select("approval_status")
+    .eq("id", productId)
+    .maybeSingle();
+  if (!product) return { ok: false, reason: "not_found" };
+  if (on && product.approval_status !== "approved") {
+    return { ok: false, reason: "not_approved" };
+  }
+  const { error } = await sb
+    .from("products")
+    .update({
+      is_catalog_template: on,
+      catalog_promoted_at: on ? new Date().toISOString() : null
+    })
+    .eq("id", productId);
+  if (error) return { ok: false, reason: error.message };
+  return { ok: true, is_catalog_template: on };
 }
 
 // Full admin edit: rewrites the editable product fields and (optionally) the
