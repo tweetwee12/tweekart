@@ -107,6 +107,8 @@ create table if not exists products (
   -- Optional product identifiers captured at upload (migration 015).
   hsn_code text,                                    -- GST HSN code; shown on tax invoices
   sku text,                                         -- seller-facing stock keeping unit; internal only
+  is_catalog_template boolean not null default false,  -- promoted by admin as a reusable template (migration 016)
+  catalog_promoted_at timestamptz,                     -- when promoted; null when not a template
   created_at timestamptz not null default now()
 );
 
@@ -117,6 +119,9 @@ create index if not exists idx_products_storefront
     and stock > 0
     and b2c_available = true;
 create index if not exists idx_products_seller on products (seller_id, approval_status);
+create index if not exists idx_products_catalog
+  on products (is_catalog_template, name)
+  where is_catalog_template = true;
 
 -- =========================================================================
 -- Addresses.
