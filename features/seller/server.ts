@@ -2,6 +2,7 @@ import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
 import { getSellerProfile } from "./auth";
 import type {
+  CatalogTemplate,
   DashboardSummary,
   EarningsRow,
   Payout,
@@ -120,6 +121,36 @@ export async function getSellerProduct(sellerId: string, id: string): Promise<Se
   if (!data) return null;
   const row = data as unknown as SellerProduct & { category: { name: string } | null };
   return { ...row, category: row.category?.name ?? "" };
+}
+
+// Catalog picker source: approved products, curated templates first, then all
+// other approved products as fallback ("curated first, fall back to all").
+// Optional case-insensitive name search.
+export async function listCatalogTemplates(q?: string): Promise<CatalogTemplate[]> {
+  const sb = await supabaseServer();
+  let query = sb
+    .from("products")
+    .select(`
+      id, name, description, condition, hsn_code, images, specs, is_catalog_template,
+      category:categories(slug)
+    `)
+    .eq("approval_status", "approved")
+    .order("is_catalog_template", { ascending: false })
+    .order("name", { ascending: true })
+    .limit(50);
+  const term = q?.trim();
+  if (term) query = query.ilike("name", `%${term}%`);
+  const { data, error } = await query;
+  if (error) throw error;
+  type Row = Omit<CatalogTemplate, "category_slug"> & { category: { slug: string } | null };
+  return ((data ?? []) as unknown as Row[]).map(({ category, ...r }) => ({
+    ...r,
+    description: r.description ?? "",
+    hsn_code: r.hsn_code ?? null,
+    images: r.images ?? [],
+    specs: r.specs ?? {},
+    category_slug: category?.slug ?? ""
+  }));
 }
 
 function slugify(name: string): string {

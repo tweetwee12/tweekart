@@ -115,6 +115,20 @@ export type ProductDraft = {
   sku?: string | null;
 };
 
+// A product offered to sellers as a starting point. Carries only the
+// descriptive fields the ProductForm pre-fills — never price/stock/SKU.
+export type CatalogTemplate = {
+  id: string;
+  name: string;
+  description: string;
+  category_slug: string;
+  condition: "new" | "refurbished";
+  hsn_code: string | null;
+  images: string[];
+  specs: Record<string, string>;
+  is_catalog_template: boolean;
+};
+
 export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; value: ProductDraft } | { ok: false; errors: Record<string, string> } {
   const errors: Record<string, string> = {};
   if (!d.name?.trim()) errors.name = "Required";
