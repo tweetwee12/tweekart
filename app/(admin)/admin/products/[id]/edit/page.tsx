@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { requireAdmin } from "@/features/admin/auth";
 import { supabaseServer } from "@/lib/supabase/server";
 import { ProductForm } from "@/features/seller/components/ProductForm";
+import { AdminCatalogToggleButton } from "@/features/admin/components/AdminCatalogToggleButton";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,7 @@ export default async function AdminEditProductPage({ params }: { params: Promise
     .from("products")
     .select(`
       id, slug, name, description, condition, price, mrp, stock, images, specs,
-      approval_status, visible, cod_available,
+      approval_status, visible, cod_available, is_catalog_template,
       b2b_moq, b2b_available, b2c_available, sku, hsn_code,
       rejection_reason, submitted_at, rejected_at,
       category:categories(slug, name)
@@ -27,7 +28,7 @@ export default async function AdminEditProductPage({ params }: { params: Promise
   const product = data as unknown as {
     id: string; slug: string; name: string; description: string; condition: "new" | "refurbished";
     price: number; mrp: number; stock: number; images: string[]; specs: Record<string, string>;
-    approval_status: "pending" | "approved" | "rejected"; visible: boolean; cod_available: boolean;
+    approval_status: "pending" | "approved" | "rejected"; visible: boolean; cod_available: boolean; is_catalog_template: boolean;
     rejection_reason: string | null; submitted_at: string | null; rejected_at: string | null;
     b2b_moq: number | null;
     b2b_available: boolean;
@@ -39,9 +40,16 @@ export default async function AdminEditProductPage({ params }: { params: Promise
 
   return (
     <div className="space-y-5">
-      <header>
-        <h1 className="font-display font-extrabold text-3xl tracking-tight">{product.name}</h1>
-        <p className="text-sm text-ink-600 mt-1">Admin edit — changes are audit-logged.</p>
+      <header className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="font-display font-extrabold text-3xl tracking-tight">{product.name}</h1>
+          <p className="text-sm text-ink-600 mt-1">Admin edit — changes are audit-logged.</p>
+        </div>
+        <AdminCatalogToggleButton
+          id={product.id}
+          isTemplate={product.is_catalog_template}
+          approved={product.approval_status === "approved"}
+        />
       </header>
       <ProductForm
         existing={{

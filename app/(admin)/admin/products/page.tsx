@@ -3,6 +3,7 @@ import Image from "next/image";
 import { listAdminProducts } from "@/features/admin/server";
 import { ProductReviewCard } from "@/features/admin/components/ProductReviewCard";
 import { AdminProductDeleteButton } from "@/features/admin/components/AdminProductDeleteButton";
+import { AdminCatalogToggleButton } from "@/features/admin/components/AdminCatalogToggleButton";
 import { rupees } from "@/lib/format";
 import { DataCard, DataCardList, DataCardHeader, DataCardRow, DataCardActions } from "@/components/DataCard";
 
@@ -27,6 +28,7 @@ type ListRow = {
   hsn_code: string | null;
   approval_status: "pending" | "approved" | "rejected";
   visible: boolean;
+  is_catalog_template: boolean;
   cod_available: boolean;
   rejection_reason: string | null;
   seller: { business_name: string } | null;
@@ -119,6 +121,11 @@ function RowActions({ p }: { p: ListRow }) {
       >
         Edit
       </Link>
+      <AdminCatalogToggleButton
+        id={p.id}
+        isTemplate={p.is_catalog_template}
+        approved={p.approval_status === "approved"}
+      />
       <AdminProductDeleteButton id={p.id} name={p.name} />
     </div>
   );
