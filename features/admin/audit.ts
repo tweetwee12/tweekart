@@ -3,6 +3,7 @@ import { supabaseServer } from "@/lib/supabase/server";
 
 export type AuditEntity =
   | "product"
+  | "catalog_product"
   | "seller"
   | "seller_application"
   | "b2b_application"
@@ -43,7 +44,11 @@ export type AuditAction =
   | "product_update"
   | "product_delete"
   | "catalog_promote"
-  | "catalog_unpromote";
+  | "catalog_unpromote"
+  | "catalog_create"
+  | "catalog_update"
+  | "catalog_retire"
+  | "catalog_restore";
 
 // Single entry point for every admin mutation's audit trail.
 // Every approve/reject/suspend/override route MUST call this in the same handler.
