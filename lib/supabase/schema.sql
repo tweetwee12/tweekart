@@ -244,7 +244,7 @@ create index if not exists idx_orders_user on orders (user_id, created_at desc);
 create table if not exists order_items (
   id uuid primary key default gen_random_uuid(),
   order_id uuid not null references orders(id) on delete cascade,
-  product_id uuid not null references products(id),
+  product_id uuid references products(id),  -- nullable: marketplace v2 (019) keys lines by offer_id
   -- Snapshot — product may change/delete later but the receipt is immutable.
   name text not null,
   brand text,
@@ -255,6 +255,7 @@ create table if not exists order_items (
   line_total integer not null,
   -- Per-order-item commission breakdown (B2C).
   seller_id uuid,
+  offer_id uuid,                          -- marketplace v2 (019)
   commission_pct numeric(5,2),
   commission_amount integer default 0,
   net_to_seller integer default 0
