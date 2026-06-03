@@ -60,7 +60,16 @@ export async function listCatalogProductsForStorefront(): Promise<CatalogListIte
 // approved/active or has no live offer. The page renders the effective price.
 export async function getCatalogProductBySlug(slug: string): Promise<CatalogListItem | null> {
   const sb = await supabaseServer();
-  const { data, error } = await sb.from("catalog_products").select(CP_SELECT).eq("slug", slug).maybeSingle();
+  // Gate on the catalog product's own status here: catalog_effective_offers()
+  // only filters the offers table, so a rejected/inactive product with a live
+  // offer would otherwise leak through as buyable.
+  const { data, error } = await sb
+    .from("catalog_products")
+    .select(CP_SELECT)
+    .eq("slug", slug)
+    .eq("approval_status", "approved")
+    .eq("active", true)
+    .maybeSingle();
   if (error) throw error;
   if (!data) return null;
   const cp = mapCp(data as unknown as CpRow);
