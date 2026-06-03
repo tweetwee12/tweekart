@@ -86,11 +86,15 @@ begin
     if v_item.catalog_product_id is null then continue; end if;
 
     -- Cheapest live offer for this product, locked so a concurrent order can't steal stock.
+    -- Gate on the catalog product's own status too (mirrors place_buy_now_order_v2): a
+    -- rejected/inactive catalog product must not be sellable even if a live offer exists.
     select o.id, o.seller_id, o.price, o.stock
       into v_offer_id, v_seller_id, v_price, v_stock
       from offers o
+      join catalog_products cp on cp.id = o.catalog_product_id
      where o.catalog_product_id = v_item.catalog_product_id
        and o.approval_status = 'approved' and o.visible = true and o.stock > 0
+       and cp.approval_status = 'approved' and cp.active = true
      order by o.price asc, o.created_at asc
      limit 1
      for update of o;
