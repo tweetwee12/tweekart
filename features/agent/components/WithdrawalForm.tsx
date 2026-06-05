@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowDownToLine } from "lucide-react";
 import type { CoinSummary, WithdrawalDestination, WithdrawalRequest } from "../types";
-import { DataCard, DataCardList, DataCardHeader, DataCardRow } from "@/components/DataCard";
+import { DataCard, DataCardHeader, DataCardRow } from "@/components/DataCard";
 
 const MIN_AMOUNT = 100;
 

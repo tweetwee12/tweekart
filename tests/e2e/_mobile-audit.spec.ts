@@ -57,7 +57,6 @@ for (const t of TARGETS) {
     const finalUrl = page.url();
     const result = await audit(page);
     await page.screenshot({ path: `playwright/mobile-audit/${name}.png`, fullPage: true });
-    // eslint-disable-next-line no-console
     console.log(
       `\n=== ${t.path} (status ${resp?.status() ?? "?"}, url ${finalUrl})\n` +
         `   viewport=${result.docW} scrollWidth=${result.scrollW} OVERFLOW=${result.overflow}\n` +

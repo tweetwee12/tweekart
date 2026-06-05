@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireAgent } from "@/features/agent/auth";
 import { listReferredSellers } from "@/features/agent/server";
-import { DataCard, DataCardList, DataCardHeader, DataCardRow, DataCardActions } from "@/components/DataCard";
+import { DataCard, DataCardHeader, DataCardRow, DataCardActions } from "@/components/DataCard";
 
 export const dynamic = "force-dynamic";
 

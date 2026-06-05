@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { rupees } from "@/lib/format";
 import type { EarningsRow, Payout } from "../types";
-import { DataCard, DataCardList, DataCardHeader, DataCardRow } from "@/components/DataCard";
+import { DataCard, DataCardHeader, DataCardRow } from "@/components/DataCard";
 
 function isoDate(d: Date): string {
   return d.toISOString().slice(0, 10);
