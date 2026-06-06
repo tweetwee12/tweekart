@@ -6,6 +6,22 @@ import { createServerClient, type CookieOptions } from "@supabase/ssr";
 // can read a stale/expired session and `getUser()` returns null after the
 // access token expires.
 export async function middleware(request: NextRequest) {
+  const response = NextResponse.next({ request });
+
+  // Only pay the getUser() network round-trip when the request actually carries
+  // a Supabase session. Guests (no auth-token cookie) have nothing to refresh,
+  // so skip it — that's the bulk of storefront traffic and what otherwise floors
+  // every page load at the auth round-trip latency. @supabase/ssr may chunk the
+  // session cookie (…auth-token.0/.1), so match by prefix + substring.
+  const hasSession = request.cookies
+    .getAll()
+    .some(c => c.name.startsWith("sb-") && c.name.includes("auth-token"));
+  if (!hasSession) return response;
+
+  return refreshSession(request);
+}
+
+async function refreshSession(request: NextRequest) {
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(
