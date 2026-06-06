@@ -1,5 +1,7 @@
 import "server-only";
+import { unstable_cache } from "next/cache";
 import { supabaseServer } from "@/lib/supabase/server";
+import { supabasePublic } from "@/lib/supabase/public";
 import type { ListingFilters, Product } from "@/lib/types";
 
 export const PAGE_SIZE = 24;
@@ -45,18 +47,24 @@ export type FilterFacets = {
   brands: { slug: string; name: string }[];
 };
 
-// Category + brand options for the listing-page filter rail, straight from the DB.
-export async function getFilterFacets(): Promise<FilterFacets> {
-  const sb = await supabaseServer();
-  const [cats, brands] = await Promise.all([
-    sb.from("categories").select("slug, name").order("name"),
-    sb.from("brands").select("slug, name").order("name")
-  ]);
-  return {
-    categories: (cats.data ?? []) as { slug: string; name: string }[],
-    brands: (brands.data ?? []) as { slug: string; name: string }[]
-  };
-}
+// Category + brand options for the listing-page filter rail. These change
+// rarely and are the same for everyone, so they're cached across requests
+// (revalidate 5 min) via the cookieless anon client.
+export const getFilterFacets = unstable_cache(
+  async (): Promise<FilterFacets> => {
+    const sb = supabasePublic();
+    const [cats, brands] = await Promise.all([
+      sb.from("categories").select("slug, name").order("name"),
+      sb.from("brands").select("slug, name").order("name")
+    ]);
+    return {
+      categories: (cats.data ?? []) as { slug: string; name: string }[],
+      brands: (brands.data ?? []) as { slug: string; name: string }[]
+    };
+  },
+  ["product-filter-facets"],
+  { revalidate: 300, tags: ["catalog:facets"] }
+);
 
 export async function listProducts(filters: ListingFilters): Promise<{ items: Product[]; total: number }> {
   const sb = await supabaseServer();
@@ -116,19 +124,26 @@ export async function listProducts(filters: ListingFilters): Promise<{ items: Pr
 }
 
 // Used by CMS product rows. Tag-based for "refurbished picks" / "new arrivals" / "flash sale".
-export async function listProductsByTag(tag: "refurbished" | "new-arrivals" | "flash-sale", limit = 8): Promise<Product[]> {
-  const sb = await supabaseServer();
-  let q = sb.from("products").select(SELECT).limit(limit);
-  q = applyStorefrontVisibility(q);
+// Cached across requests (revalidate 60s) via the cookieless anon client — the
+// homepage renders several of these rows, so this keeps it off N per-request DB
+// round-trips. Args (tag, limit) are folded into the cache key automatically.
+export const listProductsByTag = unstable_cache(
+  async (tag: "refurbished" | "new-arrivals" | "flash-sale", limit = 8): Promise<Product[]> => {
+    const sb = supabasePublic();
+    let q = sb.from("products").select(SELECT).limit(limit);
+    q = applyStorefrontVisibility(q);
 
-  if (tag === "refurbished") q = q.eq("condition", "refurbished").order("rating_avg", { ascending: false });
-  if (tag === "new-arrivals") q = q.order("created_at", { ascending: false });
-  if (tag === "flash-sale") q = q.order("mrp", { ascending: false }); // largest abs savings first
+    if (tag === "refurbished") q = q.eq("condition", "refurbished").order("rating_avg", { ascending: false });
+    if (tag === "new-arrivals") q = q.order("created_at", { ascending: false });
+    if (tag === "flash-sale") q = q.order("mrp", { ascending: false }); // largest abs savings first
 
-  const { data, error } = await q;
-  if (error) throw error;
-  return ((data ?? []) as unknown as Row[]).map(mapRow);
-}
+    const { data, error } = await q;
+    if (error) throw error;
+    return ((data ?? []) as unknown as Row[]).map(mapRow);
+  },
+  ["products-by-tag"],
+  { revalidate: 60, tags: ["catalog:products"] }
+);
 
 export async function getProductBySlug(slug: string): Promise<Product | null> {
   const sb = await supabaseServer();
