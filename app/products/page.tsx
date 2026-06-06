@@ -1,4 +1,6 @@
 import Link from "next/link";
+import type { Metadata } from "next";
+import { permanentRedirect } from "next/navigation";
 import { TopNav } from "@/components/TopNav";
 import { Footer } from "@/components/Footer";
 import { ChevronRight } from "lucide-react";
@@ -40,6 +42,21 @@ function parseFilters(sp: RawParams): ListingFilters {
   };
 }
 
+export async function generateMetadata({ searchParams }: { searchParams: Promise<RawParams> }): Promise<Metadata> {
+  const sp = await searchParams;
+  const q = typeof sp.q === "string" ? sp.q : undefined;
+  if (q) {
+    // Search-result pages carry no standalone search value — keep them out of the index.
+    return { title: `Search results for "${q}"`, robots: { index: false, follow: true } };
+  }
+  const faceted = ["brand", "processor", "condition", "priceMin", "priceMax", "sort", "page"].some(k => sp[k] != null);
+  const title = "All products — laptops, phones & audio";
+  const description =
+    "Browse all new and refurbished electronics on Tweekart — laptops, phones, and audio. Certified, warrantied, with easy returns and cash on delivery across India.";
+  if (faceted) return { title, description, robots: { index: false, follow: true } };
+  return { title, description, alternates: { canonical: "/products" } };
+}
+
 export default async function ListingPage({
   searchParams
 }: {
@@ -47,6 +64,20 @@ export default async function ListingPage({
 }) {
   const sp = await searchParams;
   const filters = parseFilters(sp);
+
+  // Category browsing lives at /category/<slug>. Permanently redirect the legacy
+  // ?category= form (CMS links, bookmarks, backlinks) to the clean URL, carrying
+  // over other filters. A search (?q=) stays here as search results.
+  if (filters.category && !filters.q) {
+    const rest = new URLSearchParams();
+    for (const [k, v] of Object.entries(sp)) {
+      if (k === "category") continue;
+      if (Array.isArray(v)) v.forEach(x => rest.append(k, x));
+      else if (v != null) rest.set(k, v);
+    }
+    const qs = rest.toString();
+    permanentRedirect(`/category/${filters.category}${qs ? `?${qs}` : ""}`);
+  }
   const [{ items, total }, facets, isAuthUserId] = await Promise.all([
     listProducts(filters),
     getFilterFacets(),

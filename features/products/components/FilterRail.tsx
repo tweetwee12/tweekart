@@ -49,12 +49,18 @@ export function FilterRail({ categories, brands }: { categories: Facet[]; brands
   }
 
   // Category is single-select — a product belongs to exactly one category.
-  const activeCategory = getSingle("category");
+  // Categories have clean URLs (/category/<slug>); "All" goes to /products.
+  // The active category comes from the path when on a /category/* page, falling
+  // back to the legacy ?category= param on /products.
+  const categoryMatch = pathname.match(/^\/category\/([^/]+)/);
+  const activeCategory = categoryMatch ? decodeURIComponent(categoryMatch[1]) : getSingle("category");
   function selectCategory(slug: string | null) {
-    setParams(sp => {
-      if (slug) sp.set("category", slug);
-      else sp.delete("category");
-    });
+    const sp = new URLSearchParams(searchParams.toString());
+    sp.delete("page");
+    sp.delete("category"); // category now lives in the path, never the query
+    const qs = sp.toString();
+    const base = slug ? `/category/${slug}` : "/products";
+    router.replace(qs ? `${base}?${qs}` : base, { scroll: false });
   }
 
   // Price range — local state so typing doesn't fire a navigation per keystroke;

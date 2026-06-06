@@ -24,6 +24,9 @@ export type Product = {
   approval_status: "approved" | "pending" | "rejected";
   visible: boolean;
   processor: string | null;
+  // Only populated on the product detail fetch (getProductBySlug); listing
+  // queries omit it to keep rows lean.
+  description?: string | null;
 };
 
 export type ListingFilters = {

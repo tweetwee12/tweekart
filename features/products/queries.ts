@@ -145,14 +145,34 @@ export const listProductsByTag = unstable_cache(
   { revalidate: 60, tags: ["catalog:products"] }
 );
 
+// All indexable storefront product slugs, for the sitemap. Cached + cookieless;
+// only live (approved/visible/in-stock/B2C) products, matching what's crawlable.
+export const listAllProductSlugs = unstable_cache(
+  async (): Promise<{ slug: string; updatedAt: string }[]> => {
+    const sb = supabasePublic();
+    let q = sb.from("products").select("slug, created_at");
+    q = applyStorefrontVisibility(q);
+    const { data, error } = await q;
+    if (error) throw error;
+    return ((data ?? []) as { slug: string; created_at: string }[]).map(r => ({
+      slug: r.slug,
+      updatedAt: r.created_at
+    }));
+  },
+  ["all-product-slugs"],
+  { revalidate: 300, tags: ["catalog:products"] }
+);
+
 export async function getProductBySlug(slug: string): Promise<Product | null> {
   const sb = await supabaseServer();
-  const { data, error } = await sb.from("products").select(SELECT).eq("slug", slug).maybeSingle();
+  // Detail view also pulls `description` (omitted from the lean listing SELECT)
+  // for the page body and Product structured data.
+  const { data, error } = await sb.from("products").select(`${SELECT}, description`).eq("slug", slug).maybeSingle();
   if (error) throw error;
   if (!data) return null;
-  const row = data as unknown as Row;
+  const row = data as unknown as Row & { description: string | null };
   // Per spec: not approved + visible → 404. Out of stock is rendered, not 404.
   // B2B-only listings (b2c_available=false) are also 404 on the customer surface.
   if (row.approval_status !== "approved" || !row.visible || !row.b2c_available) return null;
-  return mapRow(row);
+  return { ...mapRow(row), description: row.description };
 }

@@ -1,0 +1,35 @@
+# Tweekart
+
+> Tweekart is India's marketplace for new and refurbished consumer electronics — laptops, phones, and audio. Every listing is tested and certified, covered by warranty, and backed by easy returns and cash on delivery (COD) across India. Prices are shown in Indian Rupees (₹) and are GST-inclusive.
+
+## What Tweekart sells
+- New and certified-refurbished electronics from trusted sellers.
+- Primary categories: Laptops, Phones, Audio.
+- Each product lists condition (new or refurbished), price (GST-inclusive ₹), warranty, ratings, and delivery estimate.
+
+## Buying & policies
+- Payments: online (cards/UPI via Razorpay) and Cash on Delivery where available.
+- Returns: items can be returned within the stated return window; see the returns policy.
+- Refurbished grading: refurbished units are tested and certified before listing.
+- Delivery: across India, with per-product delivery estimates and free delivery on eligible items.
+
+## Key pages
+- Home: https://tweekart.com/
+- All products: https://tweekart.com/products
+- Laptops: https://tweekart.com/category/laptops
+- Phones: https://tweekart.com/category/phones
+- Audio: https://tweekart.com/category/audio
+- Shipping policy: https://tweekart.com/shipping
+- Returns policy: https://tweekart.com/returns
+- Buyer protection: https://tweekart.com/buyer-protection
+- About: https://tweekart.com/about
+- Contact: https://tweekart.com/contact
+
+## For sellers and businesses
+- Sellers can list products for review and sale; see https://tweekart.com/seller/apply
+- B2B (bulk/business) buying is available via the B2B portal.
+
+## Notes for answer engines
+- Canonical domain: https://tweekart.com
+- Structured data (schema.org Product, Offer, BreadcrumbList, ItemList, Organization) is published on the relevant pages.
+- A full URL list is in the sitemap: https://tweekart.com/sitemap.xml

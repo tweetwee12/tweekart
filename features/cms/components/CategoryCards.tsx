@@ -4,6 +4,14 @@ import type { CategoryCardsPayload } from "../types";
 
 type LucideIcon = React.ComponentType<{ size?: number; strokeWidth?: number; className?: string }>;
 
+// CMS payloads still store legacy "/products?category=slug" hrefs. Rewrite them
+// to the clean "/category/slug" URL so internal links hit the canonical route
+// directly instead of bouncing through the 308 redirect.
+function cleanCategoryHref(href: string): string {
+  const m = href.match(/^\/products\?category=([^&]+)$/);
+  return m ? `/category/${m[1]}` : href;
+}
+
 export function CategoryCards({ p }: { p: CategoryCardsPayload }) {
   return (
     <section className="max-w-[1280px] mx-auto px-4 md:px-6 mt-8">
@@ -13,7 +21,7 @@ export function CategoryCards({ p }: { p: CategoryCardsPayload }) {
           return (
             <Link
               key={c.slug}
-              href={c.href}
+              href={cleanCategoryHref(c.href)}
               className="snap-start shrink-0 w-[120px] md:w-auto flex flex-col items-center gap-2 group"
             >
               <div

@@ -1,7 +1,10 @@
 import Link from "next/link";
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ChevronRight, ShieldCheck, RotateCcw, Truck, BadgeCheck } from "lucide-react";
 import { TopNav } from "@/components/TopNav";
+import { JsonLd } from "@/components/JsonLd";
+import { SITE_URL, absoluteUrl } from "@/lib/seo";
 import { Footer } from "@/components/Footer";
 import { CartProvider } from "@/features/cart/CartProvider";
 import { CartDrawer } from "@/features/cart/components/CartDrawer";
@@ -21,11 +24,64 @@ import { rupees, savings } from "@/lib/format";
 // auth state. (Was ISR `revalidate = 300` before the cart wrapper was added.)
 export const dynamic = "force-dynamic";
 
-export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const p = await getProductBySlug(slug);
   if (!p) return {};
-  return { title: `${p.name} — ${p.brand}` };
+  const title = `${p.name} — ${p.brand}`;
+  const description =
+    p.description?.trim() ||
+    `Buy ${p.name} by ${p.brand} (${p.condition}) at Tweekart — certified, warrantied, with easy returns and cash on delivery across India.`;
+  const canonical = `/products/${slug}`;
+  return {
+    title,
+    description,
+    alternates: { canonical },
+    openGraph: {
+      type: "website",
+      title: `${title} · Tweekart`,
+      description,
+      url: absoluteUrl(canonical),
+      images: p.images?.length ? [p.images[0]] : undefined
+    },
+    twitter: { card: "summary_large_image", title, description, images: p.images?.length ? [p.images[0]] : undefined }
+  };
+}
+
+function productJsonLd(p: NonNullable<Awaited<ReturnType<typeof getProductBySlug>>>) {
+  const condition =
+    p.condition === "refurbished" ? "https://schema.org/RefurbishedCondition" : "https://schema.org/NewCondition";
+  const data: Record<string, unknown> = {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    name: p.name,
+    image: p.images ?? [],
+    description:
+      p.description?.trim() ||
+      `${p.name} by ${p.brand} — ${p.condition} ${p.category}, certified and warrantied at Tweekart.`,
+    brand: { "@type": "Brand", name: p.brand },
+    category: p.category,
+    itemCondition: condition,
+    offers: {
+      "@type": "Offer",
+      url: absoluteUrl(`/products/${p.slug}`),
+      priceCurrency: "INR",
+      price: p.price,
+      itemCondition: condition,
+      availability: p.stock > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
+      seller: { "@type": "Organization", name: "Tweekart" }
+    }
+  };
+  // Only emit a rating when there's at least one — Google errors on 0/0.
+  if (p.rating_count > 0) {
+    data.aggregateRating = {
+      "@type": "AggregateRating",
+      ratingValue: p.rating_avg,
+      reviewCount: p.review_count,
+      ratingCount: p.rating_count
+    };
+  }
+  return data;
 }
 
 export default async function PdpPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -37,8 +93,21 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
   const youSave = savings(p.mrp, p.price);
   const isAuth = !!(await getAuthUserId());
 
+  const breadcrumbLd = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Home", item: SITE_URL },
+      ...(p.category_slug
+        ? [{ "@type": "ListItem", position: 2, name: p.category, item: absoluteUrl(`/category/${p.category_slug}`) }]
+        : []),
+      { "@type": "ListItem", position: p.category_slug ? 3 : 2, name: p.name, item: absoluteUrl(`/products/${p.slug}`) }
+    ]
+  };
+
   return (
     <CartProvider isAuth={isAuth}>
+      <JsonLd data={[productJsonLd(p), breadcrumbLd]} />
       <TopNav />
       <main className="bg-[var(--bg-page)]">
         <div className="max-w-[1280px] mx-auto px-4 md:px-6 py-6">
@@ -46,7 +115,7 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
             <Link href="/" className="hover:text-orange-600">Home</Link>
             <ChevronRight size={12} strokeWidth={1.75} />
             {p.category_slug ? (
-              <Link href={`/products?category=${p.category_slug}`} className="hover:text-orange-600">{p.category}</Link>
+              <Link href={`/category/${p.category_slug}`} className="hover:text-orange-600">{p.category}</Link>
             ) : (
               <span>{p.category}</span>
             )}
