@@ -1,0 +1,14 @@
+[
+  {
+    "AllowedOrigins": [
+      "https://tweekart.com",
+      "https://www.tweekart.com",
+      "https://*.vercel.app",
+      "http://localhost:3000"
+    ],
+    "AllowedMethods": ["GET", "PUT"],
+    "AllowedHeaders": ["*"],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 3600
+  }
+]
