@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { Upload, X, Plus } from "lucide-react";
 import { validateCatalogProductDraft, type CatalogProductDraft } from "@/features/admin/catalog-types";
+import { imageUploadError } from "@/lib/upload-image-error";
 
 type Props = {
   existing?: CatalogProductDraft & { id: string };
@@ -44,18 +45,28 @@ export function CatalogProductForm({ existing, createUrl, updateUrl, redirectTo 
 
   async function uploadImage(file: File) {
     setUploading(true);
+    setServerError(null);
     try {
       const r1 = await fetch("/api/admin/catalog/upload-url", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ filename: file.name, content_type: file.type, size: file.size })
       });
-      const sig = await r1.json();
-      if (!sig.ok) throw new Error(sig.reason ?? "presign_failed");
-      await fetch(sig.upload_url, { method: "PUT", headers: { "Content-Type": sig.content_type }, body: file });
+      const sig = await r1.json().catch(() => ({}));
+      if (!sig.ok) {
+        setServerError(imageUploadError(r1.status, sig.reason));
+        return;
+      }
+      // Direct PUT to R2 — fetch only rejects on network errors, so check the
+      // response too or a failed upload would silently persist a broken URL.
+      const put = await fetch(sig.upload_url, { method: "PUT", headers: { "Content-Type": sig.content_type }, body: file });
+      if (!put.ok) {
+        setServerError("Upload failed. Please try again.");
+        return;
+      }
       set("images", [...draft.images, sig.public_url]);
     } catch (e) {
-      setServerError("Couldn't upload image. Try again.");
+      setServerError("Couldn't upload image. Check your connection and try again.");
       console.error(e);
     } finally {
       setUploading(false);
