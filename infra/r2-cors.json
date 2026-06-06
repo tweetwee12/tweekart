@@ -1,14 +1,17 @@
-[
-  {
-    "AllowedOrigins": [
-      "https://tweekart.com",
-      "https://www.tweekart.com",
-      "https://*.vercel.app",
-      "http://localhost:3000"
-    ],
-    "AllowedMethods": ["GET", "PUT"],
-    "AllowedHeaders": ["*"],
-    "ExposeHeaders": ["ETag"],
-    "MaxAgeSeconds": 3600
-  }
-]
+{
+  "rules": [
+    {
+      "allowed": {
+        "origins": [
+          "https://tweekart.com",
+          "https://www.tweekart.com",
+          "http://localhost:3000"
+        ],
+        "methods": ["GET", "PUT"],
+        "headers": ["*"]
+      },
+      "exposeHeaders": ["ETag"],
+      "maxAgeSeconds": 3600
+    }
+  ]
+}
