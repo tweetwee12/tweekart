@@ -22,6 +22,12 @@ type Props = {
   updateUrl?: string;
   /** Where to navigate after a successful save. Defaults to seller list. */
   redirectTo?: string;
+  /**
+   * Presign endpoint for image uploads. Each surface guards its own role, so
+   * non-seller surfaces (admin, agent) MUST override this — the seller route
+   * (requireSeller) 403s an admin/agent. Defaults to the seller route.
+   */
+  uploadUrl?: string;
   /** Override the primary button label for a non-seller surface (e.g. admin). */
   submitLabel?: string;
   /** Helper sentence shown beneath the form. */
@@ -32,12 +38,13 @@ type Props = {
   adminFlags?: { cod_available: boolean; visible: boolean };
 };
 
-export function ProductForm({ existing, template, createUrl, updateUrl, redirectTo, submitLabel, helperText, adminFlags }: Props) {
+export function ProductForm({ existing, template, createUrl, updateUrl, redirectTo, uploadUrl, submitLabel, helperText, adminFlags }: Props) {
   const router = useRouter();
   const isResubmit = !!existing;
   const targetCreateUrl = createUrl ?? "/api/seller/products";
   const targetUpdateUrl = updateUrl ?? (existing ? `/api/seller/products/${existing.id}` : "");
   const targetRedirect = redirectTo ?? "/seller/products";
+  const targetUploadUrl = uploadUrl ?? "/api/seller/products/upload-url";
   const rejectedReason = existing?.rejection_reason ?? null;
   const [flags, setFlags] = useState({
     cod_available: adminFlags?.cod_available ?? true,
@@ -78,7 +85,7 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
   async function uploadImage(file: File) {
     setUploading(true);
     try {
-      const r1 = await fetch("/api/seller/products/upload-url", {
+      const r1 = await fetch(targetUploadUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ filename: file.name, content_type: file.type, size: file.size })

@@ -11,6 +11,7 @@ export default function NewAdminProductPage() {
       </header>
       <ProductForm
         createUrl="/api/admin/products"
+        uploadUrl="/api/admin/products/upload-url"
         redirectTo="/admin/products?status=approved"
         submitLabel="Publish product"
         helperText="Listed under the Tweekart Platform seller. Audit-logged on creation."

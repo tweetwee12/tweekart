@@ -77,6 +77,7 @@ export default async function AgentEditReferredProductPage({
           hsn_code: product.hsn_code
         }}
         updateUrl={`/api/agent/sellers/${sellerId}/products/${product.id}`}
+        uploadUrl="/api/agent/products/upload-url"
         redirectTo={`/agent/sellers/${sellerId}`}
         submitLabel="Save changes"
         helperText="The seller will see the updated listing immediately."

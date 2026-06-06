@@ -76,6 +76,7 @@ export default async function AdminEditProductPage({ params }: { params: Promise
           hsn_code: product.hsn_code
         }}
         updateUrl={`/api/admin/products/${product.id}`}
+        uploadUrl="/api/admin/products/upload-url"
         redirectTo="/admin/products?status=all"
         submitLabel="Save changes"
         helperText="Edits go live immediately. The COD and visibility toggles override seller settings."
