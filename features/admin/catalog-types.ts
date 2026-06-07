@@ -7,6 +7,7 @@ export type CatalogProductDraft = {
   description: string;
   category_slug: string;
   brand_slug?: string | null;      // optional; admin-owned reference data
+  brand_name?: string | null;      // only sent when adding a brand not yet in the table
   condition: "new" | "refurbished";
   processor?: string | null;
   hsn_code?: string | null;        // one HSN per product (admin-owned, shared by all sellers)
@@ -35,6 +36,7 @@ export function validateCatalogProductDraft(d: Partial<CatalogProductDraft>): Va
       description: (d.description ?? "").trim(),
       category_slug,
       brand_slug: (d.brand_slug ?? "")?.toString().trim() || null,
+      brand_name: (d.brand_name ?? "")?.toString().trim() || null,
       condition: d.condition as "new" | "refurbished",
       processor: (d.processor ?? "")?.toString().trim() || null,
       hsn_code: hsn || null,

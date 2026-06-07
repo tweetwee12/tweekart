@@ -1,0 +1,45 @@
+-- 022_seed_pc_brands.sql
+-- Seed the common PC-hardware brands so the catalog product form's brand
+-- dropdown is populated for the new 14-category catalog (graphics cards,
+-- motherboards, RAM, storage, monitors, peripherals, CCTV, etc.).
+-- Idempotent: existing brands (apple/dell/samsung) are refreshed, not duplicated.
+
+insert into brands (slug, name) values
+  ('acer',            'Acer'),
+  ('amd',             'AMD'),
+  ('antec',           'Antec'),
+  ('asus',            'ASUS'),
+  ('asrock',          'ASRock'),
+  ('benq',            'BenQ'),
+  ('boat',            'boAt'),
+  ('brother',         'Brother'),
+  ('canon',           'Canon'),
+  ('cooler-master',   'Cooler Master'),
+  ('corsair',         'Corsair'),
+  ('cp-plus',         'CP Plus'),
+  ('crucial',         'Crucial'),
+  ('dahua',           'Dahua'),
+  ('epson',           'Epson'),
+  ('gskill',          'G.Skill'),
+  ('gigabyte',        'Gigabyte'),
+  ('hikvision',       'Hikvision'),
+  ('hp',              'HP'),
+  ('intel',           'Intel'),
+  ('jbl',             'JBL'),
+  ('kingston',        'Kingston'),
+  ('lenovo',          'Lenovo'),
+  ('lg',              'LG'),
+  ('logitech',        'Logitech'),
+  ('msi',             'MSI'),
+  ('nvidia',          'NVIDIA'),
+  ('nzxt',            'NZXT'),
+  ('razer',           'Razer'),
+  ('seagate',         'Seagate'),
+  ('sony',            'Sony'),
+  ('tp-link',         'TP-Link'),
+  ('viewsonic',       'ViewSonic'),
+  ('wacom',           'Wacom'),
+  ('western-digital', 'Western Digital'),
+  ('xp-pen',          'XP-Pen'),
+  ('zotac',           'Zotac')
+on conflict (slug) do update set name = excluded.name;

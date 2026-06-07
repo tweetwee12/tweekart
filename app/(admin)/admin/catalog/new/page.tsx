@@ -1,6 +1,8 @@
 import { CatalogProductForm } from "@/features/admin/components/CatalogProductForm";
+import { getCatalogFormOptions } from "@/features/admin/catalog";
 
-export default function NewCatalogProductPage() {
+export default async function NewCatalogProductPage() {
+  const { brands, categories } = await getCatalogFormOptions();
   return (
     <div className="space-y-5">
       <header>
@@ -9,7 +11,7 @@ export default function NewCatalogProductPage() {
           Admin-owned. Goes live as approved &amp; active; sellers attach offers (price &amp; stock) to it.
         </p>
       </header>
-      <CatalogProductForm createUrl="/api/admin/catalog" redirectTo="/admin/catalog" />
+      <CatalogProductForm createUrl="/api/admin/catalog" redirectTo="/admin/catalog" brands={brands} categories={categories} />
     </div>
   );
 }

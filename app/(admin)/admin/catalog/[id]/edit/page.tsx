@@ -1,11 +1,14 @@
 import { notFound } from "next/navigation";
-import { getAdminCatalogProduct } from "@/features/admin/catalog";
+import { getAdminCatalogProduct, getCatalogFormOptions } from "@/features/admin/catalog";
 import { CatalogProductForm } from "@/features/admin/components/CatalogProductForm";
 import { CatalogActiveButton } from "../../CatalogActiveButton";
 
 export default async function EditCatalogProductPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const product = await getAdminCatalogProduct(id);
+  const [product, { brands, categories }] = await Promise.all([
+    getAdminCatalogProduct(id),
+    getCatalogFormOptions()
+  ]);
   if (!product) notFound();
   return (
     <div className="space-y-5">
@@ -18,7 +21,7 @@ export default async function EditCatalogProductPage({ params }: { params: Promi
         </div>
         <CatalogActiveButton id={product.id} active={product.active} />
       </header>
-      <CatalogProductForm existing={product} updateUrl={`/api/admin/catalog/${id}`} redirectTo="/admin/catalog" />
+      <CatalogProductForm existing={product} updateUrl={`/api/admin/catalog/${id}`} redirectTo="/admin/catalog" brands={brands} categories={categories} />
     </div>
   );
 }
