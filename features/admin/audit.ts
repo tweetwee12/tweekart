@@ -32,6 +32,8 @@ export type AuditAction =
   | "cms_reorder"
   | "cms_toggle"
   | "cms_payload_update"
+  | "cms_create"
+  | "cms_delete"
   | "footer_update"
   | "banner_create"
   | "banner_update"

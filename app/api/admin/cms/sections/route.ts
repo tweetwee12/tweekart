@@ -65,3 +65,66 @@ export async function PATCH(req: Request) {
   });
   return NextResponse.json({ ok: true });
 }
+
+// POST /api/admin/cms/sections  { surface, kind, payload, slot? }
+// Creates a new section at the end of the surface (position = max + 1). Used to
+// add a category product rail from the admin CMS.
+export async function POST(req: Request) {
+  const auth = await requireAdmin();
+  if (!auth.ok) return NextResponse.json({ ok: false }, { status: 403 });
+  const body = await req.json().catch(() => ({}));
+  const surface = String(body?.surface ?? "");
+  const kind = String(body?.kind ?? "");
+  const payload = body?.payload;
+  if (!surface || !kind || typeof payload !== "object" || payload === null) {
+    return NextResponse.json({ ok: false, reason: "bad_request" }, { status: 400 });
+  }
+
+  const sb = await supabaseServer();
+  const { data: last } = await sb
+    .from("cms_sections")
+    .select("position")
+    .eq("surface", surface)
+    .order("position", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const position = ((last?.position as number | undefined) ?? -1) + 1;
+  const slot = String(body?.slot ?? `${kind}_${Math.random().toString(36).slice(2, 8)}`);
+
+  const { data, error } = await sb
+    .from("cms_sections")
+    .insert({ surface, kind, slot, position, active: true, payload, updated_at: new Date().toISOString() })
+    .select("id")
+    .single();
+  if (error || !data) return NextResponse.json({ ok: false, reason: "create_failed" }, { status: 500 });
+
+  await writeAuditLog({
+    actor_user_id: auth.userId,
+    entity_type: "cms_section",
+    entity_id: data.id,
+    action: "cms_create",
+    payload: { surface, kind }
+  });
+  return NextResponse.json({ ok: true, id: data.id });
+}
+
+// DELETE /api/admin/cms/sections  { id }
+export async function DELETE(req: Request) {
+  const auth = await requireAdmin();
+  if (!auth.ok) return NextResponse.json({ ok: false }, { status: 403 });
+  const body = await req.json().catch(() => ({}));
+  const id = String(body?.id ?? "");
+  if (!id) return NextResponse.json({ ok: false, reason: "bad_request" }, { status: 400 });
+
+  const sb = await supabaseServer();
+  const { error } = await sb.from("cms_sections").delete().eq("id", id);
+  if (error) return NextResponse.json({ ok: false, reason: "delete_failed" }, { status: 500 });
+
+  await writeAuditLog({
+    actor_user_id: auth.userId,
+    entity_type: "cms_section",
+    entity_id: id,
+    action: "cms_delete"
+  });
+  return NextResponse.json({ ok: true });
+}
