@@ -9,9 +9,10 @@ import { DataCard, DataCardList, DataCardHeader, DataCardRow, DataCardActions } 
 
 export const dynamic = "force-dynamic";
 
-const TABS: Array<{ value: "pending" | "approved" | "rejected" | "all"; label: string }> = [
+const TABS: Array<{ value: "pending" | "approved" | "rejected" | "hidden" | "all"; label: string }> = [
   { value: "pending", label: "Pending review" },
   { value: "approved", label: "Approved" },
+  { value: "hidden", label: "Hidden" },
   { value: "rejected", label: "Rejected" },
   { value: "all", label: "All" }
 ];
@@ -41,7 +42,7 @@ export default async function AdminProductsPage({
   searchParams: Promise<{ status?: string }>;
 }) {
   const sp = await searchParams;
-  const status = (sp.status as "pending" | "approved" | "rejected" | "all") ?? "pending";
+  const status = (sp.status as "pending" | "approved" | "rejected" | "hidden" | "all") ?? "pending";
   const products = await listAdminProducts(status);
 
   return (

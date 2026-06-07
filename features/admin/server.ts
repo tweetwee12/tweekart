@@ -120,7 +120,7 @@ async function hydrateSellersAndCategories<T extends { seller_id: string | null;
   }));
 }
 
-export async function listAdminProducts(status: "pending" | "approved" | "rejected" | "all") {
+export async function listAdminProducts(status: "pending" | "approved" | "rejected" | "all" | "hidden") {
   const sb = await supabaseServer();
   let q = sb
     .from("products")
@@ -131,8 +131,10 @@ export async function listAdminProducts(status: "pending" | "approved" | "reject
       seller_id, category_id, created_at
     `)
     .order("created_at", { ascending: false })
-    .limit(200);
-  if (status !== "all") q = q.eq("approval_status", status);
+    .limit(1000);
+  // "hidden" = approved but not visible to buyers (e.g. bulk-imported, awaiting a price).
+  if (status === "hidden") q = q.eq("approval_status", "approved").eq("visible", false);
+  else if (status !== "all") q = q.eq("approval_status", status);
   const { data, error } = await q;
   if (error) throw error;
   return hydrateSellersAndCategories(sb, (data ?? []) as Array<{ seller_id: string | null; category_id: string | null }>);
