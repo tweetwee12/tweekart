@@ -38,6 +38,15 @@ export type ProductRowPayload = {
   tag: "refurbished" | "new-arrivals";
 };
 
+// A horizontal rail of products from a single category (Amazon/Flipkart style).
+// Self-hides when the category has no live products.
+export type CategoryProductsPayload = {
+  eyebrow?: string;
+  title: string;
+  category_slug: string;
+  view_all_href?: string;
+};
+
 export type FlashSalePayload = {
   eyebrow?: string;
   title: string;
@@ -93,6 +102,7 @@ export type CmsSection =
   | { id: string; position: number; kind: "hero"; payload: HeroPayload }
   | { id: string; position: number; kind: "category_strip"; payload: CategoryCardsPayload }
   | { id: string; position: number; kind: "product_row"; payload: ProductRowPayload }
+  | { id: string; position: number; kind: "category_products"; payload: CategoryProductsPayload }
   | { id: string; position: number; kind: "flash_sale"; payload: FlashSalePayload }
   | { id: string; position: number; kind: "brand_spotlight"; payload: BrandSpotlightPayload }
   | { id: string; position: number; kind: "testimonials"; payload: TestimonialsPayload }

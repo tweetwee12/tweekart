@@ -2,6 +2,7 @@ import type { CmsSection } from "../types";
 import { HeroBanner } from "./HeroBanner";
 import { CategoryCards } from "./CategoryCards";
 import { ProductRow } from "./ProductRow";
+import { CategoryProductRow } from "./CategoryProductRow";
 import { FlashSaleRow } from "./FlashSaleRow";
 import { BrandSpotlight } from "./BrandSpotlight";
 import { Testimonials } from "./Testimonials";
@@ -19,6 +20,8 @@ export function CmsRenderer({ sections }: { sections: CmsSection[] }) {
             return <CategoryCards key={s.id} p={s.payload} />;
           case "product_row":
             return <ProductRow key={s.id} p={s.payload} />;
+          case "category_products":
+            return <CategoryProductRow key={s.id} p={s.payload} />;
           case "flash_sale":
             return <FlashSaleRow key={s.id} p={s.payload} />;
           case "brand_spotlight":
