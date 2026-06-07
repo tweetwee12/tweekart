@@ -103,6 +103,8 @@ export type ProductDraft = {
   name: string;
   description: string;
   category_slug: string;
+  brand_slug?: string | null;      // optional; resolved to brand_id server-side
+  brand_name?: string | null;      // only honored on admin paths (create new brand)
   condition: "new" | "refurbished";
   channel: ProductChannel;
   base_price: number;
@@ -163,6 +165,8 @@ export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; valu
       name: d.name!.trim(),
       description: d.description!.trim(),
       category_slug: d.category_slug!.trim(),
+      brand_slug: (d.brand_slug ?? "")?.toString().trim() || null,
+      brand_name: (d.brand_name ?? "")?.toString().trim() || null,
       condition: d.condition!,
       channel: d.channel!,
       base_price: d.base_price!,

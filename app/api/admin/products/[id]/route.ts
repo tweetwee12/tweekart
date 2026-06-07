@@ -18,7 +18,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     visible: typeof body?.visible === "boolean" ? body.visible : undefined
   };
 
-  await updateAdminProduct(id, result.value, flags);
+  await updateAdminProduct(id, result.value, flags, { allowBrandCreate: true });
   await writeAuditLog({
     actor_user_id: auth.userId,
     entity_type: "product",

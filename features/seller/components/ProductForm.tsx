@@ -7,16 +7,25 @@ import type { ProductDraft, SellerProduct, CatalogTemplate } from "../types";
 import { validateProductDraft } from "../types";
 import { imageUploadError } from "@/lib/upload-image-error";
 
+type RefOption = { slug: string; name: string };
+
 type Props = {
   existing?: SellerProduct & {
     description: string;
     specs: Record<string, string>;
     b2b_moq: number | null;
     category_slug: string;
+    brand_slug?: string | null;
     channel: "b2c" | "b2b";
     sku: string | null;
     hsn_code: string | null;
   };
+  /** Brand options for the dropdown. */
+  brands: RefOption[];
+  /** Category options for the dropdown. */
+  categories: RefOption[];
+  /** Admin-only: allow creating a brand that doesn't exist yet. Off for seller/agent. */
+  allowNewBrand?: boolean;
   /** Where to POST a brand-new draft. Defaults to seller route. */
   createUrl?: string;
   /** Where to PATCH an existing draft. Defaults to the seller route `/api/seller/products/:id`. */
@@ -39,7 +48,7 @@ type Props = {
   adminFlags?: { cod_available: boolean; visible: boolean };
 };
 
-export function ProductForm({ existing, template, createUrl, updateUrl, redirectTo, uploadUrl, submitLabel, helperText, adminFlags }: Props) {
+export function ProductForm({ existing, template, createUrl, updateUrl, redirectTo, uploadUrl, submitLabel, helperText, adminFlags, brands, categories, allowNewBrand }: Props) {
   const router = useRouter();
   const isResubmit = !!existing;
   const targetCreateUrl = createUrl ?? "/api/seller/products";
@@ -51,6 +60,11 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
     cod_available: adminFlags?.cod_available ?? true,
     visible: adminFlags?.visible ?? true
   });
+  // Brand is chosen from a dropdown of existing brands. On admin surfaces only,
+  // "__new__" reveals a text input to name a brand created on save.
+  const NEW_BRAND = "__new__";
+  const [brandChoice, setBrandChoice] = useState(existing?.brand_slug ?? "");
+  const [newBrandName, setNewBrandName] = useState("");
 
   const [draft, setDraft] = useState({
     name: existing?.name ?? template?.name ?? "",
@@ -131,10 +145,18 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
   async function submit() {
     setServerError(null);
     const specs = syncSpecs();
+    const isNewBrand = allowNewBrand && brandChoice === NEW_BRAND;
+    const brand_slug = isNewBrand ? slugify(newBrandName) : (brandChoice || null);
+    if (isNewBrand && !brand_slug) {
+      setErrors(e => ({ ...e, brand_slug: "Enter a brand name." }));
+      return;
+    }
     const payload: Partial<ProductDraft> = {
       name: draft.name,
       description: draft.description,
       category_slug: draft.category_slug,
+      brand_slug,
+      brand_name: isNewBrand ? newBrandName.trim() : null,
       condition: draft.condition,
       channel: draft.channel,
       base_price: Number(draft.base_price),
@@ -197,8 +219,36 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
             maxLength={4000}
           />
         </Field>
-        <Field label="Category (slug)" error={errors.category_slug}>
-          <input value={draft.category_slug} onChange={e => set("category_slug", e.target.value)} placeholder="laptops" className={input(!!errors.category_slug)} />
+        <Field label="Category" error={errors.category_slug}>
+          <select value={draft.category_slug} onChange={e => set("category_slug", e.target.value)} className={input(!!errors.category_slug)}>
+            <option value="">Select a category…</option>
+            {categories.map(c => (
+              <option key={c.slug} value={c.slug}>{c.name}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Brand (optional)" error={errors.brand_slug}>
+          <select
+            value={brandChoice}
+            onChange={e => { setBrandChoice(e.target.value); setErrors(er => ({ ...er, brand_slug: "" })); }}
+            className={input(!!errors.brand_slug)}
+          >
+            <option value="">No brand</option>
+            {brands.map(b => (
+              <option key={b.slug} value={b.slug}>{b.name}</option>
+            ))}
+            {allowNewBrand && <option value={NEW_BRAND}>+ Add new brand…</option>}
+          </select>
+          {allowNewBrand && brandChoice === NEW_BRAND && (
+            <input
+              value={newBrandName}
+              onChange={e => { setNewBrandName(e.target.value); setErrors(er => ({ ...er, brand_slug: "" })); }}
+              placeholder="New brand name (e.g. ASUS)"
+              className={`${input(!!errors.brand_slug)} mt-2`}
+              maxLength={60}
+              autoFocus
+            />
+          )}
         </Field>
         <Field label="Condition" error={errors.condition}>
           <select value={draft.condition} onChange={e => set("condition", e.target.value as "new" | "refurbished")} className={input(false)}>
@@ -443,4 +493,9 @@ function input(hasError: boolean) {
   return `w-full h-10 px-3 rounded-md border text-sm font-ui outline-none focus:border-orange-500 ${
     hasError ? "border-danger-500" : "border-ink-200"
   }`;
+}
+
+// Mirror of the server slugify so a new brand's slug matches the server convention.
+function slugify(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "").slice(0, 80);
 }

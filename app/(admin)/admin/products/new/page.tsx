@@ -1,6 +1,8 @@
 import { ProductForm } from "@/features/seller/components/ProductForm";
+import { getBrandAndCategoryOptions } from "@/features/admin/reference-data";
 
-export default function NewAdminProductPage() {
+export default async function NewAdminProductPage() {
+  const { brands, categories } = await getBrandAndCategoryOptions();
   return (
     <div className="space-y-5">
       <header>
@@ -15,6 +17,9 @@ export default function NewAdminProductPage() {
         redirectTo="/admin/products?status=approved"
         submitLabel="Publish product"
         helperText="Listed under the Tweekart Platform seller. Audit-logged on creation."
+        brands={brands}
+        categories={categories}
+        allowNewBrand
       />
     </div>
   );

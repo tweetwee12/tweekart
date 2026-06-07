@@ -1,6 +1,7 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { resolveOrCreateBrand, resolveBrandIdBySlug } from "./reference-data";
 import { presignDownload } from "@/lib/r2";
 
 // Build the admin-only redirect URL the UI uses to fetch a private file.
@@ -192,6 +193,8 @@ export async function updateAdminProduct(
     name: string;
     description: string;
     category_slug: string;
+    brand_slug?: string | null;
+    brand_name?: string | null;
     condition: "new" | "refurbished";
     channel: "b2c" | "b2b";
     base_price: number;
@@ -203,14 +206,18 @@ export async function updateAdminProduct(
     sku?: string | null;
     hsn_code?: string | null;
   },
-  flags: { cod_available?: boolean; visible?: boolean } = {}
+  flags: { cod_available?: boolean; visible?: boolean } = {},
+  // Brand creation is admin-only. The admin edit route passes true; the agent
+  // delegate leaves it false so agents can only reference existing brands.
+  opts: { allowBrandCreate?: boolean } = {}
 ): Promise<void> {
   const sb = await supabaseServer();
-  const { data: cat } = await sb
-    .from("categories")
-    .select("id")
-    .eq("slug", draft.category_slug)
-    .maybeSingle();
+  const [{ data: cat }, brand_id] = await Promise.all([
+    sb.from("categories").select("id").eq("slug", draft.category_slug).maybeSingle(),
+    opts.allowBrandCreate
+      ? resolveOrCreateBrand(draft.brand_slug, draft.brand_name)
+      : resolveBrandIdBySlug(draft.brand_slug)
+  ]);
 
   const price = draft.discount_price ?? draft.base_price;
   const isB2B = draft.channel === "b2b";
@@ -218,6 +225,7 @@ export async function updateAdminProduct(
     name: draft.name,
     description: draft.description,
     category_id: cat?.id ?? null,
+    brand_id,
     condition: draft.condition,
     price,
     mrp: draft.base_price,
@@ -285,6 +293,8 @@ export async function createAdminProduct(
     name: string;
     description: string;
     category_slug: string;
+    brand_slug?: string | null;
+    brand_name?: string | null;
     condition: "new" | "refurbished";
     channel: "b2c" | "b2b";
     base_price: number;
@@ -300,11 +310,10 @@ export async function createAdminProduct(
   const sb = await supabaseServer();
   const sellerId = await getOrCreatePlatformSellerId(adminUserId);
 
-  const { data: cat } = await sb
-    .from("categories")
-    .select("id")
-    .eq("slug", draft.category_slug)
-    .maybeSingle();
+  const [{ data: cat }, brand_id] = await Promise.all([
+    sb.from("categories").select("id").eq("slug", draft.category_slug).maybeSingle(),
+    resolveOrCreateBrand(draft.brand_slug, draft.brand_name)
+  ]);
 
   const price = draft.discount_price ?? draft.base_price;
   const slug = `${slugifyForAdmin(draft.name)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -319,6 +328,7 @@ export async function createAdminProduct(
       name: draft.name,
       description: draft.description,
       category_id: cat?.id ?? null,
+      brand_id,
       condition: draft.condition,
       price,
       mrp: draft.base_price,

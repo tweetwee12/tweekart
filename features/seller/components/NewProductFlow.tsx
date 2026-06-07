@@ -6,13 +6,14 @@ import { ProductForm } from "./ProductForm";
 import { TemplatePicker } from "./TemplatePicker";
 
 type Step = "choose" | "pick" | "form";
+type RefOption = { slug: string; name: string };
 
-export function NewProductFlow() {
+export function NewProductFlow({ brands, categories }: { brands: RefOption[]; categories: RefOption[] }) {
   const [step, setStep] = useState<Step>("choose");
   const [template, setTemplate] = useState<CatalogTemplate | undefined>(undefined);
 
   if (step === "form") {
-    return <ProductForm template={template} />;
+    return <ProductForm template={template} brands={brands} categories={categories} />;
   }
 
   if (step === "pick") {

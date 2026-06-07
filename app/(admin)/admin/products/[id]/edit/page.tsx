@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/features/admin/auth";
 import { supabaseServer } from "@/lib/supabase/server";
+import { getBrandAndCategoryOptions } from "@/features/admin/reference-data";
 import { ProductForm } from "@/features/seller/components/ProductForm";
 import { AdminCatalogToggleButton } from "@/features/admin/components/AdminCatalogToggleButton";
 
@@ -19,11 +20,12 @@ export default async function AdminEditProductPage({ params }: { params: Promise
       approval_status, visible, cod_available, is_catalog_template,
       b2b_moq, b2b_available, b2c_available, sku, hsn_code,
       rejection_reason, submitted_at, rejected_at,
-      category:categories(slug, name)
+      category:categories(slug, name), brand:brands(slug, name)
     `)
     .eq("id", id)
     .maybeSingle();
 
+  const { brands, categories } = await getBrandAndCategoryOptions();
   if (!data) notFound();
   const product = data as unknown as {
     id: string; slug: string; name: string; description: string; condition: "new" | "refurbished";
@@ -36,6 +38,7 @@ export default async function AdminEditProductPage({ params }: { params: Promise
     sku: string | null;
     hsn_code: string | null;
     category: { slug: string; name: string } | null;
+    brand: { slug: string; name: string } | null;
   };
 
   return (
@@ -52,6 +55,9 @@ export default async function AdminEditProductPage({ params }: { params: Promise
         />
       </header>
       <ProductForm
+        brands={brands}
+        categories={categories}
+        allowNewBrand
         existing={{
           id: product.id,
           slug: product.slug,
@@ -59,6 +65,7 @@ export default async function AdminEditProductPage({ params }: { params: Promise
           description: product.description,
           category: product.category?.name ?? "",
           category_slug: product.category?.slug ?? "",
+          brand_slug: product.brand?.slug ?? null,
           condition: product.condition,
           channel: product.b2b_available ? "b2b" : "b2c",
           price: product.price,

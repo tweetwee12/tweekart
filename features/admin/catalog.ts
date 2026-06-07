@@ -1,6 +1,6 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { resolveOrCreateBrand, getBrandAndCategoryOptions } from "./reference-data";
 import { type CatalogProductDraft } from "./catalog-types";
 
 // Re-export so existing server importers keep working unchanged.
@@ -25,48 +25,9 @@ async function resolveRefId(
   return data?.id ?? null;
 }
 
-// Resolve a brand slug to its id, creating the brand row if it doesn't exist yet
-// (the form's "Add new brand" path). Uses the service-role client so the insert
-// isn't blocked by RLS — callers must already be behind requireAdmin(). `name`
-// is the display label for a freshly created brand; falls back to the slug.
-async function resolveOrCreateBrand(
-  slug: string | null | undefined,
-  name: string | null | undefined
-): Promise<string | null> {
-  const s = (slug ?? "").trim();
-  if (!s) return null;
-  const admin = supabaseAdmin();
-  const { data: found } = await admin.from("brands").select("id").eq("slug", s).maybeSingle();
-  if (found?.id) return found.id;
-  const { data: created, error } = await admin
-    .from("brands")
-    .insert({ slug: s, name: (name ?? "").trim() || s })
-    .select("id")
-    .single();
-  if (created?.id) return created.id;
-  // Lost a race (unique violation) or insert failed — re-read before giving up.
-  if (error) {
-    const { data: again } = await admin.from("brands").select("id").eq("slug", s).maybeSingle();
-    return again?.id ?? null;
-  }
-  return null;
-}
-
-// Brand + category options for the catalog product form dropdowns. Read fresh
-// (not cached) so a just-added brand shows up immediately.
-export async function getCatalogFormOptions(): Promise<{
-  brands: { slug: string; name: string }[];
-  categories: { slug: string; name: string }[];
-}> {
-  const sb = await supabaseServer();
-  const [brands, categories] = await Promise.all([
-    sb.from("brands").select("slug, name").order("name"),
-    sb.from("categories").select("slug, name").order("name")
-  ]);
-  return {
-    brands: (brands.data ?? []) as { slug: string; name: string }[],
-    categories: (categories.data ?? []) as { slug: string; name: string }[]
-  };
+// Brand + category options for the catalog product form dropdowns.
+export async function getCatalogFormOptions() {
+  return getBrandAndCategoryOptions();
 }
 
 // List for the admin management page. brand/category FKs ARE declared on

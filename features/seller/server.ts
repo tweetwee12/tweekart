@@ -1,5 +1,6 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
+import { resolveBrandIdBySlug } from "@/features/admin/reference-data";
 import { getSellerProfile } from "./auth";
 import type {
   CatalogTemplate,
@@ -162,7 +163,10 @@ function slugify(name: string): string {
 
 export async function createSellerProduct(sellerId: string, draft: ProductDraft): Promise<{ id: string }> {
   const sb = await supabaseServer();
-  const { data: cat } = await sb.from("categories").select("id").eq("slug", draft.category_slug).maybeSingle();
+  const [{ data: cat }, brand_id] = await Promise.all([
+    sb.from("categories").select("id").eq("slug", draft.category_slug).maybeSingle(),
+    resolveBrandIdBySlug(draft.brand_slug)
+  ]);
   const price = draft.discount_price ?? draft.base_price;
   const slug = `${slugify(draft.name)}-${Math.random().toString(36).slice(2, 8)}`;
   const isB2B = draft.channel === "b2b";
@@ -174,6 +178,7 @@ export async function createSellerProduct(sellerId: string, draft: ProductDraft)
       name: draft.name,
       description: draft.description,
       category_id: cat?.id ?? null,
+      brand_id,
       condition: draft.condition,
       price,
       mrp: draft.base_price,
@@ -197,7 +202,10 @@ export async function createSellerProduct(sellerId: string, draft: ProductDraft)
 
 export async function resubmitSellerProduct(sellerId: string, id: string, draft: ProductDraft): Promise<void> {
   const sb = await supabaseServer();
-  const { data: cat } = await sb.from("categories").select("id").eq("slug", draft.category_slug).maybeSingle();
+  const [{ data: cat }, brand_id] = await Promise.all([
+    sb.from("categories").select("id").eq("slug", draft.category_slug).maybeSingle(),
+    resolveBrandIdBySlug(draft.brand_slug)
+  ]);
   const price = draft.discount_price ?? draft.base_price;
   const isB2B = draft.channel === "b2b";
   await sb
@@ -206,6 +214,7 @@ export async function resubmitSellerProduct(sellerId: string, id: string, draft:
       name: draft.name,
       description: draft.description,
       category_id: cat?.id ?? null,
+      brand_id,
       condition: draft.condition,
       price,
       mrp: draft.base_price,

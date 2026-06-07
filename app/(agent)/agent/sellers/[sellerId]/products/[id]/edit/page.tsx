@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { requireAgent } from "@/features/agent/auth";
 import { agentOwnsSellerReferral } from "@/features/agent/server";
 import { supabaseServer } from "@/lib/supabase/server";
+import { getBrandAndCategoryOptions } from "@/features/admin/reference-data";
 import { ProductForm } from "@/features/seller/components/ProductForm";
 
 export const dynamic = "force-dynamic";
@@ -26,12 +27,13 @@ export default async function AgentEditReferredProductPage({
       b2b_moq, b2b_available, b2c_available, sku, hsn_code,
       rejection_reason, submitted_at, rejected_at,
       seller_id,
-      category:categories(slug, name)
+      category:categories(slug, name), brand:brands(slug, name)
     `)
     .eq("id", id)
     .eq("seller_id", sellerId)
     .maybeSingle();
 
+  const { brands, categories } = await getBrandAndCategoryOptions();
   if (!data) notFound();
   const product = data as unknown as {
     id: string; slug: string; name: string; description: string;
@@ -42,6 +44,7 @@ export default async function AgentEditReferredProductPage({
     b2b_moq: number | null; b2b_available: boolean; b2c_available: boolean;
     sku: string | null; hsn_code: string | null;
     category: { slug: string; name: string } | null;
+    brand: { slug: string; name: string } | null;
   };
 
   return (
@@ -53,6 +56,8 @@ export default async function AgentEditReferredProductPage({
         </p>
       </header>
       <ProductForm
+        brands={brands}
+        categories={categories}
         existing={{
           id: product.id,
           slug: product.slug,
@@ -60,6 +65,7 @@ export default async function AgentEditReferredProductPage({
           description: product.description,
           category: product.category?.name ?? "",
           category_slug: product.category?.slug ?? "",
+          brand_slug: product.brand?.slug ?? null,
           condition: product.condition,
           channel: product.b2b_available ? "b2b" : "b2c",
           price: product.price,

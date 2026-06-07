@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireSeller } from "@/features/seller/auth";
 import { supabaseServer } from "@/lib/supabase/server";
+import { getBrandAndCategoryOptions } from "@/features/admin/reference-data";
 import { ProductForm } from "@/features/seller/components/ProductForm";
 
 export const dynamic = "force-dynamic";
@@ -17,12 +18,13 @@ export default async function EditSellerProductPage({ params }: { params: Promis
       id, slug, name, description, condition, price, mrp, stock, images, specs,
       approval_status, visible, rejection_reason, submitted_at, rejected_at,
       b2b_moq, b2b_available, b2c_available, sku, hsn_code,
-      category:categories(slug, name)
+      category:categories(slug, name), brand:brands(slug, name)
     `)
     .eq("id", id)
     .eq("seller_id", auth.userId)
     .maybeSingle();
 
+  const { brands, categories } = await getBrandAndCategoryOptions();
   if (!data) notFound();
   const product = data as unknown as {
     id: string; slug: string; name: string; description: string; condition: "new" | "refurbished";
@@ -35,12 +37,15 @@ export default async function EditSellerProductPage({ params }: { params: Promis
     sku: string | null;
     hsn_code: string | null;
     category: { slug: string; name: string } | null;
+    brand: { slug: string; name: string } | null;
   };
 
   return (
     <div className="space-y-5">
       <h1 className="font-display font-extrabold text-3xl tracking-tight">{product.name}</h1>
       <ProductForm
+        brands={brands}
+        categories={categories}
         existing={{
           id: product.id,
           slug: product.slug,
@@ -48,6 +53,7 @@ export default async function EditSellerProductPage({ params }: { params: Promis
           description: product.description,
           category: product.category?.name ?? "",
           category_slug: product.category?.slug ?? "",
+          brand_slug: product.brand?.slug ?? null,
           condition: product.condition,
           channel: product.b2b_available ? "b2b" : "b2c",
           price: product.price,
