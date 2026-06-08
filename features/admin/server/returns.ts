@@ -1,6 +1,6 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { getAuthEmailMap } from "./_auth-users";
 
 // ----------- Returns -----------------------------------------------------
 
@@ -53,11 +53,7 @@ export async function listAdminReturns(
          | null;
   }>;
 
-  const admin = supabaseAdmin();
-  const { data: authPage } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-  const emailById = new Map<string, string | null>(
-    (authPage?.users ?? []).map(u => [u.id, u.email ?? null])
-  );
+  const emailById = await getAuthEmailMap();
 
   return rows.map(r => {
     const order = Array.isArray(r.order) ? r.order[0] ?? null : r.order;

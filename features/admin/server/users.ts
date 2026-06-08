@@ -1,6 +1,6 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { getAuthUsers } from "./_auth-users";
 import type { AdminUserRow, UserRole, UserStatus } from "../users";
 export { USER_ROLES, USER_STATUSES } from "../users";
 export type { AdminUserRow, UserRole, UserStatus } from "../users";
@@ -13,7 +13,6 @@ export async function listAdminUsers(opts: {
   q?: string;
 } = {}): Promise<AdminUserRow[]> {
   const sb = await supabaseServer();
-  const admin = supabaseAdmin();
 
   let pq = sb
     .from("user_profiles")
@@ -25,12 +24,9 @@ export async function listAdminUsers(opts: {
   const { data: profiles, error } = await pq;
   if (error) throw error;
 
-  // Pull emails / last sign-in from auth.users via the service role.
-  const { data: authPage } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-  const byId = new Map<string, { email: string | null; last_sign_in_at: string | null }>();
-  for (const u of authPage?.users ?? []) {
-    byId.set(u.id, { email: u.email ?? null, last_sign_in_at: u.last_sign_in_at ?? null });
-  }
+  // Emails / last sign-in come from the cached auth.users snapshot.
+  const authUsers = await getAuthUsers();
+  const byId = new Map(authUsers.map(u => [u.id, u]));
 
   const rows: AdminUserRow[] = (profiles ?? []).map(p => ({
     user_id: p.user_id,

@@ -177,24 +177,25 @@ const DEFAULT_AM: NonNullable<B2BAccountManager> = {
 export async function getBuyerAccount(userId: string): Promise<B2BAccountSummary> {
   const sb = await supabaseServer();
 
-  const { data: profile } = await sb
-    .from("user_profiles")
-    .select("status, b2b_verified, b2b_account_manager, created_at")
-    .eq("user_id", userId)
-    .maybeSingle();
-
-  const { data: { user } } = await sb.auth.getUser();
-
-  const { data: ref } = await sb
-    .from("agent_referrals")
-    .select("referral_code")
-    .eq("buyer_id", userId)
-    .maybeSingle();
-
-  const { data: orders } = await sb
-    .from("b2b_orders")
-    .select("total")
-    .eq("user_id", userId);
+  // These four reads are mutually independent (each keyed by userId or the
+  // session), so issue them concurrently instead of in series.
+  const [{ data: profile }, { data: { user } }, { data: ref }, { data: orders }] = await Promise.all([
+    sb
+      .from("user_profiles")
+      .select("status, b2b_verified, b2b_account_manager, created_at")
+      .eq("user_id", userId)
+      .maybeSingle(),
+    sb.auth.getUser(),
+    sb
+      .from("agent_referrals")
+      .select("referral_code")
+      .eq("buyer_id", userId)
+      .maybeSingle(),
+    sb
+      .from("b2b_orders")
+      .select("total")
+      .eq("user_id", userId)
+  ]);
 
   const lifetime_value = (orders ?? []).reduce((s, o: { total: number }) => s + o.total, 0);
 

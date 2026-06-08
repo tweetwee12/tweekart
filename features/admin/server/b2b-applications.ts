@@ -1,6 +1,6 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { getAuthEmailMap } from "./_auth-users";
 
 // ----------- B2B applications -------------------------------------------
 
@@ -27,15 +27,11 @@ export async function listB2BApplications(
   const { data, error } = await q;
   if (error) throw error;
 
-  const admin = supabaseAdmin();
-  const { data: authPage } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-  const authById = new Map(
-    (authPage?.users ?? []).map(u => [u.id, { email: u.email ?? null, created_at: u.created_at }])
-  );
+  const emailById = await getAuthEmailMap();
 
   return (data ?? []).map(p => ({
     user_id: p.user_id,
-    email: authById.get(p.user_id)?.email ?? null,
+    email: emailById.get(p.user_id) ?? null,
     status: p.b2b_verified ? "verified" : "pending",
     applied_at: p.created_at,
     verified_at: null

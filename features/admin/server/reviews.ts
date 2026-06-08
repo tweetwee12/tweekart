@@ -1,6 +1,6 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { getAuthEmailMap } from "./_auth-users";
 
 // ----------- Reviews moderation -----------------------------------------
 
@@ -40,11 +40,7 @@ export async function listAdminReviews(
     product: { id: string; slug: string; name: string } | { id: string; slug: string; name: string }[] | null;
   }>;
 
-  const admin = supabaseAdmin();
-  const { data: authPage } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-  const emailById = new Map<string, string | null>(
-    (authPage?.users ?? []).map(u => [u.id, u.email ?? null])
-  );
+  const emailById = await getAuthEmailMap();
 
   return rows.map(r => {
     const product = Array.isArray(r.product) ? r.product[0] ?? null : r.product;

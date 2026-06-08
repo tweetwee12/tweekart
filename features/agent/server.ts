@@ -227,20 +227,24 @@ export async function recentSellerReferralOrders(agentId: string, limit = 10): P
   }
 
   const orderIds = Array.from(new Set(Array.from(groups.values()).map(g => g.order_id)));
-  const { data: ledger } = await sb
-    .from("agent_ledger")
-    .select("related_order_id, amount, status")
-    .eq("agent_id", agentId)
-    .in("related_order_id", orderIds);
+  const sellerIdsForNames = Array.from(new Set(Array.from(groups.values()).map(g => g.seller_id)));
+  // ledger and seller-name lookups both key off the grouped rows above but are
+  // independent of each other, so run them concurrently.
+  const [{ data: ledger }, { data: sellers }] = await Promise.all([
+    sb
+      .from("agent_ledger")
+      .select("related_order_id, amount, status")
+      .eq("agent_id", agentId)
+      .in("related_order_id", orderIds),
+    sb
+      .from("sellers")
+      .select("user_id, business_name")
+      .in("user_id", sellerIdsForNames)
+  ]);
   const coinByOrder = new Map<string, { amount: number; status: "pending" | "confirmed" }>();
   for (const row of (ledger ?? []) as { related_order_id: string; amount: number; status: "pending" | "confirmed" }[]) {
     coinByOrder.set(row.related_order_id, { amount: row.amount, status: row.status });
   }
-
-  const { data: sellers } = await sb
-    .from("sellers")
-    .select("user_id, business_name")
-    .in("user_id", Array.from(new Set(Array.from(groups.values()).map(g => g.seller_id))));
   const nameById = new Map(
     ((sellers ?? []) as { user_id: string; business_name: string }[]).map(s => [s.user_id, s.business_name])
   );
