@@ -23,7 +23,9 @@ export async function GET(request: Request) {
     const sb = await supabaseServer();
     const { error } = await sb.auth.exchangeCodeForSession(code);
     if (!error) {
-      return NextResponse.redirect(`${base}${next}`);
+      // Hand off to a client page that merges the guest cart (localStorage,
+      // invisible here) before forwarding to `next`.
+      return NextResponse.redirect(`${base}/auth/complete?next=${encodeURIComponent(next)}`);
     }
   }
 
