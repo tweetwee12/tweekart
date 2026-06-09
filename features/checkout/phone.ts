@@ -88,6 +88,17 @@ export async function verifyChallenge(userId: string, phone: string, code: strin
   const normalized = normalizeIndianPhone(phone);
   if (!normalized) return { ok: false, reason: "invalid_phone" };
 
+  // Mock mode: accept the canonical code and record the number directly. Keeps
+  // e2e independent of a stored challenge / real WhatsApp send.
+  if (process.env.OTP_MOCK === "1" && code === "123456") {
+    const sb0 = await supabaseServer();
+    const { error: upErr0 } = await sb0
+      .from("verified_phones")
+      .upsert({ user_id: userId, phone: normalized }, { onConflict: "user_id,phone" });
+    if (upErr0) throw upErr0;
+    return { ok: true };
+  }
+
   const sb = await supabaseServer();
   const { data, error } = await sb
     .from("phone_otp_challenges")
