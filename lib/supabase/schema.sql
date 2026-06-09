@@ -198,6 +198,34 @@ create table if not exists addresses (
 create index if not exists idx_addresses_user on addresses (user_id);
 
 -- =========================================================================
+-- Checkout phone verification (WhatsApp OTP). See migration 023.
+-- =========================================================================
+
+create table if not exists verified_phones (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null,
+  phone text not null,
+  verified_at timestamptz not null default now(),
+  unique (user_id, phone)
+);
+
+create index if not exists idx_verified_phones_user on verified_phones (user_id);
+
+create table if not exists phone_otp_challenges (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null,
+  phone text not null,
+  code_hash text not null,
+  expires_at timestamptz not null,
+  attempts int not null default 0,
+  consumed_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_phone_otp_user_phone
+  on phone_otp_challenges (user_id, phone, created_at desc);
+
+-- =========================================================================
 -- Bank accounts — admin-configured; referenced by sellers, payouts, B2B.
 -- =========================================================================
 
