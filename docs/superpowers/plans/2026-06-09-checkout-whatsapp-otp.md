@@ -28,7 +28,7 @@
 **Create:**
 - `lib/phone.ts` — `normalizeIndianPhone()` (single source of truth for E.164 normalization).
 - `lib/otp/code.ts` — `generateOtpCode()`, `hashOtpCode()`, `verifyOtpHash()` (pure crypto helpers).
-- `lib/otp/msg91-whatsapp.ts` — `sendWhatsappOtp()` (WhatsApp delivery + `OTP_MOCK`).
+- `lib/otp/whatsapp.ts` — `sendWhatsappOtp()` (Meta WhatsApp Cloud API delivery + `OTP_MOCK`).
 - `features/checkout/phone.ts` — server module: `isPhoneVerified`, `createChallenge`, `verifyChallenge`, `listVerifiedPhones`.
 - `app/api/checkout/phone/send-otp/route.ts` — POST send.
 - `app/api/checkout/phone/verify-otp/route.ts` — POST verify.
@@ -307,87 +307,95 @@ git commit -m "feat(checkout): OTP code generation + HMAC hashing helpers"
 
 ---
 
-## Task 4: MSG91 WhatsApp sender
+## Task 4: Meta WhatsApp Cloud API sender
 
 **Files:**
-- Create: `lib/otp/msg91-whatsapp.ts`
+- Create: `lib/otp/whatsapp.ts`
 
-This wraps MSG91's WhatsApp send. It has no automated test (it is a thin network
+Calls the Meta WhatsApp Cloud API (Graph API) **directly** with your own app's
+credentials — no third-party provider. It has no automated test (thin network
 adapter gated by env); it is exercised end-to-end in mock mode by Task 10.
 
 - [ ] **Step 1: Write the implementation**
 
-`lib/otp/msg91-whatsapp.ts`:
+`lib/otp/whatsapp.ts`:
 ```ts
 import "server-only";
 
-// Delivers a 6-digit OTP to a phone over WhatsApp via MSG91's WhatsApp API.
+// Delivers a 6-digit OTP to a phone over WhatsApp via the Meta WhatsApp Cloud
+// API (graph.facebook.com), using an approved "authentication"-category template.
 //
 // In OTP_MOCK mode (local/CI, or before the production WhatsApp template is
 // approved) this is a no-op that reports success — the rest of the flow runs
 // unchanged and the e2e suite uses the fixed mock code from features/checkout/phone.ts.
 //
 // Env:
-//   OTP_MOCK=1                          — skip the real send
-//   MSG91_AUTH_KEY                      — MSG91 account auth key
-//   MSG91_WHATSAPP_INTEGRATED_NUMBER    — the WABA sender number
-//   MSG91_WHATSAPP_TEMPLATE             — approved "authentication" template name
+//   OTP_MOCK=1                  — skip the real send
+//   WHATSAPP_PHONE_NUMBER_ID    — the Cloud API phone-number ID (the sender)
+//   WHATSAPP_ACCESS_TOKEN       — a System User / permanent access token
+//   WHATSAPP_OTP_TEMPLATE       — approved authentication template name
+//   WHATSAPP_TEMPLATE_LANG      — template language code (default "en")
+//   WHATSAPP_GRAPH_VERSION      — Graph API version (default "v21.0")
 export type SendResult = { ok: true } | { ok: false; reason: string };
 
 export async function sendWhatsappOtp(phoneE164: string, code: string): Promise<SendResult> {
   if (process.env.OTP_MOCK === "1") return { ok: true };
 
-  const authKey = process.env.MSG91_AUTH_KEY;
-  const integratedNumber = process.env.MSG91_WHATSAPP_INTEGRATED_NUMBER;
-  const template = process.env.MSG91_WHATSAPP_TEMPLATE;
-  if (!authKey || !integratedNumber || !template) {
-    return { ok: false, reason: "msg91_not_configured" };
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
+  const template = process.env.WHATSAPP_OTP_TEMPLATE;
+  const lang = process.env.WHATSAPP_TEMPLATE_LANG ?? "en";
+  const version = process.env.WHATSAPP_GRAPH_VERSION ?? "v21.0";
+  if (!phoneNumberId || !accessToken || !template) {
+    return { ok: false, reason: "whatsapp_not_configured" };
   }
 
-  // MSG91 WhatsApp wants the number without the leading "+".
+  // Meta Cloud API wants the recipient as digits only (no leading "+").
   const to = phoneE164.replace(/^\+/, "");
 
   try {
-    const res = await fetch("https://control.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/bulk/", {
+    const res = await fetch(`https://graph.facebook.com/${version}/${phoneNumberId}/messages`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", authkey: authKey },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`
+      },
       body: JSON.stringify({
-        integrated_number: integratedNumber,
-        content_type: "template",
-        payload: {
-          messaging_product: "whatsapp",
-          type: "template",
-          template: {
-            name: template,
-            language: { code: "en", policy: "deterministic" },
-            // The authentication template's body + copy-code button both take
-            // the code as their variable. Adjust component shape to match the
-            // exact template approved in MSG91 if it differs.
-            to_and_components: [
-              {
-                to: [to],
-                components: {
-                  body_1: { type: "text", value: code },
-                  button_1: { subtype: "url", type: "text", value: code }
-                }
-              }
-            ]
-          }
+        messaging_product: "whatsapp",
+        to,
+        type: "template",
+        template: {
+          name: template,
+          language: { code: lang },
+          // Authentication template: the body shows the code, and the
+          // one-time-password (copy-code) button carries the same code.
+          // Reconcile this shape with the EXACT template you got approved if
+          // it differs (e.g. a plain template without the OTP button would
+          // drop the second component).
+          components: [
+            { type: "body", parameters: [{ type: "text", text: code }] },
+            {
+              type: "button",
+              sub_type: "url",
+              index: "0",
+              parameters: [{ type: "text", text: code }]
+            }
+          ]
         }
       })
     });
-    if (!res.ok) return { ok: false, reason: `msg91_http_${res.status}` };
+    if (!res.ok) return { ok: false, reason: `whatsapp_http_${res.status}` };
     return { ok: true };
   } catch {
-    return { ok: false, reason: "msg91_network_error" };
+    return { ok: false, reason: "whatsapp_network_error" };
   }
 }
 ```
 
-> Note for the implementer: the exact `payload`/`components` shape depends on the
-> template approved in your MSG91 WhatsApp dashboard. The `OTP_MOCK` path is what
-> the tests rely on; the live path must be reconciled with the real template
-> before go-live (a production prerequisite already called out in the spec).
+> Note for the implementer: the exact `components` shape depends on the template
+> approved in your Meta WhatsApp Manager. The `OTP_MOCK` path is what the tests
+> rely on; the live path must be reconciled with the real template before go-live
+> (a production prerequisite already called out in the spec).
 
 - [ ] **Step 2: Typecheck**
 
@@ -397,8 +405,8 @@ Expected: no errors.
 - [ ] **Step 3: Commit**
 
 ```bash
-git add lib/otp/msg91-whatsapp.ts
-git commit -m "feat(checkout): MSG91 WhatsApp OTP sender with OTP_MOCK mode"
+git add lib/otp/whatsapp.ts
+git commit -m "feat(checkout): Meta WhatsApp Cloud API OTP sender with OTP_MOCK mode"
 ```
 
 ---
@@ -419,7 +427,7 @@ import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
 import { normalizeIndianPhone } from "@/lib/phone";
 import { generateOtpCode, hashOtpCode, verifyOtpHash } from "@/lib/otp/code";
-import { sendWhatsappOtp } from "@/lib/otp/msg91-whatsapp";
+import { sendWhatsappOtp } from "@/lib/otp/whatsapp";
 
 const OTP_TTL_MIN = 10;
 const MAX_ATTEMPTS = 5;
@@ -948,14 +956,16 @@ git commit -m "feat(checkout): WhatsApp OTP gate in address step"
 
 Append to `.env.local.example`:
 ```bash
-# --- Checkout phone verification (WhatsApp OTP via MSG91) ---
+# --- Checkout phone verification (WhatsApp OTP via Meta Cloud API) ---
 # Set OTP_MOCK=1 in local/CI to skip real WhatsApp sends and accept code 123456.
 OTP_MOCK=1
 # Required when OTP_MOCK is not set (production):
 OTP_HMAC_SECRET=
-MSG91_AUTH_KEY=
-MSG91_WHATSAPP_INTEGRATED_NUMBER=
-MSG91_WHATSAPP_TEMPLATE=
+WHATSAPP_PHONE_NUMBER_ID=
+WHATSAPP_ACCESS_TOKEN=
+WHATSAPP_OTP_TEMPLATE=
+WHATSAPP_TEMPLATE_LANG=en
+WHATSAPP_GRAPH_VERSION=v21.0
 ```
 
 > The implementer must also set `OTP_HMAC_SECRET` (any random string) in the
@@ -985,50 +995,55 @@ canonical test code without a real WhatsApp round-trip. Add, at the very top of
 `tests/e2e/checkout-otp.spec.ts`:
 ```ts
 import { expect, test } from "@playwright/test";
-import { storageStatePath } from "./helpers/auth";
+import { loginAs } from "./helpers/auth";
 
-// Runs in mock mode (OTP_MOCK=1, code 123456). Verifies the server gate directly
-// via the API — independent of UI selectors that may shift.
-test.use({ storageState: storageStatePath("customer") });
-
+// Self-contained (logs in within each test) — run with --project=chromium-mobile,
+// matching the other mobile specs. Uses page.request so calls carry the logged-in
+// session cookies. Verifies the server gate directly via the API.
+//
+// Requires: migration 023 applied to the linked Supabase project, the seeded
+// customer test user, and OTP_MOCK=1 + OTP_HMAC_SECRET set in the dev server env.
 test.describe("checkout phone OTP gate", () => {
-  test("verify-otp accepts the mock code and records the number", async ({ request }) => {
+  test("verify-otp accepts the mock code and records the number", async ({ page }) => {
+    await loginAs(page, "customer");
     const phone = "+919876500001";
-    const verify = await request.post("/api/checkout/phone/verify-otp", {
+
+    const verify = await page.request.post("/api/checkout/phone/verify-otp", {
       data: { phone, code: "123456" }
     });
     expect(verify.ok()).toBeTruthy();
     expect((await verify.json()).ok).toBe(true);
 
     // Re-verifying the same number is idempotent (still ok).
-    const again = await request.post("/api/checkout/phone/verify-otp", {
+    const again = await page.request.post("/api/checkout/phone/verify-otp", {
       data: { phone, code: "123456" }
     });
     expect((await again.json()).ok).toBe(true);
   });
 
-  test("verify-otp rejects a wrong code", async ({ request }) => {
-    const res = await request.post("/api/checkout/phone/verify-otp", {
+  test("verify-otp rejects a wrong code", async ({ page }) => {
+    await loginAs(page, "customer");
+    const res = await page.request.post("/api/checkout/phone/verify-otp", {
       data: { phone: "+919876500002", code: "000000" }
     });
-    const body = await res.json();
-    expect(body.ok).toBe(false);
+    expect((await res.json()).ok).toBe(false);
   });
 });
 ```
 
-> This test uses the `chromium`-style `storageState` helper used by
-> `customer.spec.ts`. If the storage-state `setup` login is failing in your
-> environment (a known issue), run it with `--project=chromium-mobile` and adapt
-> the login the way the other mobile specs do, OR run the full suite per the
-> project's standard e2e command.
+> This follows the self-contained `--project=chromium-mobile` pattern (logs in
+> per test via `loginAs`), NOT the `storageState`/`setup` pattern — the mobile
+> project has no setup dependency and the setup login is known to time out. It
+> uses `page.request` (shares the logged-in cookies), not the standalone
+> `request` fixture (which would be unauthenticated).
 
 - [ ] **Step 4: Run the e2e test**
 
 Ensure `OTP_MOCK=1` and `OTP_HMAC_SECRET=anything` are set in `.env.local`, the
-dev server can start, and migration 023 has been applied. Then:
+dev server can start, the seeded customer test user exists, and migration 023 has
+been applied. Then:
 
-Run: `npx playwright test tests/e2e/checkout-otp.spec.ts`
+Run: `npx playwright test tests/e2e/checkout-otp.spec.ts --project=chromium-mobile`
 Expected: PASS (2 passed). The wrong-code case returns `{ ok: false }`; the mock
 code returns `{ ok: true }`.
 
@@ -1050,12 +1065,12 @@ git commit -m "test(checkout): mock-mode OTP gate e2e + env docs"
 - [ ] `npm run typecheck` clean.
 - [ ] `npm run lint` clean.
 - [ ] `npx playwright test tests/e2e/phone-normalize.spec.ts tests/e2e/otp-code.spec.ts --project=chromium-mobile` passes.
-- [ ] `npx playwright test tests/e2e/checkout-otp.spec.ts` passes (mock mode).
+- [ ] `npx playwright test tests/e2e/checkout-otp.spec.ts --project=chromium-mobile` passes (mock mode).
 - [ ] Manual smoke (mock mode): add an address with an unverified number → checkout → "Continue to payment" is disabled → send code → enter `123456` → button unlocks → order places. Add a second order with the same number → no gate shown.
 - [ ] Confirm both cart checkout and `?buy_now=` checkout show the gate (both use `AddressStep`).
 
 ## Production go-live checklist (out of band — not part of this build)
 
-- [ ] Meta-verified WhatsApp Business Account + approved "authentication" template in MSG91.
-- [ ] Set `OTP_MOCK` to unset/`0`, and set `OTP_HMAC_SECRET`, `MSG91_AUTH_KEY`, `MSG91_WHATSAPP_INTEGRATED_NUMBER`, `MSG91_WHATSAPP_TEMPLATE` in Vercel env.
-- [ ] Reconcile the `sendWhatsappOtp` payload/components with the exact approved template.
+- [ ] Meta-verified WhatsApp Business Account + approved "authentication" template in Meta WhatsApp Manager; a permanent (System User) access token.
+- [ ] Set `OTP_MOCK` to unset/`0`, and set `OTP_HMAC_SECRET`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_OTP_TEMPLATE`, `WHATSAPP_TEMPLATE_LANG`, `WHATSAPP_GRAPH_VERSION` in Vercel env.
+- [ ] Reconcile the `sendWhatsappOtp` components with the exact approved template.

@@ -22,7 +22,7 @@ has verified a given number, they are never asked to verify that number again.
 **In scope**
 - B2C checkout: both the cart checkout (`createOrderFromCart`) and buy-now
   checkout (`createBuyNowOrder`).
-- OTP delivery over **WhatsApp only**, via MSG91 (WhatsApp Business API).
+- OTP delivery over **WhatsApp only**, via the **Meta WhatsApp Cloud API** directly (no third-party provider).
 - Verify **all** orders (COD and prepaid), not just COD.
 - Per-user "verify a number once, forever" — no re-verification of a number the
   same user already verified.
@@ -39,8 +39,8 @@ has verified a given number, they are never asked to verify that number again.
 
 | Decision | Choice | Rationale |
 |---|---|---|
-| Channel | WhatsApp only (MSG91) | User choice. Better UX (copy-code button), cheaper per message, no DLT. |
-| OTP lifecycle | **Self-managed** (we generate/store/verify) | We deliver via a WhatsApp template, not MSG91's SMS-OTP product, so we own code generation, hashing, expiry, and attempt limits. Provider-robust. |
+| Channel | WhatsApp only (Meta Cloud API, direct) | User choice. Better UX (copy-code button), cheaper per message, no DLT. Uses the user's own Meta app credentials. |
+| OTP lifecycle | **Self-managed** (we generate/store/verify) | We deliver via a WhatsApp template through the Cloud API, so we own code generation, hashing, expiry, and attempt limits. |
 | Which orders | All orders | User choice. Maximum assurance. |
 | Re-verification | Once per (user, number), forever | User choice. Cheapest, lowest friction. |
 | `verified_phones` keying | Per-user `(user_id, phone)` | A user cannot skip OTP by typing a number another user verified. |
@@ -51,7 +51,8 @@ has verified a given number, they are never asked to verify that number again.
 WhatsApp-only cannot send a real code in production until:
 1. A **WhatsApp Business Account (WABA)** is verified through Meta Business.
 2. An **approved "authentication"-category template** (with the copy-code button)
-   exists on the MSG91 WABA, with a variable slot for the 6-digit code.
+   exists in Meta WhatsApp Manager, with a variable slot for the 6-digit code,
+   plus a permanent (System User) access token and the phone-number ID.
 
 The build does **not** wait on these. An `OTP_MOCK=1` environment mode makes
 `send-otp` a no-op and `verify-otp` accept the fixed code `123456`, so the full
@@ -108,11 +109,13 @@ identically on verify-write, on the placement-time comparison, and anywhere the
 two are compared. (Normalization mismatch is the classic bug in this feature —
 `validateAddress` currently stores raw phones with spaces/dashes allowed.)
 
-### `lib/otp/msg91-whatsapp.ts`
+### `lib/otp/whatsapp.ts`
 Thin server-only wrapper that sends a WhatsApp template message containing the
-code via MSG91. Env: `MSG91_AUTH_KEY`, `MSG91_WHATSAPP_TEMPLATE` (template name),
-`MSG91_WHATSAPP_INTEGRATED_NUMBER` (sender), `OTP_HMAC_SECRET`. Honors
-`OTP_MOCK=1` (returns success without calling MSG91). Exposes
+code via the Meta WhatsApp Cloud API (`graph.facebook.com`). Env:
+`WHATSAPP_PHONE_NUMBER_ID` (sender), `WHATSAPP_ACCESS_TOKEN`,
+`WHATSAPP_OTP_TEMPLATE` (template name), `WHATSAPP_TEMPLATE_LANG`,
+`WHATSAPP_GRAPH_VERSION`, `OTP_HMAC_SECRET`. Honors `OTP_MOCK=1` (returns success
+without calling Meta). Exposes
 `sendWhatsappOtp(phone, code)`.
 
 ### `features/checkout/phone.ts` (server-only)
@@ -171,7 +174,7 @@ too — otherwise buy-now users hit a server rejection with no OTP prompt.
 - Expired challenge → `expired`, offer resend.
 - Attempts exceeded → `too_many_attempts`, force a new send.
 - Send throttled → `throttled`, friendly "try again shortly" copy.
-- MSG91 send failure → surface a retryable error; do not mark anything verified.
+- WhatsApp (Meta) send failure → surface a retryable error; do not mark anything verified.
 - All copy follows the design system (no emoji, sentence case, danger/success tokens).
 
 ## Testing
@@ -190,3 +193,10 @@ too — otherwise buy-now users hit a server rejection with no OTP prompt.
 - Per-user keying (vs global) accepted.
 - TS-layer enforcement (vs Postgres RPC) accepted for this threat model.
 - Phone login/signup explicitly dropped.
+- **Anon-key bypass consciously accepted.** RLS is off app-wide (schema.sql:631),
+  so a client holding the public anon key could `insert` directly into
+  `verified_phones` and skip OTP. This matches the existing app posture and the
+  TS-enforcement decision. The realistic threat here is ordinary customers placing
+  fake/unreachable COD orders through the normal UI — which the gate still
+  mitigates. Hardening (RLS suite, or moving the gate into the `place_order` RPC)
+  is deferred with the rest of the app's RLS work, not added for this feature.
