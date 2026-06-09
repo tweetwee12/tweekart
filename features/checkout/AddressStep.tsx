@@ -3,6 +3,9 @@ import { useEffect, useState } from "react";
 import { Plus, ArrowRight } from "lucide-react";
 import type { Address } from "@/features/addresses/types";
 import { validateAddress } from "@/features/addresses/types";
+import { PhoneVerifyGate } from "./PhoneVerifyGate";
+
+type AddressView = Address & { phone_verified?: boolean };
 
 export function AddressStep({
   selectedId,
@@ -13,8 +16,11 @@ export function AddressStep({
   onSelect: (id: string) => void;
   onContinue: () => void;
 }) {
-  const [addresses, setAddresses] = useState<Address[] | null>(null);
+  const [addresses, setAddresses] = useState<AddressView[] | null>(null);
   const [adding, setAdding] = useState(false);
+  // Numbers verified during this checkout session (the addresses list only
+  // refetches on add). Keyed by the raw address phone string.
+  const [justVerified, setJustVerified] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     void (async () => {
@@ -37,41 +43,58 @@ export function AddressStep({
     })();
   }
 
+  const selected = addresses?.find(a => a.id === selectedId) ?? null;
+  const selectedVerified =
+    !!selected && (selected.phone_verified === true || justVerified.has(selected.phone));
+
   return (
     <Card title="Delivery address">
       {addresses === null && <div className="text-sm text-ink-500">Loading addresses…</div>}
       {addresses?.map(a => {
         const checked = selectedId === a.id;
+        const verified = a.phone_verified === true || justVerified.has(a.phone);
         return (
-          <label
-            key={a.id}
-            className={`flex gap-3 p-3.5 rounded-md mb-2.5 cursor-pointer ${
-              checked ? "border-2 border-orange-500 bg-orange-50" : "border border-ink-200 bg-white"
-            }`}
-          >
-            <input
-              type="radio"
-              name="address"
-              checked={checked}
-              onChange={() => onSelect(a.id)}
-              className="mt-1 accent-[var(--tk-orange-500)]"
-            />
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-sm">{a.label}</span>
-                {a.is_default && (
-                  <span className="bg-success-50 text-success-700 text-[10px] font-bold px-2 py-0.5 rounded-pill">
-                    DEFAULT
-                  </span>
-                )}
+          <div key={a.id}>
+            <label
+              className={`flex gap-3 p-3.5 rounded-md mb-2.5 cursor-pointer ${
+                checked ? "border-2 border-orange-500 bg-orange-50" : "border border-ink-200 bg-white"
+              }`}
+            >
+              <input
+                type="radio"
+                name="address"
+                checked={checked}
+                onChange={() => onSelect(a.id)}
+                className="mt-1 accent-[var(--tk-orange-500)]"
+              />
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-sm">{a.label}</span>
+                  {a.is_default && (
+                    <span className="bg-success-50 text-success-700 text-[10px] font-bold px-2 py-0.5 rounded-pill">
+                      DEFAULT
+                    </span>
+                  )}
+                  {verified && (
+                    <span className="bg-success-50 text-success-700 text-[10px] font-bold px-2 py-0.5 rounded-pill">
+                      VERIFIED
+                    </span>
+                  )}
+                </div>
+                <div className="text-[13px] text-ink-600 mt-1 leading-snug">
+                  {a.name} · {a.line1}
+                  {a.line2 ? `, ${a.line2}` : ""}, {a.city}, {a.state} {a.pincode}
+                </div>
+                <div className="text-[12px] text-ink-500 mt-1">{a.phone}</div>
               </div>
-              <div className="text-[13px] text-ink-600 mt-1 leading-snug">
-                {a.name} · {a.line1}
-                {a.line2 ? `, ${a.line2}` : ""}, {a.city}, {a.state} {a.pincode}
-              </div>
-              <div className="text-[12px] text-ink-500 mt-1">{a.phone}</div>
-            </div>
-          </label>
+            </label>
+            {checked && !verified && (
+              <PhoneVerifyGate
+                phone={a.phone}
+                onVerified={() => setJustVerified(s => new Set(s).add(a.phone))}
+              />
+            )}
+          </div>
         );
       })}
 
@@ -90,11 +113,11 @@ export function AddressStep({
       <button
         type="button"
         onClick={onContinue}
-        disabled={!selectedId}
+        disabled={!selectedId || !selectedVerified}
         className="mt-5 h-12 px-5 rounded-md bg-orange-500 text-white font-semibold shadow-orange disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2 hover:bg-orange-600 transition-colors"
       >
-        Continue to payment
-        <ArrowRight size={16} strokeWidth={1.75} />
+        {selectedVerified ? "Continue to payment" : "Verify your number to continue"}
+        {selectedVerified && <ArrowRight size={16} strokeWidth={1.75} />}
       </button>
     </Card>
   );
