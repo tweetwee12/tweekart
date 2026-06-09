@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { getAuthUserId } from "@/features/cart/server";
-import { createAddress, listAddresses } from "@/features/addresses/server";
+import { createAddress, listAddressesWithVerification } from "@/features/addresses/server";
 import { validateAddress } from "@/features/addresses/types";
 
 export async function GET() {
   const userId = await getAuthUserId();
   if (!userId) return NextResponse.json({ items: [] }, { status: 401 });
-  return NextResponse.json({ items: await listAddresses(userId) });
+  return NextResponse.json({ items: await listAddressesWithVerification(userId) });
 }
 
 export async function POST(req: Request) {

@@ -1,6 +1,18 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
+import { listVerifiedPhones } from "@/features/checkout/phone";
+import { normalizeIndianPhone } from "@/lib/phone";
 import type { Address, AddressDraft } from "./types";
+
+export type AddressWithVerification = Address & { phone_verified: boolean };
+
+export async function listAddressesWithVerification(userId: string): Promise<AddressWithVerification[]> {
+  const [addresses, verified] = await Promise.all([listAddresses(userId), listVerifiedPhones(userId)]);
+  return addresses.map((a) => {
+    const normalized = normalizeIndianPhone(a.phone);
+    return { ...a, phone_verified: normalized != null && verified.has(normalized) };
+  });
+}
 
 export async function listAddresses(userId: string): Promise<Address[]> {
   const sb = await supabaseServer();
