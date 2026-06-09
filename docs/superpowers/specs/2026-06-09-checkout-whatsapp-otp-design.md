@@ -74,8 +74,10 @@ numbered migration in `lib/supabase/migrations/`). Migrations are applied
 | `verified_at` | timestamptz | default `now()` |
 | | | `unique (user_id, phone)` |
 
-RLS: a user may `select` / `insert` only rows where `user_id = auth.uid()`.
-Writes from server code use the user-scoped client so RLS applies.
+**No RLS** — this codebase disables RLS on every table (schema.sql:627-644) and
+isolates users via explicit `.eq("user_id", userId)` filtering in server-only
+modules. These tables follow the same convention: created with RLS off (Postgres
+default), never queried from the browser, always filtered by `user_id`.
 
 ### `phone_otp_challenges`
 | column | type | notes |
@@ -89,8 +91,9 @@ Writes from server code use the user-scoped client so RLS applies.
 | `consumed_at` | timestamptz null | set when a correct code is accepted |
 | `created_at` | timestamptz | default `now()`; also used for send throttling |
 
-RLS: own rows only. `code_hash` is never returned to the client (server reads it
-via the user-scoped client; the column is simply never selected into a response).
+No RLS (same convention as above). `code_hash` is an HMAC (not the plaintext
+code), is never selected into any API response, and the table is only ever read
+from server-only code filtered by `user_id`.
 
 Index: `(user_id, phone, created_at desc)` for "latest live challenge" lookups
 and for counting recent sends.
