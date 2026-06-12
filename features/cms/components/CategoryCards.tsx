@@ -35,6 +35,40 @@ function cleanCategoryHref(href: string): string {
   return m ? `/category/${m[1]}` : href;
 }
 
+type Card = CategoryCardsPayload["cards"][0];
+
+function CategoryCard({ c }: { c: Card }) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const iconName = CATEGORY_ICON_MAP[c.slug] ?? c.icon;
+  const Icon = ((Icons as unknown) as Record<string, LucideIcon>)[iconName] ?? Icons.Package;
+
+  return (
+    <Link
+      href={cleanCategoryHref(c.href)}
+      className="snap-start shrink-0 w-[120px] md:w-[150px] flex flex-col items-center gap-2 group"
+    >
+      <div
+        className="w-full aspect-[4/5] overflow-hidden bg-orange-50 flex items-center justify-center transition-transform duration-[180ms] group-hover:-translate-y-0.5 group-hover:shadow-md"
+        style={{ borderRadius: "9999px 9999px 14px 14px" }}
+      >
+        {c.image_url && !imgFailed ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={c.image_url}
+            alt={c.name}
+            className="w-full h-full object-cover"
+            loading="lazy"
+            onError={() => setImgFailed(true)}
+          />
+        ) : (
+          <Icon size={36} strokeWidth={1.5} className="text-orange-600" />
+        )}
+      </div>
+      <span className="text-[13px] font-semibold text-center text-ink-900">{c.name}</span>
+    </Link>
+  );
+}
+
 export function CategoryCards({ p }: { p: CategoryCardsPayload }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [atStart, setAtStart] = useState(true);
@@ -68,35 +102,7 @@ export function CategoryCards({ p }: { p: CategoryCardsPayload }) {
           onScroll={sync}
           className="flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory scroll-smooth [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
         >
-          {p.cards.map(c => {
-            const iconName = CATEGORY_ICON_MAP[c.slug] ?? c.icon;
-            const Icon = ((Icons as unknown) as Record<string, LucideIcon>)[iconName] ?? Icons.Package;
-            return (
-              <Link
-                key={c.slug}
-                href={cleanCategoryHref(c.href)}
-                className="snap-start shrink-0 w-[120px] md:w-[150px] flex flex-col items-center gap-2 group"
-              >
-                <div
-                  className="w-full aspect-[4/5] overflow-hidden bg-orange-50 flex items-center justify-center transition-transform duration-[180ms] group-hover:-translate-y-0.5 group-hover:shadow-md"
-                  style={{ borderRadius: "9999px 9999px 14px 14px" }}
-                >
-                  {c.image_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={c.image_url}
-                      alt={c.name}
-                      className="w-full h-full object-cover"
-                      loading="lazy"
-                    />
-                  ) : (
-                    <Icon size={36} strokeWidth={1.5} className="text-orange-600" />
-                  )}
-                </div>
-                <span className="text-[13px] font-semibold text-center text-ink-900">{c.name}</span>
-              </Link>
-            );
-          })}
+          {p.cards.map(c => <CategoryCard key={c.slug} c={c} />)}
         </div>
 
         {/* Arrow controls — desktop only; mobile swipes the track directly. */}
