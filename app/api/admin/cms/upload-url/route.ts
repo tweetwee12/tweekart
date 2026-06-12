@@ -30,7 +30,9 @@ export async function POST(req: Request) {
   }
 
   const ext = filename.split(".").pop()?.toLowerCase() ?? "jpg";
-  const key = `cms/hero/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const FOLDERS = ["hero", "categories"] as const;
+  const folder = FOLDERS.includes(body?.folder) ? (body.folder as string) : "hero";
+  const key = `cms/${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
 
   try {
     const { upload_url, public_url } = await presignUpload("public", key, contentType);
