@@ -8,6 +8,25 @@ import type { CategoryCardsPayload } from "../types";
 
 type LucideIcon = React.ComponentType<{ size?: number; strokeWidth?: number; className?: string }>;
 
+// Best-fit lucide icon for each category slug. Takes precedence over the icon
+// name stored in the CMS payload so icons stay accurate independent of DB state.
+const CATEGORY_ICON_MAP: Record<string, string> = {
+  "graphics-card":     "Microchip",
+  "printer-scanner":   "Printer",
+  "cctv":              "Cctv",
+  "cabinet":           "PcCase",
+  "monitor":           "Monitor",
+  "accessories":       "Package",
+  "keyboard-mouse":    "Keyboard",
+  "projector":         "Projector",
+  "pen":               "Pen",
+  "ram":               "MemoryStick",
+  "power-supply":      "PlugZap",
+  "hdd-ssd":           "HardDrive",
+  "motherboard":       "CircuitBoard",
+  "speaker-headphone": "Headphones",
+};
+
 // CMS payloads still store legacy "/products?category=slug" hrefs. Rewrite them
 // to the clean "/category/slug" URL so internal links hit the canonical route
 // directly instead of bouncing through the 308 redirect.
@@ -50,7 +69,8 @@ export function CategoryCards({ p }: { p: CategoryCardsPayload }) {
           className="flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory scroll-smooth [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
         >
           {p.cards.map(c => {
-            const Icon = ((Icons as unknown) as Record<string, LucideIcon>)[c.icon] ?? Icons.Package;
+            const iconName = CATEGORY_ICON_MAP[c.slug] ?? c.icon;
+            const Icon = ((Icons as unknown) as Record<string, LucideIcon>)[iconName] ?? Icons.Package;
             return (
               <Link
                 key={c.slug}
