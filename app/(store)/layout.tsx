@@ -5,6 +5,7 @@ import { CartDrawer } from "@/features/cart/components/CartDrawer";
 import { LoginCartMerge } from "@/features/cart/components/LoginCartMerge";
 import { getAuthUserId } from "@/features/cart/server";
 import { WishlistProvider } from "@/features/wishlist/WishlistContext";
+import { ConfettiEffect } from "@/components/ConfettiEffect";
 
 export default async function StoreLayout({ children }: { children: React.ReactNode }) {
   const userId = await getAuthUserId();
@@ -17,6 +18,7 @@ export default async function StoreLayout({ children }: { children: React.ReactN
         <Footer />
         <CartDrawer />
         <LoginCartMerge />
+        <ConfettiEffect />
       </WishlistProvider>
     </CartProvider>
   );
