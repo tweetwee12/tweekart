@@ -4,6 +4,7 @@ import "server-only";
 // so existing importers of `@/features/admin/server` keep working unchanged.
 // Each sub-module owns one admin concern (dashboard, products, orders, …).
 export * from "./dashboard";
+export * from "./analytics";
 export * from "./products";
 export * from "./sellers";
 export * from "./orders";

@@ -1,6 +1,7 @@
 import "./globals.css";
 import type { Metadata } from "next";
 import { GoogleAnalytics } from "@next/third-parties/google";
+import { PageTracker } from "@/features/analytics/PageTracker";
 import { SITE_URL, SITE_NAME } from "@/lib/seo";
 
 // GA4 measurement ID (e.g. "G-XXXXXXXXXX"). Set in Vercel env; analytics is
@@ -35,7 +36,10 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        {children}
+        <PageTracker />
+      </body>
       {GA_ID ? <GoogleAnalytics gaId={GA_ID} /> : null}
     </html>
   );
