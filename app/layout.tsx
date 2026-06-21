@@ -1,6 +1,11 @@
 import "./globals.css";
 import type { Metadata } from "next";
+import { GoogleAnalytics } from "@next/third-parties/google";
 import { SITE_URL, SITE_NAME } from "@/lib/seo";
+
+// GA4 measurement ID (e.g. "G-XXXXXXXXXX"). Set in Vercel env; analytics is
+// inert when unset, so local/preview builds don't pollute production data.
+const GA_ID = process.env.NEXT_PUBLIC_GA_ID;
 
 const DESCRIPTION =
   "India's marketplace for new and refurbished electronics — laptops, phones, and audio. Tested, certified, warrantied, with easy returns and cash on delivery.";
@@ -31,6 +36,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <body>{children}</body>
+      {GA_ID ? <GoogleAnalytics gaId={GA_ID} /> : null}
     </html>
   );
 }
