@@ -225,22 +225,22 @@ function CheckoutInner() {
 
   return (
     <main className="bg-[var(--bg-page)] min-h-[calc(100vh-200px)]">
-      <div className="max-w-[1200px] mx-auto px-4 md:px-6 py-7">
+      <div className="max-w-[1200px] mx-auto px-4 md:px-6 pt-4 md:pt-7 pb-8">
         <Link
           href="/products"
-          className="text-[13px] font-semibold text-ink-600 hover:text-orange-600 inline-flex items-center gap-1 mb-3.5"
+          className="hidden md:inline-flex text-[13px] font-semibold text-ink-600 hover:text-orange-600 items-center gap-1 mb-3.5"
         >
           <ArrowLeft size={14} strokeWidth={1.75} /> Back to shopping
         </Link>
 
         <CheckoutStepper step={step} />
 
-        <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr] gap-7 items-start">
-          <div className="space-y-5">
+        <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr] gap-5 lg:gap-7 items-start">
+          <div className="space-y-5 order-2 lg:order-1">
             <IssuesPanel issues={issues} lookup={nameLookup} />
 
             {step === 1 && (
-              <section className="bg-white border border-ink-200 rounded-xl p-6">
+              <section className="bg-white border border-ink-200 rounded-xl p-5 md:p-6">
                 <h2 className="font-display font-extrabold text-lg mb-4">
                   {isBuyNow ? "Buy now" : "Review your cart"}
                 </h2>
@@ -311,7 +311,7 @@ function CheckoutInner() {
                   type="button"
                   onClick={() => setStep(2)}
                   disabled={!reval?.valid}
-                  className="mt-5 h-12 px-5 rounded-md bg-orange-500 text-white font-semibold shadow-orange disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2 hover:bg-orange-600"
+                  className="mt-5 h-12 px-5 rounded-md bg-orange-500 text-white font-semibold shadow-orange disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 hover:bg-orange-600 w-full md:w-auto"
                 >
                   {reval?.valid ? "Continue to address" : "Resolve cart issues to continue"}
                   {reval?.valid && <ArrowRight size={16} strokeWidth={1.75} />}
@@ -348,7 +348,7 @@ function CheckoutInner() {
             )}
           </div>
 
-          <CheckoutOrderSummary items={summaryItems} totals={totals} />
+          <CheckoutOrderSummary items={summaryItems} totals={totals} className="order-1 lg:order-2" />
         </div>
       </div>
     </main>

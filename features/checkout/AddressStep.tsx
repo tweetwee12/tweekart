@@ -114,7 +114,7 @@ export function AddressStep({
         type="button"
         onClick={onContinue}
         disabled={!selectedId || !selectedVerified}
-        className="mt-5 h-12 px-5 rounded-md bg-orange-500 text-white font-semibold shadow-orange disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2 hover:bg-orange-600 transition-colors"
+        className="mt-5 h-12 px-5 rounded-md bg-orange-500 text-white font-semibold shadow-orange disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 hover:bg-orange-600 transition-colors w-full md:w-auto"
       >
         {selectedVerified ? "Continue to payment" : "Verify your number to continue"}
         {selectedVerified && <ArrowRight size={16} strokeWidth={1.75} />}
@@ -235,7 +235,7 @@ function input(hasError: boolean) {
 
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="bg-white border border-ink-200 rounded-xl p-6">
+    <section className="bg-white border border-ink-200 rounded-xl p-5 md:p-6">
       <h2 className="font-display font-extrabold text-lg mb-4">{title}</h2>
       {children}
     </section>

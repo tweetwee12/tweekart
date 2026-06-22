@@ -16,7 +16,7 @@ type Props = {
 
 export function PaymentStep({ selected, onSelect, codEligible, codReason, total, pending, onBack, onPlace }: Props) {
   return (
-    <section className="bg-white border border-ink-200 rounded-xl p-6">
+    <section className="bg-white border border-ink-200 rounded-xl p-5 md:p-6">
       <h2 className="font-display font-extrabold text-lg mb-4">Payment method</h2>
 
       <MethodOption
