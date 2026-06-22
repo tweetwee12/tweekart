@@ -2,10 +2,11 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { ProductCard } from "@/features/products/components/ProductCard";
 import { listProductsByTag } from "@/features/products/queries";
+import { ProductScroller } from "./ProductScroller";
 import type { ProductRowPayload } from "../types";
 
 export async function ProductRow({ p }: { p: ProductRowPayload }) {
-  const products = await listProductsByTag(p.tag, 5);
+  const products = await listProductsByTag(p.tag, 12);
   if (products.length === 0) return null;
 
   return (
@@ -29,11 +30,13 @@ export async function ProductRow({ p }: { p: ProductRowPayload }) {
           </Link>
         )}
       </div>
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+      <ProductScroller>
         {products.map(pr => (
-          <ProductCard key={pr.id} p={pr} />
+          <div key={pr.id} className="snap-start shrink-0 w-[158px] sm:w-[180px] md:w-[200px]">
+            <ProductCard p={pr} />
+          </div>
         ))}
-      </div>
+      </ProductScroller>
     </section>
   );
 }

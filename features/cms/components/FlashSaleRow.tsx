@@ -3,10 +3,11 @@ import { ChevronRight, Zap } from "lucide-react";
 import { ProductCard } from "@/features/products/components/ProductCard";
 import { listProductsByTag } from "@/features/products/queries";
 import { CountdownTimer } from "./CountdownTimer";
+import { ProductScroller } from "./ProductScroller";
 import type { FlashSalePayload } from "../types";
 
 export async function FlashSaleRow({ p }: { p: FlashSalePayload }) {
-  const products = await listProductsByTag("flash-sale", 5);
+  const products = await listProductsByTag("flash-sale", 12);
   if (products.length === 0) return null;
 
   return (
@@ -37,11 +38,13 @@ export async function FlashSaleRow({ p }: { p: FlashSalePayload }) {
             )}
           </div>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+        <ProductScroller>
           {products.map(pr => (
-            <ProductCard key={pr.id} p={pr} />
+            <div key={pr.id} className="snap-start shrink-0 w-[158px] sm:w-[180px] md:w-[200px]">
+              <ProductCard p={pr} />
+            </div>
           ))}
-        </div>
+        </ProductScroller>
       </div>
     </section>
   );
