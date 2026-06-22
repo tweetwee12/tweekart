@@ -110,8 +110,8 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
       <JsonLd data={[productJsonLd(p), breadcrumbLd]} />
       <TopNav />
       <main className="bg-[var(--bg-page)]">
-        <div className="max-w-[1280px] mx-auto px-4 md:px-6 py-6">
-          <nav className="text-xs text-ink-500 flex items-center gap-1.5 mb-3.5" aria-label="Breadcrumb">
+        <div className="max-w-[1280px] mx-auto px-4 md:px-6 pt-4 md:pt-6 pb-28 md:pb-6">
+          <nav className="hidden md:flex text-xs text-ink-500 items-center gap-1.5 mb-3.5" aria-label="Breadcrumb">
             <Link href="/" className="hover:text-orange-600">Home</Link>
             <ChevronRight size={12} strokeWidth={1.75} />
             {p.category_slug ? (
@@ -123,12 +123,12 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
             <span className="text-ink-900 font-semibold">{p.brand}</span>
           </nav>
 
-          <div className="grid grid-cols-1 md:grid-cols-[1.1fr_1fr] gap-8">
+          <div className="grid grid-cols-1 md:grid-cols-[1.1fr_1fr] gap-5 md:gap-8">
             <ProductGallery images={p.images} alt={p.name} isRefurb={p.condition === "refurbished"} />
 
             <div>
               <div className="text-xs font-bold text-ink-500 uppercase tracking-wider">{p.brand}</div>
-              <h1 className="font-display font-extrabold text-3xl leading-tight tracking-tight mt-1.5 mb-3">
+              <h1 className="font-display font-extrabold text-2xl md:text-3xl leading-tight tracking-tight mt-1.5 mb-3">
                 {p.name}
               </h1>
               <div className="flex items-center gap-2 mb-3.5">
