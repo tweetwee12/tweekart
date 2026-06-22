@@ -11,6 +11,7 @@ import { getAuthUserId } from "@/features/cart/server";
 import { WishlistProvider } from "@/features/wishlist/WishlistContext";
 import { ProductCard } from "@/features/products/components/ProductCard";
 import { FilterRail } from "@/features/products/components/FilterRail";
+import { MobileFilterBar } from "@/features/products/components/MobileFilterBar";
 import { SortSelect } from "@/features/products/components/SortSelect";
 import { sortLabel } from "@/features/products/sort-labels";
 import { Pagination } from "@/features/products/components/Pagination";
@@ -136,8 +137,8 @@ export default async function CategoryPage({
         <JsonLd data={[breadcrumbLd, collectionLd]} />
         <TopNav />
         <main className="bg-[var(--bg-page)] min-h-screen">
-          <div className="max-w-[1280px] mx-auto px-4 md:px-6 py-6">
-            <nav className="text-xs text-ink-500 flex items-center gap-1.5 mb-3.5" aria-label="Breadcrumb">
+          <div className="max-w-[1280px] mx-auto px-4 md:px-6 pt-4 md:pt-6 pb-24 md:pb-6">
+            <nav className="hidden md:flex text-xs text-ink-500 items-center gap-1.5 mb-3.5" aria-label="Breadcrumb">
               <Link href="/" className="hover:text-orange-600">Home</Link>
               <ChevronRight size={12} strokeWidth={1.75} />
               <Link href="/products" className="hover:text-orange-600">All products</Link>
@@ -147,15 +148,17 @@ export default async function CategoryPage({
 
             <div className="flex justify-between items-baseline mb-2 gap-4 flex-wrap">
               <div>
-                <h1 className="font-display font-extrabold text-3xl tracking-tight">{category.name}</h1>
+                <h1 className="font-display font-extrabold text-2xl md:text-3xl tracking-tight">{category.name}</h1>
                 <p className="text-[13px] text-ink-500 mt-1">
                   {total} {total === 1 ? "product" : "products"} · sorted by {sortLabel(filters.sort ?? "relevance").toLowerCase()}
                 </p>
               </div>
-              <SortSelect value={filters.sort ?? "relevance"} />
+              <div className="hidden md:block">
+                <SortSelect value={filters.sort ?? "relevance"} />
+              </div>
             </div>
 
-            <p className="text-sm text-ink-600 max-w-3xl mb-5 leading-relaxed">
+            <p className="hidden md:block text-sm text-ink-600 max-w-3xl mb-5 leading-relaxed">
               Buy {category.name.toLowerCase()} online at Tweekart — every listing is tested and
               certified, covered by warranty, and backed by easy returns and cash on delivery across
               India. Browse new and refurbished {category.name.toLowerCase()} and compare prices from
@@ -172,7 +175,7 @@ export default async function CategoryPage({
                   </div>
                 ) : (
                   <>
-                    <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                    <div className="grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-4">
                       {items.map(p => (
                         <ProductCard key={p.id} p={p} />
                       ))}
@@ -183,6 +186,7 @@ export default async function CategoryPage({
               </div>
             </div>
           </div>
+          <MobileFilterBar categories={facets.categories} brands={facets.brands} sort={filters.sort ?? "relevance"} />
         </main>
         <Footer />
         <CartDrawer />
