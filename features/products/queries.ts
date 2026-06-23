@@ -93,33 +93,31 @@ export async function listProducts(filters: ListingFilters): Promise<{ items: Pr
   // processor, brand name, or category name (OR within a word). This makes
   // multi-word and brand/category searches work, not just a single contiguous
   // substring of the name (e.g. "frontech keyboard" or "samsung").
-  if (filters.q) {
-    const tokens = filters.q
-      .toLowerCase()
-      .split(/\s+/)
-      // Strip characters that have meaning in PostgREST's `or` grammar / LIKE.
-      .map(t => t.replace(/[(),%*"]/g, "").trim())
-      .filter(Boolean)
-      .slice(0, 6);
+  const qLower = filters.q?.toLowerCase().trim() ?? "";
+  const tokens = qLower
+    .split(/\s+/)
+    // Strip characters that have meaning in PostgREST's `or` grammar / LIKE.
+    .map(t => t.replace(/[(),%*"]/g, "").trim())
+    .filter(Boolean)
+    .slice(0, 6);
 
-    if (tokens.length) {
-      // Brands/categories are FK joins, so resolve names → ids once (in memory)
-      // rather than per token, then match ids inside each word's OR group.
-      const [{ data: allBrands }, { data: allCats }] = await Promise.all([
-        sb.from("brands").select("id, name"),
-        sb.from("categories").select("id, name")
-      ]);
-      const brandList = (allBrands ?? []) as { id: string; name: string }[];
-      const catList = (allCats ?? []) as { id: string; name: string }[];
+  if (tokens.length) {
+    // Brands/categories are FK joins, so resolve names → ids once (in memory)
+    // rather than per token, then match ids inside each word's OR group.
+    const [{ data: allBrands }, { data: allCats }] = await Promise.all([
+      sb.from("brands").select("id, name"),
+      sb.from("categories").select("id, name")
+    ]);
+    const brandList = (allBrands ?? []) as { id: string; name: string }[];
+    const catList = (allCats ?? []) as { id: string; name: string }[];
 
-      for (const tok of tokens) {
-        const conds = [`name.ilike.%${tok}%`, `description.ilike.%${tok}%`, `processor.ilike.%${tok}%`];
-        const bIds = brandList.filter(b => b.name.toLowerCase().includes(tok)).map(b => b.id);
-        if (bIds.length) conds.push(`brand_id.in.(${bIds.join(",")})`);
-        const cIds = catList.filter(c => c.name.toLowerCase().includes(tok)).map(c => c.id);
-        if (cIds.length) conds.push(`category_id.in.(${cIds.join(",")})`);
-        q = q.or(conds.join(","));
-      }
+    for (const tok of tokens) {
+      const conds = [`name.ilike.%${tok}%`, `description.ilike.%${tok}%`, `processor.ilike.%${tok}%`];
+      const bIds = brandList.filter(b => b.name.toLowerCase().includes(tok)).map(b => b.id);
+      if (bIds.length) conds.push(`brand_id.in.(${bIds.join(",")})`);
+      const cIds = catList.filter(c => c.name.toLowerCase().includes(tok)).map(c => c.id);
+      if (cIds.length) conds.push(`category_id.in.(${cIds.join(",")})`);
+      q = q.or(conds.join(","));
     }
   }
   if (categoryId) q = q.eq("category_id", categoryId);
@@ -128,6 +126,22 @@ export async function listProducts(filters: ListingFilters): Promise<{ items: Pr
   if (filters.condition?.length) q = q.in("condition", filters.condition);
   if (filters.priceMin != null) q = q.gte("price", filters.priceMin);
   if (filters.priceMax != null) q = q.lte("price", filters.priceMax);
+
+  const page = Math.max(1, filters.page ?? 1);
+  const from = (page - 1) * PAGE_SIZE;
+
+  // Relevance ranking for the default sort on a keyword search: a DB query can't
+  // order by "how well does this match", so fetch the top-rated matches and
+  // re-rank them in memory (name hits beat brand/category-only hits). Other
+  // explicit sorts (price, new, …) and non-search listings stay DB-ordered.
+  if (tokens.length && (filters.sort ?? "relevance") === "relevance") {
+    const { data, count, error } = await q.order("rating_avg", { ascending: false }).limit(SEARCH_RANK_CAP);
+    if (error) throw error;
+    const scored = ((data ?? []) as unknown as Row[])
+      .map(mapRow)
+      .sort((a, b) => relevance(b, qLower, tokens) - relevance(a, qLower, tokens) || b.rating_avg - a.rating_avg || b.review_count - a.review_count);
+    return { items: scored.slice(from, from + PAGE_SIZE), total: count ?? scored.length };
+  }
 
   switch (filters.sort) {
     case "price-asc":
@@ -147,13 +161,31 @@ export async function listProducts(filters: ListingFilters): Promise<{ items: Pr
       q = q.order("rating_avg", { ascending: false });
   }
 
-  const page = Math.max(1, filters.page ?? 1);
-  const from = (page - 1) * PAGE_SIZE;
   q = q.range(from, from + PAGE_SIZE - 1);
 
   const { data, count, error } = await q;
   if (error) throw error;
   return { items: ((data ?? []) as unknown as Row[]).map(mapRow), total: count ?? 0 };
+}
+
+// How many top-rated matches to pull for in-memory relevance re-ranking. ~10
+// pages of results; broad searches rarely need to page deeper than this.
+const SEARCH_RANK_CAP = 240;
+
+// Relevance score for a search hit. Name matches rank above brand/category-only
+// matches; an exact / prefix / full-substring name hit ranks highest.
+function relevance(p: Product, qLower: string, tokens: string[]): number {
+  const name = p.name.toLowerCase();
+  const brand = (p.brand ?? "").toLowerCase();
+  const category = (p.category ?? "").toLowerCase();
+  let s = 0;
+  if (name === qLower) s += 1000;
+  else if (name.startsWith(qLower)) s += 500;
+  else if (qLower.includes(" ") && name.includes(qLower)) s += 250;
+  s += tokens.filter(t => name.includes(t)).length * 80;
+  if (tokens.some(t => brand.includes(t))) s += 50;
+  if (tokens.some(t => category.includes(t))) s += 25;
+  return s;
 }
 
 // Used by CMS product rows. Tag-based for "refurbished picks" / "new arrivals" / "flash sale".
