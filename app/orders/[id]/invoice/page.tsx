@@ -1,0 +1,169 @@
+import type { Metadata } from "next";
+import { notFound, redirect } from "next/navigation";
+import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
+import { getAuthUserId } from "@/features/cart/server";
+import { getUserOrderDetail, getHsnForProducts } from "@/features/orders/server";
+import { GST_RATE } from "@/lib/pricing";
+import { rupees } from "@/lib/format";
+import { PrintButton } from "./PrintButton";
+
+export const dynamic = "force-dynamic";
+// Personal financial document — never index.
+export const metadata: Metadata = { robots: { index: false, follow: false } };
+
+const GST_PCT = Math.round(GST_RATE * 100);
+
+export default async function CustomerInvoicePage({ params }: { params: Promise<{ id: string }> }) {
+  const userId = await getAuthUserId();
+  if (!userId) redirect("/login?next=/account/orders");
+  const { id } = await params;
+  const order = await getUserOrderDetail(userId, id);
+  if (!order) notFound();
+
+  const hsn = await getHsnForProducts(order.items.map(i => i.product_id));
+
+  // Prices are GST-inclusive: the GST shown is the component already contained in
+  // the total, and the taxable value is the total net of that GST.
+  const taxableValue = order.total - order.tax;
+  const placed = order.placed_at ?? order.created_at;
+  const invoiceDate = placed
+    ? new Date(placed).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
+    : "—";
+
+  return (
+    <main className="bg-[var(--bg-page)] min-h-screen">
+      <div className="max-w-[800px] mx-auto px-4 md:px-6 py-6">
+        <header className="flex items-center justify-between mb-5 print:hidden">
+          <Link
+            href={`/account/orders/${order.id}`}
+            className="inline-flex items-center gap-1 text-[13px] font-semibold text-ink-600 hover:text-orange-600"
+            prefetch={false}
+          >
+            <ArrowLeft size={14} strokeWidth={2} /> Back to order
+          </Link>
+          <PrintButton />
+        </header>
+
+        {order.status === "pending_payment" && (
+          <div className="mb-5 px-4 py-3 rounded-md bg-warning-50 text-warning-700 text-sm font-semibold print:hidden">
+            Payment is still pending — this invoice is provisional until the order is paid.
+          </div>
+        )}
+
+        <article className="bg-white border border-ink-200 rounded-xl p-6 md:p-8 print:border-0 print:p-0">
+          <div className="flex justify-between items-start gap-4 mb-8">
+            <div>
+              <div className="font-display font-extrabold text-2xl text-navy-800">
+                <span className="text-orange-500">tweek</span>art
+              </div>
+              <p className="text-[12px] text-ink-500 mt-1">Tweekart Pvt. Ltd. · GSTIN 29ABCDE1234F1Z5</p>
+            </div>
+            <div className="text-right">
+              <div className="text-[11px] font-extrabold uppercase tracking-wider text-ink-600">Tax invoice</div>
+              <div className="font-mono text-sm mt-1">{order.order_no}</div>
+              <div className="text-[12px] text-ink-500 mt-0.5">{invoiceDate}</div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-6 mb-8 text-sm">
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-ink-600">Bill to</div>
+              <div className="mt-1 leading-snug">
+                <div className="font-bold">{order.address_snapshot.name}</div>
+                <div className="text-ink-700">
+                  {order.address_snapshot.line1}
+                  {order.address_snapshot.line2 ? `, ${order.address_snapshot.line2}` : ""}
+                  <br />
+                  {order.address_snapshot.city}, {order.address_snapshot.state} {order.address_snapshot.pincode}
+                  <br />
+                  {order.address_snapshot.phone}
+                </div>
+              </div>
+            </div>
+            <div className="text-right">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-ink-600">Payment</div>
+              <div className="mt-1">
+                <div className="font-bold">{order.payment_method === "cod" ? "Cash on delivery" : "Online (Razorpay)"}</div>
+                <div className="text-ink-600 capitalize">{order.payment_status}</div>
+              </div>
+            </div>
+          </div>
+
+          <table className="w-full text-sm border-t border-ink-200">
+            <thead className="text-[12px] uppercase tracking-wider text-ink-600">
+              <tr>
+                <th className="text-left py-2 pr-3">Item</th>
+                <th className="text-right py-2 px-3">Qty</th>
+                <th className="text-right py-2 px-3">Unit price</th>
+                <th className="text-right py-2 pl-3">Amount</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-ink-100">
+              {order.items.map(it => (
+                <tr key={it.product_id}>
+                  <td className="py-2.5 pr-3">
+                    <div className="font-semibold">{it.name}</div>
+                    <div className="text-[12px] text-ink-500">
+                      {it.brand ? `${it.brand} · ` : ""}
+                      {it.condition === "refurbished" ? "Refurbished" : "New"}
+                    </div>
+                    {hsn[it.product_id] && (
+                      <div className="text-[11px] text-ink-500 font-mono">HSN {hsn[it.product_id]}</div>
+                    )}
+                  </td>
+                  <td className="py-2.5 px-3 text-right" style={{ fontVariantNumeric: "tabular-nums" }}>
+                    {it.qty}
+                  </td>
+                  <td className="py-2.5 px-3 text-right" style={{ fontVariantNumeric: "tabular-nums" }}>
+                    {rupees(it.unit_price)}
+                  </td>
+                  <td className="py-2.5 pl-3 text-right font-bold" style={{ fontVariantNumeric: "tabular-nums" }}>
+                    {rupees(it.line_total)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <dl className="mt-4 ml-auto w-72 space-y-1 text-sm">
+            <Row label="Subtotal" value={rupees(order.subtotal)} />
+            {order.discount > 0 && <Row label="Discount" value={`− ${rupees(order.discount)}`} />}
+            <Row label="Delivery" value={order.delivery_fee === 0 ? "FREE" : rupees(order.delivery_fee)} />
+          </dl>
+          <div className="ml-auto w-72 border-t border-ink-200 mt-2 pt-2 flex justify-between text-base">
+            <span className="font-bold">Total</span>
+            <span
+              className="font-display font-extrabold text-success-600"
+              style={{ fontVariantNumeric: "tabular-nums" }}
+            >
+              {rupees(order.total)}
+            </span>
+          </div>
+
+          {/* GST is included in the prices above (tax-inclusive pricing). */}
+          <dl className="ml-auto w-72 mt-3 pt-3 border-t border-ink-100 space-y-1 text-[12px] text-ink-500">
+            <Row label="Taxable value" value={rupees(taxableValue)} small />
+            <Row label={`GST (${GST_PCT}%) included`} value={rupees(order.tax)} small />
+          </dl>
+
+          <p className="text-[11px] text-ink-500 mt-8 print:mt-12">
+            Prices are inclusive of GST. This is a system-generated invoice and needs no signature. For queries email
+            support@tweekart.com citing order {order.order_no}.
+          </p>
+        </article>
+      </div>
+    </main>
+  );
+}
+
+function Row({ label, value, small }: { label: string; value: string; small?: boolean }) {
+  return (
+    <div className="flex justify-between">
+      <dt className={small ? "text-ink-500" : "text-ink-600"}>{label}</dt>
+      <dd className={small ? "" : "font-semibold"} style={{ fontVariantNumeric: "tabular-nums" }}>
+        {value}
+      </dd>
+    </div>
+  );
+}

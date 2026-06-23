@@ -74,7 +74,16 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       </header>
 
       <section className="bg-white border border-ink-200 rounded-xl p-5">
-        <h2 className="font-display font-extrabold text-base mb-3">Items</h2>
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="font-display font-extrabold text-base">Items</h2>
+          <Link
+            href={`/orders/${order.id}/invoice`}
+            className="text-[13px] font-bold text-orange-600 hover:text-orange-700"
+            prefetch={false}
+          >
+            View invoice
+          </Link>
+        </div>
         <ul className="divide-y divide-ink-100">
           {order.items.map(it => (
             <li key={it.product_id} className="py-3 flex items-center gap-4">

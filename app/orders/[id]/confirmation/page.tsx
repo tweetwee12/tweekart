@@ -74,13 +74,20 @@ export default async function OrderConfirmationPage({ params }: { params: Promis
             </div>
           </section>
 
-          <div className="flex gap-3 justify-center mt-6">
+          <div className="flex flex-wrap gap-3 justify-center mt-6">
             <Link
               href={`/account/orders/${order.id}`}
               className="h-12 px-5 inline-flex items-center rounded-md border border-ink-300 font-semibold hover:bg-ink-100"
               prefetch={false}
             >
               View order details
+            </Link>
+            <Link
+              href={`/orders/${order.id}/invoice`}
+              className="h-12 px-5 inline-flex items-center rounded-md border border-ink-300 font-semibold hover:bg-ink-100"
+              prefetch={false}
+            >
+              Download invoice
             </Link>
             <Link
               href="/products"

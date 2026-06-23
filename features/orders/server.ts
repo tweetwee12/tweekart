@@ -2,6 +2,20 @@ import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
 import { RETURN_WINDOW_DAYS } from "@/lib/policies";
 
+// Best-effort HSN codes for a set of products, for the customer tax invoice.
+// Order items don't snapshot HSN, so we read the current product rows; a missing
+// product (deleted) just yields no code for that line.
+export async function getHsnForProducts(productIds: string[]): Promise<Record<string, string | null>> {
+  if (productIds.length === 0) return {};
+  const sb = await supabaseServer();
+  const { data } = await sb.from("products").select("id, hsn_code").in("id", productIds);
+  const map: Record<string, string | null> = {};
+  for (const r of (data ?? []) as { id: string; hsn_code: string | null }[]) {
+    map[r.id] = r.hsn_code;
+  }
+  return map;
+}
+
 export type UserOrderItem = {
   name: string;
   image: string | null;
