@@ -88,7 +88,40 @@ export async function listProducts(filters: ListingFilters): Promise<{ items: Pr
   let q = sb.from("products").select(SELECT, { count: "exact" });
   q = applyStorefrontVisibility(q);
 
-  if (filters.q) q = q.ilike("name", `%${filters.q}%`);
+  // Keyword search. Split the query into words and require every word (AND) to
+  // appear in at least one searchable field — product name, description,
+  // processor, brand name, or category name (OR within a word). This makes
+  // multi-word and brand/category searches work, not just a single contiguous
+  // substring of the name (e.g. "frontech keyboard" or "samsung").
+  if (filters.q) {
+    const tokens = filters.q
+      .toLowerCase()
+      .split(/\s+/)
+      // Strip characters that have meaning in PostgREST's `or` grammar / LIKE.
+      .map(t => t.replace(/[(),%*"]/g, "").trim())
+      .filter(Boolean)
+      .slice(0, 6);
+
+    if (tokens.length) {
+      // Brands/categories are FK joins, so resolve names → ids once (in memory)
+      // rather than per token, then match ids inside each word's OR group.
+      const [{ data: allBrands }, { data: allCats }] = await Promise.all([
+        sb.from("brands").select("id, name"),
+        sb.from("categories").select("id, name")
+      ]);
+      const brandList = (allBrands ?? []) as { id: string; name: string }[];
+      const catList = (allCats ?? []) as { id: string; name: string }[];
+
+      for (const tok of tokens) {
+        const conds = [`name.ilike.%${tok}%`, `description.ilike.%${tok}%`, `processor.ilike.%${tok}%`];
+        const bIds = brandList.filter(b => b.name.toLowerCase().includes(tok)).map(b => b.id);
+        if (bIds.length) conds.push(`brand_id.in.(${bIds.join(",")})`);
+        const cIds = catList.filter(c => c.name.toLowerCase().includes(tok)).map(c => c.id);
+        if (cIds.length) conds.push(`category_id.in.(${cIds.join(",")})`);
+        q = q.or(conds.join(","));
+      }
+    }
+  }
   if (categoryId) q = q.eq("category_id", categoryId);
   if (brandIds) q = q.in("brand_id", brandIds);
   if (filters.processor?.length) q = q.in("processor", filters.processor);
