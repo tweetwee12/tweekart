@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 export function SellerApplyForm() {
@@ -18,6 +18,19 @@ export function SellerApplyForm() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+
+  // Pre-fill the agent referral code from the share-link param (?ref=CODE) or the
+  // value login stashed when the seller arrived via that link. The seller can
+  // still edit or clear it. Manual entry remains the fallback when no code rode in.
+  useEffect(() => {
+    try {
+      const fromUrl = new URL(window.location.href).searchParams.get("ref");
+      const code = (fromUrl ?? window.localStorage.getItem("tk_ref") ?? "").trim().toUpperCase();
+      if (code) setDraft(d => (d.referral_code ? d : { ...d, referral_code: code }));
+    } catch {
+      // ignore — no pre-fill, seller can type the code manually
+    }
+  }, []);
 
   function set<K extends keyof typeof draft>(k: K, v: (typeof draft)[K]) {
     setDraft(d => ({ ...d, [k]: v }));
@@ -61,6 +74,8 @@ export function SellerApplyForm() {
       setServerError(data.reason === "already_pending" ? "You already have a pending application." : "Couldn't submit.");
       return;
     }
+    // Consumed — don't let a stashed code attach to a later, unrelated application.
+    try { window.localStorage.removeItem("tk_ref"); } catch { /* ignore */ }
     router.push("/seller/apply/pending");
   }
 
