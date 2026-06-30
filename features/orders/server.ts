@@ -1,6 +1,7 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
 import { RETURN_WINDOW_DAYS } from "@/lib/policies";
+import { COMPANY } from "@/lib/company";
 
 // Best-effort HSN codes for a set of products, for the customer tax invoice.
 // Order items don't snapshot HSN, so we read the current product rows; a missing
@@ -14,6 +15,77 @@ export async function getHsnForProducts(productIds: string[]): Promise<Record<st
     map[r.id] = r.hsn_code;
   }
   return map;
+}
+
+export type InvoiceLine = {
+  product_id: string | null;
+  name: string;
+  brand: string | null;
+  condition: "new" | "refurbished";
+  unit_price: number;
+  qty: number;
+  line_total: number;
+  hsn: string | null;
+};
+
+// A seller and the lines they supplied on an order. Tweekart is a marketplace,
+// so GST belongs to the seller — the customer invoice groups lines by seller and
+// shows each seller's GSTIN (from their application). Lines with no seller (e.g.
+// platform-direct) fall back to the COMPANY identity + optional platform GSTIN.
+export type InvoiceSellerGroup = {
+  sellerName: string;
+  gstin: string | null;
+  lines: InvoiceLine[];
+};
+
+// Caller must have already confirmed the order belongs to the requesting user
+// (the invoice page does so via getUserOrderDetail before calling this).
+export async function getInvoiceSellerGroups(orderId: string): Promise<InvoiceSellerGroup[]> {
+  const sb = await supabaseServer();
+  const { data: items } = await sb
+    .from("order_items")
+    .select("product_id, name, brand, condition, unit_price, qty, line_total, seller_id")
+    .eq("order_id", orderId);
+  const rows = (items ?? []) as (Omit<InvoiceLine, "hsn"> & { seller_id: string | null })[];
+  if (rows.length === 0) return [];
+
+  const sellerIds = [...new Set(rows.map(r => r.seller_id).filter(Boolean))] as string[];
+  const productIds = [...new Set(rows.map(r => r.product_id).filter(Boolean))] as string[];
+
+  const nameById = new Map<string, string>();
+  const gstinById = new Map<string, string | null>();
+  if (sellerIds.length) {
+    const [{ data: sellers }, { data: apps }] = await Promise.all([
+      sb.from("sellers").select("user_id, business_name").in("user_id", sellerIds),
+      sb.from("seller_applications").select("user_id, gst_number").in("user_id", sellerIds)
+    ]);
+    for (const s of (sellers ?? []) as { user_id: string; business_name: string }[]) nameById.set(s.user_id, s.business_name);
+    for (const a of (apps ?? []) as { user_id: string; gst_number: string | null }[]) gstinById.set(a.user_id, a.gst_number);
+  }
+  const hsn = await getHsnForProducts(productIds);
+
+  const groups = new Map<string, InvoiceSellerGroup>();
+  for (const r of rows) {
+    const key = r.seller_id ?? "__platform";
+    if (!groups.has(key)) {
+      groups.set(key, {
+        sellerName: r.seller_id ? nameById.get(r.seller_id) ?? r.brand ?? "Seller" : COMPANY.legalName,
+        gstin: r.seller_id ? gstinById.get(r.seller_id) ?? null : COMPANY.platformGstin,
+        lines: []
+      });
+    }
+    groups.get(key)!.lines.push({
+      product_id: r.product_id,
+      name: r.name,
+      brand: r.brand,
+      condition: r.condition,
+      unit_price: r.unit_price,
+      qty: r.qty,
+      line_total: r.line_total,
+      hsn: r.product_id ? hsn[r.product_id] ?? null : null
+    });
+  }
+  return [...groups.values()];
 }
 
 export type UserOrderItem = {

@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { rupees } from "@/lib/format";
 import { requireB2BUser } from "@/features/b2b/auth";
 import { getB2BOrder } from "@/features/b2b/checkout";
+import { COMPANY } from "@/lib/company";
 import { PrintTrigger } from "./PrintTrigger";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +27,10 @@ export default async function B2BInvoicePage({ params }: { params: Promise<{ id:
             <div className="font-display font-extrabold text-2xl text-navy-800">
               <span className="text-orange-500">tweek</span>art
             </div>
-            <p className="text-[12px] text-ink-500 mt-1">Tweekart Pvt. Ltd. · GST 29ABCDE1234F1Z5</p>
+            <p className="text-[12px] text-ink-500 mt-1">
+              {COMPANY.legalName}
+              {COMPANY.platformGstin ? ` · GSTIN ${COMPANY.platformGstin}` : ""}
+            </p>
           </div>
           <div className="text-right">
             <div className="text-[11px] font-extrabold uppercase tracking-wider text-ink-600">Tax invoice</div>
