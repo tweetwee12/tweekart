@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```bash
-npm run dev          # Next.js dev server (localhost:3000)
+npm run dev          # Next.js dev server (localhost:3000) — Turbopack; `npm run dev:webpack` for the old bundler
 npm run build        # Production build — runs ESLint + type-check; fails on any lint error
 npm run typecheck    # tsc --noEmit
 npm run lint         # eslint .
@@ -48,6 +48,11 @@ Order placement and totals run as Postgres RPCs (`place_order`, `place_b2b_order
 ### CMS-driven homepage & footer
 `cms_sections` rows drive content by `surface` (`home`, `footer`). `getHomeSections()` (`features/cms/queries.ts`) has **no fallback** — if the DB has no active `home` rows, the homepage renders empty. `getFooter()` **does** fall back to `components/Footer.defaults.ts` when no `footer` row exists. The homepage is ISR (`revalidate = 60`).
 
+### Storefront must stay statically cached — never read cookies in the (store) render path
+Reading cookies anywhere in a storefront server component (`cookies()`, `supabaseServer()`, `getAuthUserId()`) silently forces the **whole route tree dynamic** — no edge cache, every hit re-renders on a function (was ~2s TTFB; cached is ~0.25s). Keep it static/ISR:
+- `app/(store)/layout.tsx` reads **no** auth. `CartProvider`/`WishlistProvider` take an **optional** `isAuth` prop — role-gated layouts pass `isAuth={true}`, the storefront omits it and the providers resolve auth client-side (`supabaseBrowser().auth.onAuthStateChange`).
+- Storefront data uses the **cookieless** `supabasePublic()` client (RLS is off, so identical data): `getHomeSections`/`getFooter` (cached) and `listProducts`. Verify with the build route table — storefront pages should be `○` (ISR), not `ƒ`. `/products` & `/category/[slug]` are legitimately `ƒ` (they read `searchParams`).
+
 ### B2C / B2B channel split
 Products carry `b2c_available` / `b2b_available` flags (migration `009`). The storefront product query filters `.eq("b2c_available", true)` (`features/products/queries.ts`), and B2B-only products 404 on the customer surface. A product invisible on the storefront is usually `b2c_available = false`, not a bug.
 
@@ -73,8 +78,12 @@ The canonical brand/UI reference is `../Tweekart Design System/` (`README.md`, `
 ## Conventions
 
 - ESLint enforces `react/no-unescaped-entities`: escape apostrophes/quotes in **JSX text** (`&apos;`, `&ndash;`, etc.). Apostrophes inside string props/literals are fine. This is a build-breaking error, not a warning.
-- New public pages go under `app/(store)/` to inherit nav/footer/cart.
+- New public pages go under `app/(store)/` to inherit nav/footer/cart — and keep them cookie-free so they stay ISR (see "Storefront must stay statically cached").
+- Dev runs on **Turbopack**, which enforces the CSS spec strictly: `@import` (e.g. the Google Fonts import in `app/globals.css`) must be the **first statement**, before `@tailwind`/any rule, or every page 500s.
 
 ## Deploy
 
 Vercel (project `tweekart`, linked via `.vercel/`). `vercel` → preview; `vercel --prod` → production (aliased to **tweekart.com**). The Vercel CLI uploads the **local working directory**, so uncommitted changes ship too. No error-drain/monitoring integration is currently configured.
+
+- Functions are pinned to **`bom1` (Mumbai)** in `vercel.json` (near users + Supabase). IDs live in `.vercel/repo.json` (`prj_F3PUwjdwxTeVZP3oHJ41ehALUdtS`, team `team_rmiu50iMXYSS6TCGACA0obao`); set them as `VERCEL_PROJECT_ID`/`VERCEL_ORG_ID` for non-interactive `npx vercel deploy [--prod] --token=…` runs.
+- `ssoProtection = all_except_custom_domains`: preview `*.vercel.app` URLs sit behind Vercel SSO (curl → `/api/sso`), but tweekart.com is open. To curl a protected preview, send the project's Protection Bypass secret as header `x-vercel-protection-bypass: <secret>`.
