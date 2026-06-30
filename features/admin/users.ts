@@ -13,4 +13,7 @@ export type AdminUserRow = {
   b2b_verified: boolean;
   created_at: string;
   last_sign_in_at: string | null;
+  // Lifetime paid orders for this user (payment_status = 'paid').
+  orders_count: number;
+  total_spent: number;
 };

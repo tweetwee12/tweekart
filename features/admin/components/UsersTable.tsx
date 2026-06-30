@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ShieldOff, ShieldCheck, Loader2 } from "lucide-react";
 import { USER_ROLES, type AdminUserRow, type UserRole } from "@/features/admin/users";
 import { DataCard, DataCardList, DataCardHeader, DataCardRow, DataCardActions } from "@/components/DataCard";
+import { rupees } from "@/lib/format";
 
 const statusBadge: Record<string, string> = {
   active: "bg-success-50 text-success-700",
@@ -104,6 +105,10 @@ export function UsersTable({ users }: { users: AdminUserRow[] }) {
               <div className="text-[11px] text-ink-500 font-mono">{u.user_id.slice(0, 8)}…</div>
             </DataCardHeader>
             <DataCardRow label="Role">{roleSelect(u)}</DataCardRow>
+            <DataCardRow label="Orders">{u.orders_count}</DataCardRow>
+            <DataCardRow label="Spent">
+              <span className="font-semibold text-success-700">{rupees(u.total_spent)}</span>
+            </DataCardRow>
             <DataCardRow label="Last sign-in">
               {u.last_sign_in_at ? new Date(u.last_sign_in_at).toLocaleString("en-IN") : "—"}
             </DataCardRow>
@@ -114,12 +119,14 @@ export function UsersTable({ users }: { users: AdminUserRow[] }) {
 
       {/* Desktop: table */}
       <div className="hidden md:block bg-white border border-ink-200 rounded-xl overflow-x-auto">
-      <table className="w-full min-w-[640px] text-sm">
+      <table className="w-full min-w-[760px] text-sm">
         <thead className="bg-ink-100 text-ink-600 text-[11px] font-bold uppercase tracking-wider">
           <tr>
             <th className="text-left px-4 py-2.5">User</th>
             <th className="text-left px-4 py-2.5">Role</th>
             <th className="text-left px-4 py-2.5">Status</th>
+            <th className="text-right px-4 py-2.5">Orders</th>
+            <th className="text-right px-4 py-2.5">Spent</th>
             <th className="text-left px-4 py-2.5">Last sign-in</th>
             <th className="text-right px-4 py-2.5">Actions</th>
           </tr>
@@ -135,6 +142,10 @@ export function UsersTable({ users }: { users: AdminUserRow[] }) {
                 </td>
                 <td className="px-4 py-3">{roleSelect(u)}</td>
                 <td className="px-4 py-3">{statusBadgeEl(u)}</td>
+                <td className="px-4 py-3 text-right tabular-nums">{u.orders_count}</td>
+                <td className="px-4 py-3 text-right tabular-nums font-semibold text-success-700">
+                  {rupees(u.total_spent)}
+                </td>
                 <td className="px-4 py-3 text-[12px] text-ink-600">
                   {u.last_sign_in_at ? new Date(u.last_sign_in_at).toLocaleString("en-IN") : "—"}
                 </td>
