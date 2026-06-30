@@ -1,5 +1,6 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { supabaseBrowser } from "@/lib/supabase/client";
 
 type Ctx = {
   ids: Set<string>;
@@ -9,7 +10,21 @@ type Ctx = {
 
 const WishlistContext = createContext<Ctx | null>(null);
 
-export function WishlistProvider({ isAuth, children }: { isAuth: boolean; children: React.ReactNode }) {
+export function WishlistProvider({ isAuth: isAuthProp, children }: { isAuth?: boolean; children: React.ReactNode }) {
+  // See CartProvider: gated layouts pass isAuth; the storefront omits it so its
+  // layout stays static/ISR, and auth is resolved client-side here.
+  const [resolvedAuth, setResolvedAuth] = useState(isAuthProp ?? false);
+  const isAuth = isAuthProp ?? resolvedAuth;
+
+  useEffect(() => {
+    if (isAuthProp !== undefined) return;
+    const sb = supabaseBrowser();
+    const { data: sub } = sb.auth.onAuthStateChange((_event, session) => {
+      setResolvedAuth(!!session?.user);
+    });
+    return () => sub.subscription.unsubscribe();
+  }, [isAuthProp]);
+
   const [ids, setIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {

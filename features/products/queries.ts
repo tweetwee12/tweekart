@@ -67,7 +67,11 @@ export const getFilterFacets = unstable_cache(
 );
 
 export async function listProducts(filters: ListingFilters): Promise<{ items: Product[]; total: number }> {
-  const sb = await supabaseServer();
+  // Cookieless anon client: this only reads public catalog tables (RLS is off) and
+  // never needs the session. Using supabaseServer() here would read cookies and
+  // force every caller dynamic — notably the homepage's CategoryProductRow, which
+  // must stay static/ISR. (Search/listing pages stay dynamic via their searchParams.)
+  const sb = supabasePublic();
 
   // Resolve slug filters to FK ids. Filtering products.category_id / brand_id is
   // correct; filtering an embedded join column (`category.slug`) only nulls the

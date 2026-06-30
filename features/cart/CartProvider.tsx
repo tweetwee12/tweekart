@@ -9,6 +9,7 @@ import {
   writeGuestCoupon,
   writeGuestLines
 } from "./guestStore";
+import { supabaseBrowser } from "@/lib/supabase/client";
 import type { Cart } from "./types";
 
 const EMPTY_CART: Cart = {
@@ -52,7 +53,23 @@ async function validateGuestCart(lines: { product_id: string; qty: number }[]): 
 
 type ApiResponse = { ok: true; cart: Cart } | { ok: false; reason: string; available?: number };
 
-export function CartProvider({ children, isAuth }: { children: React.ReactNode; isAuth: boolean }) {
+export function CartProvider({ children, isAuth: isAuthProp }: { children: React.ReactNode; isAuth?: boolean }) {
+  // Role-gated layouts pass isAuth explicitly (they already render dynamically).
+  // The public storefront omits it so its layout reads no cookies and can stay
+  // static / ISR-cached at the edge; we resolve auth on the client instead.
+  const [resolvedAuth, setResolvedAuth] = useState(isAuthProp ?? false);
+  const isAuth = isAuthProp ?? resolvedAuth;
+
+  useEffect(() => {
+    if (isAuthProp !== undefined) return;
+    const sb = supabaseBrowser();
+    // Fires immediately with the current (INITIAL_SESSION) state, then on changes.
+    const { data: sub } = sb.auth.onAuthStateChange((_event, session) => {
+      setResolvedAuth(!!session?.user);
+    });
+    return () => sub.subscription.unsubscribe();
+  }, [isAuthProp]);
+
   const [cart, setCart] = useState<Cart>(EMPTY_CART);
   const [loading, setLoading] = useState(true);
   const [drawerOpen, setDrawerOpen] = useState(false);
