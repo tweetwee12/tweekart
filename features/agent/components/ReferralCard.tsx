@@ -9,9 +9,10 @@ function qrUrl(text: string, size = 240): string {
 }
 
 export function ReferralCard({ code, baseUrl }: { code: string; baseUrl: string }) {
-  // Routes through /login?mode=signup so the existing auth UI handles signup,
-  // and the `ref=` param is captured + redeemed via /api/agent/redeem on first
-  // session. See app/login/page.tsx.
+  // Routes through /login?mode=signup so the existing auth UI handles signup.
+  // Attribution itself happens when the seller enters this code on their seller
+  // application; an admin approving that application redeems it via
+  // redeemSellerReferralCode (see app/api/admin/sellers/applications/[id]/decide).
   const link = `${baseUrl}/login?mode=signup&ref=${encodeURIComponent(code)}`;
   const [copied, setCopied] = useState<"code" | "link" | null>(null);
 
@@ -75,7 +76,7 @@ export function ReferralCard({ code, baseUrl }: { code: string; baseUrl: string 
             </button>
           </div>
           <p className="text-[12px] text-ink-500 mt-1.5">
-            B2B buyers who register through this link are linked to your account for life.
+            Sellers who sign up with this code are linked to your account for life.
           </p>
         </div>
       </div>

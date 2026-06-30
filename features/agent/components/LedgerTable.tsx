@@ -31,7 +31,7 @@ export function LedgerTable() {
     return <div className="bg-white border border-ink-200 rounded-xl p-8 text-center text-sm text-ink-500">Loading ledger…</div>;
   }
   if (entries.length === 0) {
-    return <div className="bg-white border border-ink-200 rounded-xl p-8 text-center text-sm text-ink-500">No ledger entries yet. Earn coins by referring B2B buyers.</div>;
+    return <div className="bg-white border border-ink-200 rounded-xl p-8 text-center text-sm text-ink-500">No ledger entries yet. Earn coins by referring sellers.</div>;
   }
 
   return (
