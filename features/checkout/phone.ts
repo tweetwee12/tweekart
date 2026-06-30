@@ -1,7 +1,11 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
 import { normalizeIndianPhone } from "@/lib/phone";
-import { firebaseAdminAuth } from "@/lib/firebase/admin";
+// NOTE: firebase-admin is imported lazily inside recordFirebaseVerifiedPhone, not
+// at the top — a static import would pull the (ESM-incompatible) firebase-admin /
+// jose / jwks-rsa chain into every route that uses this widely-shared module
+// (isPhoneVerified / listVerifiedPhones → addresses, checkout, /account), which
+// crashed them at runtime with ERR_REQUIRE_ESM.
 
 // Has THIS user already verified THIS number? `phone` may be raw; it is
 // normalized here so callers don't have to.
@@ -49,6 +53,7 @@ export async function recordFirebaseVerifiedPhone(
 
   let tokenPhone: string | null = null;
   try {
+    const { firebaseAdminAuth } = await import("@/lib/firebase/admin");
     const decoded = await firebaseAdminAuth().verifyIdToken(idToken);
     tokenPhone = decoded.phone_number ?? null;
   } catch {
