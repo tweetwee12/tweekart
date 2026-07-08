@@ -66,64 +66,6 @@ export const getFilterFacets = unstable_cache(
   { revalidate: 300, tags: ["catalog:facets"] }
 );
 
-export type BrowseTile = { slug: string; name: string; image: string | null; brand: string };
-export type CategoryBrowse = {
-  // Only categories that actually have storefront products, in display order.
-  categories: { slug: string; name: string }[];
-  // category slug -> its products (already grouped-friendly, ordered by brand then name).
-  byCategory: Record<string, BrowseTile[]>;
-};
-
-// Data for the two-pane mobile category browser: every storefront category on
-// the left, its products (as image tiles) on the right. Cookieless + cached so
-// the /categories page stays static / ISR.
-export const getCategoryBrowse = unstable_cache(
-  async (): Promise<CategoryBrowse> => {
-    const sb = supabasePublic();
-    const { data } = await applyStorefrontVisibility(
-      sb.from("products").select(`
-        slug, name, images,
-        brand:brands(name),
-        category:categories(slug, name)
-      `)
-    ).order("name");
-
-    type PRow = {
-      slug: string;
-      name: string;
-      images: string[] | null;
-      brand: { name: string } | null;
-      category: { slug: string; name: string } | null;
-    };
-    const rows = (data ?? []) as unknown as PRow[];
-
-    const nameBySlug = new Map<string, string>();
-    const byCategory: Record<string, BrowseTile[]> = {};
-    for (const r of rows) {
-      const cslug = r.category?.slug;
-      if (!cslug) continue;
-      if (!nameBySlug.has(cslug)) nameBySlug.set(cslug, r.category?.name ?? cslug);
-      (byCategory[cslug] ??= []).push({
-        slug: r.slug,
-        name: r.name,
-        image: r.images?.[0] ?? null,
-        brand: r.brand?.name ?? ""
-      });
-    }
-    // Sort each category's tiles by brand then name so the right pane groups cleanly.
-    for (const slug of Object.keys(byCategory)) {
-      byCategory[slug].sort((a, b) => a.brand.localeCompare(b.brand) || a.name.localeCompare(b.name));
-    }
-    const categories = Array.from(nameBySlug.entries())
-      .map(([slug, name]) => ({ slug, name }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-
-    return { categories, byCategory };
-  },
-  ["category-browse"],
-  { revalidate: 300, tags: ["catalog:facets"] }
-);
-
 export async function listProducts(filters: ListingFilters): Promise<{ items: Product[]; total: number }> {
   // Cookieless anon client: this only reads public catalog tables (RLS is off) and
   // never needs the session. Using supabaseServer() here would read cookies and

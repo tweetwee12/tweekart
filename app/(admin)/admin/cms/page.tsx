@@ -5,19 +5,26 @@ import { CategoryRailsManager } from "@/features/admin/components/CategoryRailsM
 import { CategoryStripManager } from "@/features/admin/components/CategoryStripManager";
 import { HeroSlidesManager } from "@/features/admin/components/HeroSlidesManager";
 import { B2BPromoManager } from "@/features/admin/components/B2BPromoManager";
+import { CategoryTaxonomyManager } from "@/features/admin/components/CategoryTaxonomyManager";
 import { B2B_PROMO_KIND } from "@/features/b2b/promo";
+import { CATEGORY_SURFACE, CATEGORY_TAXONOMY_KIND } from "@/features/categories/taxonomy";
+import type { CategoryTaxonomyPayload } from "@/features/categories/taxonomy";
 import type { HeroPayload, CategoryCardsPayload, B2BPromoPayload } from "@/features/cms/types";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminCmsPage() {
-  const [homeSections, b2bSections, { categories }] = await Promise.all([
+  const [homeSections, b2bSections, categorySections, { categories }] = await Promise.all([
     listAllCmsSections("home"),
     listAllCmsSections("b2b_home"),
+    listAllCmsSections(CATEGORY_SURFACE),
     getBrandAndCategoryOptions()
   ]);
   const b2bPromo = b2bSections.find(s => s.kind === B2B_PROMO_KIND) as
     | { id: string; payload: B2BPromoPayload }
+    | undefined;
+  const taxonomy = categorySections.find(s => s.kind === CATEGORY_TAXONOMY_KIND) as
+    | { id: string; payload: CategoryTaxonomyPayload }
     | undefined;
   const hero = homeSections.find(s => s.kind === "hero") as
     | { id: string; payload: HeroPayload }
@@ -45,6 +52,7 @@ export default async function AdminCmsPage() {
         initial={homeSections as Parameters<typeof CmsSectionManager>[0]["initial"]}
       />
       <B2BPromoManager sectionId={b2bPromo?.id ?? null} banners={b2bPromo?.payload?.banners ?? []} />
+      <CategoryTaxonomyManager sectionId={taxonomy?.id ?? null} mains={taxonomy?.payload?.mains ?? []} />
     </div>
   );
 }
