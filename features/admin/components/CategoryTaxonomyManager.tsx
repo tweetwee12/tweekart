@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import * as Icons from "lucide-react";
-import { ChevronDown, Plus, Trash2, GripVertical } from "lucide-react";
+import { ChevronDown, Plus, Trash2, GripVertical, Upload, X } from "lucide-react";
 import {
   CATEGORY_SURFACE,
   CATEGORY_TAXONOMY_KIND,
@@ -20,6 +20,76 @@ function IconPreview({ name, url }: { name: string; url?: string }) {
   }
   const Icon = ((Icons as unknown) as Record<string, LucideIcon>)[name] ?? Icons.Package;
   return <Icon size={18} strokeWidth={1.75} className="text-orange-600" />;
+}
+
+// File upload → presigned R2 PUT → returns the public URL, same flow the
+// category-strip manager uses. Sets the tile's image_url on success.
+function ImageUploadButton({
+  value,
+  onChange,
+  onError
+}: {
+  value?: string;
+  onChange: (url: string) => void;
+  onError: (msg: string) => void;
+}) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function handle(file: File) {
+    setBusy(true);
+    onError("");
+    try {
+      const presign = await fetch("/api/admin/cms/upload-url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filename: file.name, content_type: file.type, size: file.size, folder: "categories" })
+      }).then(r => r.json());
+      if (!presign.ok) {
+        onError(presign.reason === "too_large" ? "Image must be under 8 MB." : "Couldn't start the upload.");
+        return;
+      }
+      const put = await fetch(presign.upload_url, {
+        method: "PUT",
+        headers: { "Content-Type": presign.content_type },
+        body: file
+      });
+      if (!put.ok) {
+        onError("Upload failed. Please try again.");
+        return;
+      }
+      onChange(presign.public_url);
+    } catch {
+      onError("Upload failed. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp,image/avif"
+        className="hidden"
+        onChange={e => {
+          const f = e.target.files?.[0];
+          if (f) handle(f);
+          e.target.value = "";
+        }}
+      />
+      <button
+        type="button"
+        onClick={() => fileRef.current?.click()}
+        disabled={busy}
+        title="Upload an image (max 8 MB)"
+        className="h-9 px-2.5 rounded-md border border-ink-300 text-[12px] font-semibold text-ink-700 hover:bg-ink-100 disabled:opacity-50 inline-flex items-center gap-1 shrink-0"
+      >
+        <Upload size={13} strokeWidth={1.75} /> {busy ? "…" : value ? "Replace" : "Image"}
+      </button>
+    </>
+  );
 }
 
 function slugify(s: string): string {
@@ -118,8 +188,9 @@ export function CategoryTaxonomyManager({
         <div>
           <h2 className="font-display font-extrabold text-base">Mobile category page</h2>
           <p className="text-[12px] text-ink-500 mt-0.5">
-            Main categories (left rail) and their sub-categories on the <code>/categories</code> page. Set a lucide
-            icon name or an image URL for each. Changes may take a few minutes to appear.
+            Main categories (left rail) and their sub-categories on the <code>/categories</code> page. Each tile shows
+            its uploaded image, or its lucide icon if none is set — click <strong>Image</strong> to upload one (JPEG,
+            PNG, WebP, AVIF; max 8 MB), or paste an image URL. Changes may take a few minutes to appear.
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -165,11 +236,26 @@ export function CategoryTaxonomyManager({
                   onChange={e => patchMain(mi, { icon: e.target.value })}
                 />
                 <input
-                  className={`${input} w-40 hidden md:block`}
+                  className={`${input} w-36 hidden lg:block`}
                   placeholder="image URL (optional)"
                   value={m.image_url ?? ""}
                   onChange={e => patchMain(mi, { image_url: e.target.value })}
                 />
+                <ImageUploadButton
+                  value={m.image_url}
+                  onChange={url => patchMain(mi, { image_url: url })}
+                  onError={msg => setError(msg || null)}
+                />
+                {m.image_url && (
+                  <button
+                    type="button"
+                    onClick={() => patchMain(mi, { image_url: undefined })}
+                    aria-label="Remove image (reverts to icon)"
+                    className="h-9 w-8 rounded-md hover:bg-ink-100 text-ink-500 inline-flex items-center justify-center shrink-0"
+                  >
+                    <X size={15} />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setOpen(isOpen ? null : mi)}
@@ -215,11 +301,26 @@ export function CategoryTaxonomyManager({
                         onChange={e => patchSub(mi, si, { icon: e.target.value })}
                       />
                       <input
-                        className={`${input} w-40 hidden md:block`}
+                        className={`${input} w-36 hidden lg:block`}
                         placeholder="image URL (optional)"
                         value={s.image_url ?? ""}
                         onChange={e => patchSub(mi, si, { image_url: e.target.value })}
                       />
+                      <ImageUploadButton
+                        value={s.image_url}
+                        onChange={url => patchSub(mi, si, { image_url: url })}
+                        onError={msg => setError(msg || null)}
+                      />
+                      {s.image_url && (
+                        <button
+                          type="button"
+                          onClick={() => patchSub(mi, si, { image_url: undefined })}
+                          aria-label="Remove image (reverts to icon)"
+                          className="h-9 w-8 rounded-md hover:bg-ink-100 text-ink-500 inline-flex items-center justify-center shrink-0"
+                        >
+                          <X size={14} />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => removeSub(mi, si)}
