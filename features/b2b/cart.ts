@@ -150,10 +150,14 @@ export async function buildB2BCart(rawLines: { product_id: string; qty: number }
     };
   });
 
+  // GST-inclusive, matching the storefront (place_order) and the B2B RPC
+  // (place_b2b_order, migration 028): tier prices already include GST, so the
+  // tax is *extracted* from the subtotal — never added on top — and the total
+  // is subtotal + delivery. Keep in lockstep with the SQL.
   const subtotal = lines.reduce((s, l) => s + l.line_total, 0);
-  const tax = Math.round(subtotal * GST_RATE);
+  const tax = subtotal === 0 ? 0 : Math.round((subtotal * GST_RATE) / (1 + GST_RATE));
   const delivery_fee = subtotal === 0 || subtotal >= FREE_DELIVERY_THRESHOLD ? 0 : DELIVERY_FEE;
-  const total = subtotal + tax + delivery_fee;
+  const total = subtotal + delivery_fee;
   const can_checkout = lines.length > 0 && lines.every(l => !l.blocks_checkout);
 
   return { lines, totals: { subtotal, delivery_fee, tax, total }, can_checkout };

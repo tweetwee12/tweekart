@@ -13,7 +13,7 @@ export function ProductCard({ p }: { p: Product }) {
       href={`/products/${p.slug}`}
       className="group flex flex-col bg-white border border-ink-200 rounded-lg overflow-hidden shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-[180ms] ease-tk-out"
     >
-      <div className="relative aspect-[1/0.85] bg-[var(--bg-page)] flex items-center justify-center">
+      <div className="relative aspect-square bg-white">
         <div className="absolute top-2.5 left-2.5 z-[1] flex flex-col items-start gap-1.5">
           {p.discount_pct != null && p.discount_pct > 0 && (
             <span className="bg-danger-500 text-white text-[11px] font-bold px-2.5 py-0.5 rounded-pill">
@@ -29,12 +29,16 @@ export function ProductCard({ p }: { p: Product }) {
         <div className="absolute top-2.5 right-2.5 z-[1]">
           <WishlistButton productId={p.id} size="sm" />
         </div>
+        {/* fill image is absolutely positioned, so a portrait/landscape photo
+            can never stretch the tile out of its 1:1 ratio (Amazon/Flipkart
+            style). p-4 gives the product breathing room inside the white tile. */}
         <ProductImage
           src={cover}
           alt={p.name}
-          width={220}
-          height={180}
-          className="object-contain w-auto h-[60%]"
+          width={300}
+          height={300}
+          fill
+          className="object-contain p-4 group-hover:scale-[1.03] transition-transform duration-[180ms] ease-tk-out"
         />
       </div>
       <div className="p-3.5 flex flex-col gap-1">

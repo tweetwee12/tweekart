@@ -3,8 +3,9 @@ import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { getAuthUserId } from "@/features/cart/server";
-import { getUserOrderDetail, getHsnForProducts } from "@/features/orders/server";
+import { getUserOrderDetail, getInvoiceSellerGroups } from "@/features/orders/server";
 import { GST_RATE } from "@/lib/pricing";
+import { COMPANY } from "@/lib/company";
 import { rupees } from "@/lib/format";
 import { PrintButton } from "./PrintButton";
 
@@ -21,7 +22,7 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
   const order = await getUserOrderDetail(userId, id);
   if (!order) notFound();
 
-  const hsn = await getHsnForProducts(order.items.map(i => i.product_id));
+  const sellerGroups = await getInvoiceSellerGroups(order.id);
 
   // Prices are GST-inclusive: the GST shown is the component already contained in
   // the total, and the taxable value is the total net of that GST.
@@ -57,7 +58,9 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
               <div className="font-display font-extrabold text-2xl text-navy-800">
                 <span className="text-orange-500">tweek</span>art
               </div>
-              <p className="text-[12px] text-ink-500 mt-1">Tweekart Pvt. Ltd. · GSTIN 29ABCDE1234F1Z5</p>
+              <p className="text-[12px] text-ink-500 mt-1">
+                {COMPANY.legalName} · marketplace facilitator
+              </p>
             </div>
             <div className="text-right">
               <div className="text-[11px] font-extrabold uppercase tracking-wider text-ink-600">Tax invoice</div>
@@ -99,31 +102,38 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
                 <th className="text-right py-2 pl-3">Amount</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-ink-100">
-              {order.items.map(it => (
-                <tr key={it.product_id}>
-                  <td className="py-2.5 pr-3">
-                    <div className="font-semibold">{it.name}</div>
-                    <div className="text-[12px] text-ink-500">
-                      {it.brand ? `${it.brand} · ` : ""}
-                      {it.condition === "refurbished" ? "Refurbished" : "New"}
-                    </div>
-                    {hsn[it.product_id] && (
-                      <div className="text-[11px] text-ink-500 font-mono">HSN {hsn[it.product_id]}</div>
-                    )}
-                  </td>
-                  <td className="py-2.5 px-3 text-right" style={{ fontVariantNumeric: "tabular-nums" }}>
-                    {it.qty}
-                  </td>
-                  <td className="py-2.5 px-3 text-right" style={{ fontVariantNumeric: "tabular-nums" }}>
-                    {rupees(it.unit_price)}
-                  </td>
-                  <td className="py-2.5 pl-3 text-right font-bold" style={{ fontVariantNumeric: "tabular-nums" }}>
-                    {rupees(it.line_total)}
+            {sellerGroups.map((g, gi) => (
+              <tbody key={gi} className="divide-y divide-ink-100">
+                {/* GST belongs to the seller — each group carries its own GSTIN. */}
+                <tr className="bg-[var(--bg-page)]">
+                  <td colSpan={4} className="py-2 px-2 text-[12px]">
+                    <span className="font-bold text-ink-700">Sold by {g.sellerName}</span>
+                    <span className="text-ink-500"> · GSTIN {g.gstin ?? "Unregistered"}</span>
                   </td>
                 </tr>
-              ))}
-            </tbody>
+                {g.lines.map(it => (
+                  <tr key={(it.product_id ?? "") + it.name}>
+                    <td className="py-2.5 pr-3">
+                      <div className="font-semibold">{it.name}</div>
+                      <div className="text-[12px] text-ink-500">
+                        {it.brand ? `${it.brand} · ` : ""}
+                        {it.condition === "refurbished" ? "Refurbished" : "New"}
+                      </div>
+                      {it.hsn && <div className="text-[11px] text-ink-500 font-mono">HSN {it.hsn}</div>}
+                    </td>
+                    <td className="py-2.5 px-3 text-right" style={{ fontVariantNumeric: "tabular-nums" }}>
+                      {it.qty}
+                    </td>
+                    <td className="py-2.5 px-3 text-right" style={{ fontVariantNumeric: "tabular-nums" }}>
+                      {rupees(it.unit_price)}
+                    </td>
+                    <td className="py-2.5 pl-3 text-right font-bold" style={{ fontVariantNumeric: "tabular-nums" }}>
+                      {rupees(it.line_total)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            ))}
           </table>
 
           <dl className="mt-4 ml-auto w-72 space-y-1 text-sm">
@@ -149,7 +159,7 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
 
           <p className="text-[11px] text-ink-500 mt-8 print:mt-12">
             Prices are inclusive of GST. This is a system-generated invoice and needs no signature. For queries email
-            support@tweekart.com citing order {order.order_no}.
+            {" "}{COMPANY.supportEmail} citing order {order.order_no}.
           </p>
         </article>
       </div>

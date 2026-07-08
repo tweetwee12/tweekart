@@ -1,6 +1,7 @@
 "use client";
 import { Suspense, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { resolvePostLoginDest } from "@/lib/auth-redirect";
 import { readGuestLines, clearGuestLines } from "@/features/cart/guestStore";
 
 // OAuth landing step. The /auth/callback route sets the session cookies but
@@ -34,7 +35,7 @@ function Complete() {
           // Non-fatal — the cart can still be rebuilt from the DB.
         }
       }
-      router.replace(next);
+      router.replace(await resolvePostLoginDest(next));
       router.refresh();
     }
     void finish();

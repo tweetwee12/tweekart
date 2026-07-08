@@ -1,3 +1,7 @@
+/* Google Fonts import must be the first statement — CSS requires @import to
+   precede all other rules. Turbopack enforces this; webpack tolerated it lower. */
+@import url("https://fonts.googleapis.com/css2?family=Mulish:wght@400;500;600;700;800;900&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap");
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -6,7 +10,6 @@
    Tweekart Design System tokens — kept in sync with
    ../Tweekart Design System/colors_and_type.css
    ========================================================================= */
-@import url("https://fonts.googleapis.com/css2?family=Mulish:wght@400;500;600;700;800;900&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap");
 
 :root {
   --tk-orange-50: #FFF3E6;

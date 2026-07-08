@@ -1,25 +1,21 @@
 import "server-only";
-import { supabaseServer } from "@/lib/supabase/server";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 import { normalizeIndianPhone } from "@/lib/phone";
-import { generateOtpCode, hashOtpCode, verifyOtpHash } from "@/lib/otp/code";
-import { sendWhatsappOtp } from "@/lib/otp/whatsapp";
-
-const OTP_TTL_MIN = 10;
-const MAX_ATTEMPTS = 5;
-const MAX_SENDS_PER_HOUR = 5;
-
-function otpSecret(): string {
-  const s = process.env.OTP_HMAC_SECRET;
-  if (!s) throw new Error("OTP_HMAC_SECRET not configured");
-  return s;
-}
+// NOTE: firebase-admin is imported lazily inside recordFirebaseVerifiedPhone, not
+// at the top — a static import would pull the (ESM-incompatible) firebase-admin /
+// jose / jwks-rsa chain into every route that uses this widely-shared module
+// (isPhoneVerified / listVerifiedPhones → addresses, checkout, /account), which
+// crashed them at runtime with ERR_REQUIRE_ESM.
 
 // Has THIS user already verified THIS number? `phone` may be raw; it is
 // normalized here so callers don't have to.
 export async function isPhoneVerified(userId: string, phone: string): Promise<boolean> {
   const normalized = normalizeIndianPhone(phone);
   if (!normalized) return false;
-  const sb = await supabaseServer();
+  // Service role: verified_phones is RLS-locked with no user-facing policy, so
+  // the user-scoped client can't read back the row written at verify time. This
+  // read is safe — it's filtered to the caller's own userId.
+  const sb = supabaseAdmin();
   const { data, error } = await sb
     .from("verified_phones")
     .select("id")
@@ -32,7 +28,7 @@ export async function isPhoneVerified(userId: string, phone: string): Promise<bo
 
 // The set of this user's verified numbers (E.164), for annotating addresses.
 export async function listVerifiedPhones(userId: string): Promise<Set<string>> {
-  const sb = await supabaseServer();
+  const sb = supabaseAdmin();
   const { data, error } = await sb
     .from("verified_phones")
     .select("phone")
@@ -41,94 +37,55 @@ export async function listVerifiedPhones(userId: string): Promise<Set<string>> {
   return new Set((data ?? []).map((r) => (r as { phone: string }).phone));
 }
 
-export type CreateChallengeResult =
+export type RecordVerifiedResult =
   | { ok: true }
-  | { ok: false; reason: "invalid_phone" | "throttled" | "send_failed" };
+  | { ok: false; reason: "invalid_phone" | "invalid_token" | "phone_mismatch" };
 
-export async function createChallenge(userId: string, phone: string): Promise<CreateChallengeResult> {
+// Bridge from Firebase Phone Auth to our verified_phones table. The OTP send and
+// code check happen client-side via Firebase; the client then hands us the
+// resulting Firebase ID token. We verify it with the Admin SDK, confirm the
+// token's phone matches the address phone being verified (so a user can't verify
+// one number and ship to another), and record it for this Supabase user.
+export async function recordFirebaseVerifiedPhone(
+  userId: string,
+  idToken: string,
+  phone: string
+): Promise<RecordVerifiedResult> {
   const normalized = normalizeIndianPhone(phone);
   if (!normalized) return { ok: false, reason: "invalid_phone" };
 
-  // Already verified — nothing to send. Treat as success so the UI clears.
-  if (await isPhoneVerified(userId, normalized)) return { ok: true };
-
-  const sb = await supabaseServer();
-
-  // Throttle: cap sends per user per rolling hour.
-  const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-  const { count, error: countErr } = await sb
-    .from("phone_otp_challenges")
-    .select("id", { count: "exact", head: true })
-    .eq("user_id", userId)
-    .gte("created_at", since);
-  if (countErr) throw countErr;
-  if ((count ?? 0) >= MAX_SENDS_PER_HOUR) return { ok: false, reason: "throttled" };
-
-  const code = generateOtpCode();
-  const expiresAt = new Date(Date.now() + OTP_TTL_MIN * 60 * 1000).toISOString();
-
-  const { error: insErr } = await sb.from("phone_otp_challenges").insert({
-    user_id: userId,
-    phone: normalized,
-    code_hash: hashOtpCode(code, otpSecret()),
-    expires_at: expiresAt
-  });
-  if (insErr) throw insErr;
-
-  const sent = await sendWhatsappOtp(normalized, code);
-  if (!sent.ok) return { ok: false, reason: "send_failed" };
-  return { ok: true };
-}
-
-export type VerifyChallengeResult =
-  | { ok: true }
-  | { ok: false; reason: "invalid_phone" | "no_challenge" | "expired" | "too_many_attempts" | "invalid_code" };
-
-export async function verifyChallenge(userId: string, phone: string, code: string): Promise<VerifyChallengeResult> {
-  const normalized = normalizeIndianPhone(phone);
-  if (!normalized) return { ok: false, reason: "invalid_phone" };
-
-  // Mock mode: accept the canonical code and record the number directly. Keeps
-  // e2e independent of a stored challenge / real WhatsApp send.
-  if (process.env.OTP_MOCK === "1" && code === "123456") {
-    const sb0 = await supabaseServer();
-    const { error: upErr0 } = await sb0
-      .from("verified_phones")
-      .upsert({ user_id: userId, phone: normalized }, { onConflict: "user_id,phone" });
-    if (upErr0) throw upErr0;
-    return { ok: true };
+  let tokenPhone: string | null = null;
+  try {
+    const { firebaseAdminAuth } = await import("@/lib/firebase/admin");
+    const decoded = await firebaseAdminAuth().verifyIdToken(idToken);
+    tokenPhone = decoded.phone_number ?? null;
+  } catch (e) {
+    // Surface the real reason — this branch was silently masking Admin-SDK
+    // init/network/token errors as a generic "invalid_token".
+    console.error("[phone verify] verifyIdToken failed:", e);
+    return { ok: false, reason: "invalid_token" };
   }
 
-  const sb = await supabaseServer();
-  const { data, error } = await sb
-    .from("phone_otp_challenges")
-    .select("id, code_hash, expires_at, attempts")
-    .eq("user_id", userId)
-    .eq("phone", normalized)
-    .is("consumed_at", null)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (error) throw error;
-
-  const challenge = data as { id: string; code_hash: string; expires_at: string; attempts: number } | null;
-  if (!challenge) return { ok: false, reason: "no_challenge" };
-  if (new Date(challenge.expires_at).getTime() < Date.now()) return { ok: false, reason: "expired" };
-  if (challenge.attempts >= MAX_ATTEMPTS) return { ok: false, reason: "too_many_attempts" };
-
-  if (!verifyOtpHash(code, challenge.code_hash, otpSecret())) {
-    await sb
-      .from("phone_otp_challenges")
-      .update({ attempts: challenge.attempts + 1 })
-      .eq("id", challenge.id);
-    return { ok: false, reason: "invalid_code" };
+  if (normalizeIndianPhone(tokenPhone) !== normalized) {
+    console.error(
+      "[phone verify] phone_mismatch: token=%s address=%s",
+      normalizeIndianPhone(tokenPhone),
+      normalized
+    );
+    return { ok: false, reason: "phone_mismatch" };
   }
 
-  // Correct: consume the challenge and record the verified number (idempotent).
-  await sb.from("phone_otp_challenges").update({ consumed_at: new Date().toISOString() }).eq("id", challenge.id);
-  const { error: upErr } = await sb
+  // Service-role write: `verified_phones` is RLS-protected with no INSERT policy
+  // for the user-scoped client, so this trusted write (gated by auth +
+  // Firebase-token verification + phone match above) must bypass RLS. Return a
+  // clean result on failure instead of throwing an uncaught 500 (non-JSON body).
+  const sb = supabaseAdmin();
+  const { error } = await sb
     .from("verified_phones")
     .upsert({ user_id: userId, phone: normalized }, { onConflict: "user_id,phone" });
-  if (upErr) throw upErr;
+  if (error) {
+    console.error("[phone verify] verified_phones upsert failed:", error);
+    return { ok: false, reason: "invalid_token" };
+  }
   return { ok: true };
 }

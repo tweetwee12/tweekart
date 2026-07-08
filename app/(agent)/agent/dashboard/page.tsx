@@ -13,7 +13,7 @@ export default async function AgentDashboard() {
   const summary = await getCoinSummary(auth.agent.user_id);
 
   const h = await headers();
-  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "tweekart.in";
+  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "tweekart.com";
   const protocol = h.get("x-forwarded-proto") ?? "https";
   const baseUrl = `${protocol}://${host}`;
 

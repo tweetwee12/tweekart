@@ -1,10 +1,11 @@
 "use client";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import { BadgeCheck, Truck, ShieldCheck } from "lucide-react";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { resolvePostLoginDest } from "@/lib/auth-redirect";
 import { readGuestLines, clearGuestLines } from "@/features/cart/guestStore";
 
 type Mode = "signin" | "signup";
@@ -29,6 +30,20 @@ function LoginForm() {
       : null
   );
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Capture an agent referral code from the share link (/login?...&ref=CODE) and
+  // stash it, so it survives the signup round-trip (OAuth bounce / email confirm)
+  // and can pre-fill the seller application later. See SellerApplyForm.
+  useEffect(() => {
+    const ref = searchParams.get("ref");
+    if (!ref) return;
+    try {
+      window.localStorage.setItem("tk_ref", ref.trim().toUpperCase());
+    } catch {
+      // localStorage may be unavailable (private mode); attribution falls back
+      // to manual code entry on the application.
+    }
+  }, [searchParams]);
 
   // After a session exists, push any guest-cart lines into the DB cart.
   async function mergeGuestCart() {
@@ -85,7 +100,7 @@ function LoginForm() {
         return;
       }
       await mergeGuestCart();
-      router.replace(next);
+      router.replace(await resolvePostLoginDest(next));
       router.refresh();
       return;
     }
@@ -97,7 +112,7 @@ function LoginForm() {
       return;
     }
     await mergeGuestCart();
-    router.replace(next);
+    router.replace(await resolvePostLoginDest(next));
     router.refresh();
   }
 
@@ -145,7 +160,7 @@ function LoginForm() {
       return;
     }
     await mergeGuestCart();
-    router.replace(next);
+    router.replace(await resolvePostLoginDest(next));
     router.refresh();
   }
 

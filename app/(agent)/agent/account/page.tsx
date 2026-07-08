@@ -11,7 +11,7 @@ export default async function AgentAccountPage() {
   const acct = await getAgentAccount(auth.agent.user_id);
 
   const h = await headers();
-  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "tweekart.in";
+  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "tweekart.com";
   const protocol = h.get("x-forwarded-proto") ?? "https";
   const baseUrl = `${protocol}://${host}`;
   const shareLink = `${baseUrl}/login?mode=signup&ref=${encodeURIComponent(acct.referral_code)}`;
@@ -47,7 +47,7 @@ export default async function AgentAccountPage() {
       <section className="bg-white border border-ink-200 rounded-xl p-5">
         <h2 className="font-display font-extrabold text-base">Referral code</h2>
         <p className="text-[13px] text-ink-600 mt-1">
-          Share this code at B2B signup. Every buyer registered with it is linked to you for life.
+          Share this code with sellers you sign up. Every seller who applies with it is linked to you for life.
         </p>
         <div className="mt-4 flex items-center gap-3 flex-wrap">
           <div className="font-mono font-extrabold text-2xl bg-orange-50 text-orange-700 px-4 py-2.5 rounded-md tracking-wider">

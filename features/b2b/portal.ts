@@ -1,7 +1,9 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
 import { sortTiers } from "./pricing";
+import { B2B_PROMO_SURFACE, B2B_PROMO_KIND, DEFAULT_B2B_PROMO_BANNERS } from "./promo";
 import type { PriceTier } from "./types";
+import type { B2BPromoBannerItem, HeroSlide } from "@/features/cms/types";
 
 export type CatalogProduct = {
   id: string;
@@ -17,24 +19,98 @@ export type CatalogProduct = {
   tiers: PriceTier[];
 };
 
+// The B2B category strip mirrors the storefront home category strip verbatim
+// (same categories + photos), just linked into the B2B catalog. Sourcing it from
+// the CMS strip rather than deriving from product joins keeps it reliably
+// populated and identical to the homepage.
+export type B2BCategoryCard = { slug: string; name: string; image_url?: string };
+
+export async function getB2BCategoryStripCards(): Promise<B2BCategoryCard[]> {
+  const sb = await supabaseServer();
+  const { data } = await sb
+    .from("cms_sections")
+    .select("payload")
+    .eq("surface", "home")
+    .eq("kind", "category_strip")
+    .eq("active", true)
+    .limit(1)
+    .maybeSingle();
+  const cards = (data?.payload as { cards?: B2BCategoryCard[] } | undefined)?.cards ?? [];
+  return cards
+    .filter(c => c.slug && c.name)
+    .map(c => ({ slug: c.slug, name: c.name, image_url: c.image_url }));
+}
+
+// Sliding hero for the B2B home. Prefers a B2B-specific hero (surface
+// 'b2b_home', kind 'hero'); otherwise mirrors the storefront home hero so the
+// B2B landing looks same-to-same as tweekart.com out of the box.
+export async function getB2BHeroSlides(): Promise<HeroSlide[]> {
+  const sb = await supabaseServer();
+  for (const surface of [B2B_PROMO_SURFACE, "home"]) {
+    const { data } = await sb
+      .from("cms_sections")
+      .select("payload")
+      .eq("surface", surface)
+      .eq("kind", "hero")
+      .eq("active", true)
+      .order("position", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    const slides = (data?.payload as { slides?: HeroSlide[] } | undefined)?.slides;
+    if (slides && slides.length > 0) return slides;
+  }
+  return [];
+}
+
+// CMS-managed promo banners for the B2B home. Falls back to sensible defaults
+// so the strip never blanks out before an admin configures it.
+export async function getB2BPromoBanners(): Promise<B2BPromoBannerItem[]> {
+  const sb = await supabaseServer();
+  const { data } = await sb
+    .from("cms_sections")
+    .select("payload")
+    .eq("surface", B2B_PROMO_SURFACE)
+    .eq("kind", B2B_PROMO_KIND)
+    .eq("active", true)
+    .order("position", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  const banners = (data?.payload as { banners?: B2BPromoBannerItem[] } | undefined)?.banners;
+  return banners && banners.length > 0 ? banners.slice(0, 2) : DEFAULT_B2B_PROMO_BANNERS;
+}
+
 export type CatalogFilters = {
   category?: string;
   brand?: string[];
   condition?: Array<"new" | "refurbished">;
   q?: string;
+  page?: number;
+  pageSize?: number;
 };
 
-const SELECT = `
-  id, slug, name, condition, stock, images, b2b_moq,
-  brand:brands(slug, name),
-  category:categories(slug, name)
-`;
+export const B2B_PAGE_SIZE = 24;
 
-export async function listB2BCatalog(filters: CatalogFilters): Promise<CatalogProduct[]> {
+export async function listB2BCatalog(
+  filters: CatalogFilters
+): Promise<{ items: CatalogProduct[]; total: number }> {
   const sb = await supabaseServer();
+  const pageSize = filters.pageSize ?? B2B_PAGE_SIZE;
+  const page = Math.max(1, filters.page ?? 1);
+  const from = (page - 1) * pageSize;
+  const to = from + pageSize - 1;
+
+  // Use an inner join only on a relation we're filtering by, so the filter
+  // actually narrows parent rows AND the exact count reflects it. Left as a
+  // plain embed otherwise, so products with no category (a few exist) still show.
+  const brandEmbed = filters.brand?.length ? "brand:brands!inner(slug, name)" : "brand:brands(slug, name)";
+  const categoryEmbed = filters.category
+    ? "category:categories!inner(slug, name)"
+    : "category:categories(slug, name)";
+  const select = `id, slug, name, condition, stock, images, b2b_moq, ${brandEmbed}, ${categoryEmbed}`;
+
   let q = sb
     .from("products")
-    .select(SELECT)
+    .select(select, { count: "exact" })
     .eq("approval_status", "approved")
     .eq("visible", true)
     .eq("b2b_available", true)
@@ -44,9 +120,9 @@ export async function listB2BCatalog(filters: CatalogFilters): Promise<CatalogPr
   if (filters.category) q = q.eq("category.slug", filters.category);
   if (filters.brand?.length) q = q.in("brand.slug", filters.brand);
   if (filters.condition?.length) q = q.in("condition", filters.condition);
-  q = q.order("name", { ascending: true }).limit(60);
+  q = q.order("name", { ascending: true }).range(from, to);
 
-  const { data, error } = await q;
+  const { data, error, count } = await q;
   if (error) throw error;
   type Row = {
     id: string; slug: string; name: string; condition: "new" | "refurbished";
@@ -69,7 +145,7 @@ export async function listB2BCatalog(filters: CatalogFilters): Promise<CatalogPr
     tiersByProduct.set(row.product_id, sortTiers(list));
   }
 
-  return products.map(p => ({
+  const items = products.map(p => ({
     id: p.id,
     slug: p.slug,
     name: p.name,
@@ -82,6 +158,43 @@ export async function listB2BCatalog(filters: CatalogFilters): Promise<CatalogPr
     moq: p.b2b_moq ?? 1,
     tiers: tiersByProduct.get(p.id) ?? []
   }));
+  return { items, total: count ?? items.length };
+}
+
+export type CatalogFacet = { slug: string; name: string };
+
+// Distinct brands & categories that actually have an orderable B2B product, so
+// the filter rail never offers a filter that returns nothing. Mirrors the base
+// predicate used by listB2BCatalog.
+export async function getB2BCatalogFacets(): Promise<{
+  brands: CatalogFacet[];
+  categories: CatalogFacet[];
+}> {
+  const sb = await supabaseServer();
+  const { data, error } = await sb
+    .from("products")
+    .select("brand:brands(slug, name), category:categories(slug, name)")
+    .eq("approval_status", "approved")
+    .eq("visible", true)
+    .eq("b2b_available", true)
+    .gt("stock", 0);
+  if (error) throw error;
+
+  type FacetRow = {
+    brand: { slug: string; name: string } | null;
+    category: { slug: string; name: string } | null;
+  };
+  const brands = new Map<string, string>();
+  const categories = new Map<string, string>();
+  for (const row of ((data ?? []) as unknown as FacetRow[])) {
+    if (row.brand?.slug) brands.set(row.brand.slug, row.brand.name);
+    if (row.category?.slug) categories.set(row.category.slug, row.category.name);
+  }
+  const toSorted = (m: Map<string, string>): CatalogFacet[] =>
+    Array.from(m.entries())
+      .map(([slug, name]) => ({ slug, name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  return { brands: toSorted(brands), categories: toSorted(categories) };
 }
 
 export type B2BOrderListItem = {

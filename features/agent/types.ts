@@ -6,7 +6,7 @@ export type AgentProfile = {
 };
 
 export type CoinSummary = {
-  confirmed_balance: number;       // confirmed earnings − confirmed withdrawals
+  confirmed_balance: number;       // available: confirmed earnings − confirmed withdrawals − in-flight (pending) withdrawal holds
   confirmed_earned: number;
   confirmed_withdrawn: number;
   pending_earned: number;          // not yet eligible

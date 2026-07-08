@@ -3,16 +3,16 @@ import { Footer } from "@/components/Footer";
 import { CartProvider } from "@/features/cart/CartProvider";
 import { CartDrawer } from "@/features/cart/components/CartDrawer";
 import { LoginCartMerge } from "@/features/cart/components/LoginCartMerge";
-import { getAuthUserId } from "@/features/cart/server";
 import { WishlistProvider } from "@/features/wishlist/WishlistContext";
 import { ConfettiEffect } from "@/components/ConfettiEffect";
 
-export default async function StoreLayout({ children }: { children: React.ReactNode }) {
-  const userId = await getAuthUserId();
-  const isAuth = !!userId;
+// No server-side auth read here: the providers resolve auth on the client, so
+// this layout reads no cookies and the storefront pages stay static / ISR-cached
+// at the edge (a cookie read here would force the whole route tree dynamic).
+export default function StoreLayout({ children }: { children: React.ReactNode }) {
   return (
-    <CartProvider isAuth={isAuth}>
-      <WishlistProvider isAuth={isAuth}>
+    <CartProvider>
+      <WishlistProvider>
         <TopNav />
         <main className="min-h-screen">{children}</main>
         <Footer />

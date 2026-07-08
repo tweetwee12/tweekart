@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Headphones, Briefcase, Store, Newspaper, MapPin } from "lucide-react";
 import { StaticPage } from "@/components/StaticPage";
 
@@ -12,25 +13,29 @@ const CHANNELS = [
     icon: Headphones,
     title: "Customer support",
     body: "Orders, returns, refunds, and anything about your account.",
-    email: "support@tweekart.com"
+    href: "mailto:support@tweekart.com",
+    cta: "support@tweekart.com"
   },
   {
     icon: Briefcase,
     title: "B2B & bulk orders",
-    body: "Wholesale pricing, credit terms, and large orders.",
-    email: "b2b@tweekart.com"
+    body: "Wholesale pricing, credit terms, and bulk ordering — create a business account and start instantly.",
+    href: "/b2b/apply",
+    cta: "Create a business account"
   },
   {
     icon: Store,
     title: "Sell on Tweekart",
     body: "Become a seller, onboarding, payouts, and catalogue help.",
-    email: "sellers@tweekart.com"
+    href: "mailto:sellers@tweekart.com",
+    cta: "sellers@tweekart.com"
   },
   {
     icon: Newspaper,
     title: "Press & media",
     body: "Media enquiries, interviews, and brand assets.",
-    email: "press@tweekart.com"
+    href: "mailto:press@tweekart.com",
+    cta: "press@tweekart.com"
   }
 ];
 
@@ -43,24 +48,31 @@ export default function ContactPage() {
       intro="We're email-first so every request is tracked and answered. Pick the right inbox below and we'll get back within one business day."
     >
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {CHANNELS.map(({ icon: Icon, title, body, email }) => (
-          <div
-            key={email}
-            className="rounded-md border border-ink-200 bg-white p-5 shadow-sm transition-shadow hover:shadow-md"
-          >
-            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-pill bg-orange-50 text-orange-600">
-              <Icon size={20} strokeWidth={1.75} />
-            </div>
-            <h2 className="font-display text-base font-bold text-ink-900">{title}</h2>
-            <p className="mt-1 text-[13px] leading-relaxed text-ink-600">{body}</p>
-            <a
-              href={`mailto:${email}`}
-              className="mt-3 inline-block text-[13px] font-semibold text-orange-600 hover:underline"
+        {CHANNELS.map(({ icon: Icon, title, body, href, cta }) => {
+          const linkClass =
+            "mt-3 inline-block text-[13px] font-semibold text-orange-600 hover:underline";
+          return (
+            <div
+              key={title}
+              className="rounded-md border border-ink-200 bg-white p-5 shadow-sm transition-shadow hover:shadow-md"
             >
-              {email} →
-            </a>
-          </div>
-        ))}
+              <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-pill bg-orange-50 text-orange-600">
+                <Icon size={20} strokeWidth={1.75} />
+              </div>
+              <h2 className="font-display text-base font-bold text-ink-900">{title}</h2>
+              <p className="mt-1 text-[13px] leading-relaxed text-ink-600">{body}</p>
+              {href.startsWith("/") ? (
+                <Link href={href} className={linkClass}>
+                  {cta} →
+                </Link>
+              ) : (
+                <a href={href} className={linkClass}>
+                  {cta} →
+                </a>
+              )}
+            </div>
+          );
+        })}
       </div>
 
       <div className="mt-2 flex items-start gap-2.5 rounded-md border border-ink-200 bg-white p-5 text-ink-700">

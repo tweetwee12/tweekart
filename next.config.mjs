@@ -12,6 +12,12 @@ const publicAssetHost = (() => {
 })();
 
 const nextConfig = {
+  // firebase-admin (via jwks-rsa → jose) is ESM-incompatible when webpack bundles
+  // it — bundling emits a require() of jose's ESM build and crashes with
+  // ERR_REQUIRE_ESM at runtime. Externalizing it makes Node load it from
+  // node_modules with correct CJS/ESM resolution. Only the phone-verify route
+  // uses it (lazily); see features/checkout/phone.ts.
+  serverExternalPackages: ["firebase-admin"],
   images: {
     remotePatterns: [
       { protocol: "https", hostname: "**.r2.cloudflarestorage.com" },

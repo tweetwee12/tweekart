@@ -23,6 +23,12 @@ export async function getCoinSummary(agentId: string): Promise<CoinSummary> {
   let confirmed_earned = 0;
   let confirmed_withdrawn = 0;
   let pending_earned = 0;
+  // Withdrawals are held the moment they're requested: the ledger row is written
+  // `pending` and stays pending through admin approval, flipping to `confirmed`
+  // only at payout. Subtract that hold from the available balance so it drops
+  // immediately AND a second request can't be placed against the same coins
+  // (over-withdrawal) once the first leaves the `pending` withdrawal state.
+  let pending_withdrawn = 0;
   for (const row of (data ?? []) as { entry_type: string; status: string; amount: number }[]) {
     if (row.status === "confirmed") {
       if (row.entry_type === "earn" || row.entry_type === "adjustment") {
@@ -33,12 +39,16 @@ export async function getCoinSummary(agentId: string): Promise<CoinSummary> {
       } else if (row.entry_type === "reversal") {
         confirmed_earned += row.amount;     // amount stored as negative for reversals
       }
-    } else if (row.status === "pending" && row.entry_type === "earn") {
-      pending_earned += row.amount;
+    } else if (row.status === "pending") {
+      if (row.entry_type === "earn") {
+        pending_earned += row.amount;
+      } else if (row.entry_type === "withdraw") {
+        pending_withdrawn += Math.abs(row.amount);
+      }
     }
   }
   return {
-    confirmed_balance: confirmed_earned - confirmed_withdrawn,
+    confirmed_balance: confirmed_earned - confirmed_withdrawn - pending_withdrawn,
     confirmed_earned,
     confirmed_withdrawn,
     pending_earned
@@ -75,12 +85,15 @@ export async function createWithdrawal(
   }
 
   const sb = await supabaseServer();
-  // Check for an existing pending withdrawal — prevent duplicates that would race the balance.
+  // Block while an earlier withdrawal is still in flight — both `pending` and
+  // `approved` (approved-but-not-yet-paid) hold coins that haven't been debited
+  // as `confirmed` yet. Stopping at `pending` alone let an approved request free
+  // the gate while its coins were still unspent (over-withdrawal).
   const { data: existing } = await sb
     .from("agent_withdrawals")
     .select("id")
     .eq("agent_id", agentId)
-    .eq("status", "pending")
+    .in("status", ["pending", "approved"])
     .maybeSingle();
   if (existing) return { ok: false, reason: "pending_exists" };
 
@@ -284,9 +297,12 @@ export async function getAgentAccount(agentId: string): Promise<AgentAccountSumm
     .eq("user_id", agentId)
     .maybeSingle();
 
+  // Agents refer sellers, not buyers, since migration 011 (which wiped the
+  // legacy agent_referrals/buyer table). Count the live seller-referrals table
+  // so this reflects sellers actually attributed to the agent.
   const { count: refs } = await sb
-    .from("agent_referrals")
-    .select("id", { count: "exact", head: true })
+    .from("agent_seller_referrals")
+    .select("seller_id", { count: "exact", head: true })
     .eq("agent_id", agentId);
 
   const { data: lastW } = await sb

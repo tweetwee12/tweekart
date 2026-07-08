@@ -4,15 +4,21 @@ import { CmsSectionManager } from "@/features/admin/components/CmsSectionManager
 import { CategoryRailsManager } from "@/features/admin/components/CategoryRailsManager";
 import { CategoryStripManager } from "@/features/admin/components/CategoryStripManager";
 import { HeroSlidesManager } from "@/features/admin/components/HeroSlidesManager";
-import type { HeroPayload, CategoryCardsPayload } from "@/features/cms/types";
+import { B2BPromoManager } from "@/features/admin/components/B2BPromoManager";
+import { B2B_PROMO_KIND } from "@/features/b2b/promo";
+import type { HeroPayload, CategoryCardsPayload, B2BPromoPayload } from "@/features/cms/types";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminCmsPage() {
-  const [homeSections, { categories }] = await Promise.all([
+  const [homeSections, b2bSections, { categories }] = await Promise.all([
     listAllCmsSections("home"),
+    listAllCmsSections("b2b_home"),
     getBrandAndCategoryOptions()
   ]);
+  const b2bPromo = b2bSections.find(s => s.kind === B2B_PROMO_KIND) as
+    | { id: string; payload: B2BPromoPayload }
+    | undefined;
   const hero = homeSections.find(s => s.kind === "hero") as
     | { id: string; payload: HeroPayload }
     | undefined;
@@ -38,6 +44,7 @@ export default async function AdminCmsPage() {
         surface="home"
         initial={homeSections as Parameters<typeof CmsSectionManager>[0]["initial"]}
       />
+      <B2BPromoManager sectionId={b2bPromo?.id ?? null} banners={b2bPromo?.payload?.banners ?? []} />
     </div>
   );
 }

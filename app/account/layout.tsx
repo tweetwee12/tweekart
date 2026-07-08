@@ -7,7 +7,10 @@ import { AccountSidebar } from "@/features/account/components/AccountSidebar";
 
 export default async function AccountLayout({ children }: { children: React.ReactNode }) {
   const userId = await getAuthUserId();
-  if (!userId) redirect("/login?next=/account");
+  // Generic "Account" entry: after signing in, land on home (no `next`).
+  // Action-driven flows (cart, wishlist, review, order pages) pass their own
+  // `next` so they return where they were.
+  if (!userId) redirect("/login");
 
   return (
     <CartProvider isAuth={true}>

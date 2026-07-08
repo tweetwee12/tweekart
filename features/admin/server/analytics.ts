@@ -17,6 +17,9 @@ export type TrafficAnalytics = {
 // Counts per event type over today / last 7 days / last 30 days, plus the
 // most-viewed product pages in the last 7 days. Admin-only (the layout guards).
 export async function getTrafficAnalytics(): Promise<TrafficAnalytics> {
+  // Reads analytics_events under RLS: migration 027 adds a SELECT policy that
+  // only admits active admins. (Writes go through /api/track on the service
+  // role.)
   const sb = await supabaseServer();
   const now = new Date();
   const startToday = new Date(now);
