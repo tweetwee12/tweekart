@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import { BadgeCheck, Truck, ShieldCheck } from "lucide-react";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { resolvePostLoginDest } from "@/lib/auth-redirect";
 import { readGuestLines, clearGuestLines } from "@/features/cart/guestStore";
 
 type Mode = "signin" | "signup";
@@ -99,7 +100,7 @@ function LoginForm() {
         return;
       }
       await mergeGuestCart();
-      router.replace(next);
+      router.replace(await resolvePostLoginDest(next));
       router.refresh();
       return;
     }
@@ -111,7 +112,7 @@ function LoginForm() {
       return;
     }
     await mergeGuestCart();
-    router.replace(next);
+    router.replace(await resolvePostLoginDest(next));
     router.refresh();
   }
 
@@ -159,7 +160,7 @@ function LoginForm() {
       return;
     }
     await mergeGuestCart();
-    router.replace(next);
+    router.replace(await resolvePostLoginDest(next));
     router.refresh();
   }
 

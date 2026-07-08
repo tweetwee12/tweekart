@@ -1,5 +1,5 @@
 import "server-only";
-import { supabaseServer } from "@/lib/supabase/server";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 import { normalizeIndianPhone } from "@/lib/phone";
 // NOTE: firebase-admin is imported lazily inside recordFirebaseVerifiedPhone, not
 // at the top — a static import would pull the (ESM-incompatible) firebase-admin /
@@ -12,7 +12,10 @@ import { normalizeIndianPhone } from "@/lib/phone";
 export async function isPhoneVerified(userId: string, phone: string): Promise<boolean> {
   const normalized = normalizeIndianPhone(phone);
   if (!normalized) return false;
-  const sb = await supabaseServer();
+  // Service role: verified_phones is RLS-locked with no user-facing policy, so
+  // the user-scoped client can't read back the row written at verify time. This
+  // read is safe — it's filtered to the caller's own userId.
+  const sb = supabaseAdmin();
   const { data, error } = await sb
     .from("verified_phones")
     .select("id")
@@ -25,7 +28,7 @@ export async function isPhoneVerified(userId: string, phone: string): Promise<bo
 
 // The set of this user's verified numbers (E.164), for annotating addresses.
 export async function listVerifiedPhones(userId: string): Promise<Set<string>> {
-  const sb = await supabaseServer();
+  const sb = supabaseAdmin();
   const { data, error } = await sb
     .from("verified_phones")
     .select("phone")
@@ -56,18 +59,33 @@ export async function recordFirebaseVerifiedPhone(
     const { firebaseAdminAuth } = await import("@/lib/firebase/admin");
     const decoded = await firebaseAdminAuth().verifyIdToken(idToken);
     tokenPhone = decoded.phone_number ?? null;
-  } catch {
+  } catch (e) {
+    // Surface the real reason — this branch was silently masking Admin-SDK
+    // init/network/token errors as a generic "invalid_token".
+    console.error("[phone verify] verifyIdToken failed:", e);
     return { ok: false, reason: "invalid_token" };
   }
 
   if (normalizeIndianPhone(tokenPhone) !== normalized) {
+    console.error(
+      "[phone verify] phone_mismatch: token=%s address=%s",
+      normalizeIndianPhone(tokenPhone),
+      normalized
+    );
     return { ok: false, reason: "phone_mismatch" };
   }
 
-  const sb = await supabaseServer();
+  // Service-role write: `verified_phones` is RLS-protected with no INSERT policy
+  // for the user-scoped client, so this trusted write (gated by auth +
+  // Firebase-token verification + phone match above) must bypass RLS. Return a
+  // clean result on failure instead of throwing an uncaught 500 (non-JSON body).
+  const sb = supabaseAdmin();
   const { error } = await sb
     .from("verified_phones")
     .upsert({ user_id: userId, phone: normalized }, { onConflict: "user_id,phone" });
-  if (error) throw error;
+  if (error) {
+    console.error("[phone verify] verified_phones upsert failed:", error);
+    return { ok: false, reason: "invalid_token" };
+  }
   return { ok: true };
 }

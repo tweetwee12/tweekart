@@ -62,8 +62,9 @@ export function PhoneVerifyGate({
       confirmationRef.current = await signInWithPhoneNumber(firebaseAuth(), e164, getVerifier());
       setSent(true);
       setNotice(`We sent a 6-digit code via SMS to ${phone}.`);
-    } catch {
-      setError("Could not send the code. Please try again.");
+    } catch (e) {
+      const code = (e as { code?: string })?.code ?? "unknown";
+      setError(`Could not send the code. [${code}]`);
     } finally {
       setPending(false);
     }
@@ -103,8 +104,9 @@ export function PhoneVerifyGate({
         return;
       }
       onVerified();
-    } catch {
-      setError("That code is incorrect. Try again.");
+    } catch (e) {
+      const code = (e as { code?: string })?.code ?? "unknown";
+      setError(`That code is incorrect. [${code}]`);
     } finally {
       setPending(false);
     }

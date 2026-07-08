@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { BadgeCheck, MapPin, Mail, Phone, User } from "lucide-react";
+import { BadgeCheck, MapPin, Mail, Phone, User, Clock } from "lucide-react";
 import { requireB2BUser } from "@/features/b2b/auth";
-import { getBuyerAccount } from "@/features/b2b/portal";
+import { getBuyerAccount, getDashboardSummary } from "@/features/b2b/portal";
 import { listAddresses } from "@/features/addresses/server";
 import { rupees } from "@/lib/format";
 
@@ -10,9 +10,10 @@ export const dynamic = "force-dynamic";
 export default async function B2BAccountPage() {
   const auth = await requireB2BUser();
   if (!auth.ok) return null;
-  const [acct, addresses] = await Promise.all([
+  const [acct, addresses, summary] = await Promise.all([
     getBuyerAccount(auth.userId),
-    listAddresses(auth.userId)
+    listAddresses(auth.userId),
+    getDashboardSummary(auth.userId)
   ]);
 
   return (
@@ -20,7 +21,7 @@ export default async function B2BAccountPage() {
       <header>
         <h1 className="font-display font-extrabold text-3xl tracking-tight">Account</h1>
         <p className="text-sm text-ink-600 mt-1">
-          Business profile, account manager contact, and delivery addresses for B2B orders.
+          Spend overview, business profile, account manager contact, and delivery addresses for B2B orders.
         </p>
       </header>
 
@@ -59,19 +60,36 @@ export default async function B2BAccountPage() {
       </section>
 
       {/* Stats */}
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="bg-white border border-ink-200 rounded-xl p-5">
-          <div className="text-[12px] font-bold uppercase tracking-wider text-ink-600">Lifetime orders</div>
-          <div className="font-display font-extrabold text-3xl tracking-tight mt-2 tabular-nums text-navy-800">
-            {acct.orders_count.toLocaleString("en-IN")}
-          </div>
-        </div>
-        <div className="bg-white border border-ink-200 rounded-xl p-5">
-          <div className="text-[12px] font-bold uppercase tracking-wider text-ink-600">Lifetime value</div>
-          <div className="font-display font-extrabold text-3xl tracking-tight mt-2 tabular-nums text-navy-800">
-            {rupees(acct.lifetime_value)}
-          </div>
-        </div>
+      <section className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <Kpi label="Spend this month" value={rupees(summary.spend_month)} />
+        <Kpi label="Spend this quarter" value={rupees(summary.spend_quarter)} />
+        <Kpi label="Lifetime orders" value={acct.orders_count.toLocaleString("en-IN")} />
+        <Kpi label="Lifetime value" value={rupees(acct.lifetime_value)} />
+      </section>
+
+      {/* Awaiting payment verification */}
+      <section className="bg-white border border-ink-200 rounded-xl p-5">
+        <h2 className="font-display font-extrabold text-base flex items-center gap-2">
+          <Clock size={18} strokeWidth={1.75} className="text-warning-700" />
+          Awaiting payment verification
+        </h2>
+        {summary.pending_orders.length === 0 ? (
+          <p className="text-sm text-ink-500 mt-3">No orders waiting on verification.</p>
+        ) : (
+          <ul className="divide-y divide-ink-100 mt-3">
+            {summary.pending_orders.map(o => (
+              <li key={o.id} className="py-2.5 flex justify-between items-center text-sm">
+                <Link
+                  href={`/b2b/orders/${o.id}/invoice`}
+                  className="font-mono text-[12px] text-ink-700 hover:text-orange-600"
+                >
+                  {o.order_no}
+                </Link>
+                <div className="font-bold tabular-nums">{rupees(o.total)}</div>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       {/* Account manager */}
@@ -132,6 +150,17 @@ export default async function B2BAccountPage() {
           </ul>
         )}
       </section>
+    </div>
+  );
+}
+
+function Kpi({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="bg-white border border-ink-200 rounded-xl p-5">
+      <div className="text-[12px] font-bold uppercase tracking-wider text-ink-600">{label}</div>
+      <div className="font-display font-extrabold text-2xl md:text-3xl tracking-tight mt-2 tabular-nums text-navy-800">
+        {value}
+      </div>
     </div>
   );
 }

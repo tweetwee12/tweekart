@@ -2,10 +2,9 @@
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { useCallback } from "react";
 
-const BRANDS = ["Apple", "Samsung", "Lenovo", "Sony", "Dell", "HP", "boAt"];
-const CATEGORIES = ["laptops", "phones", "audio", "tablets"];
+type Facet = { slug: string; name: string };
 
-export function B2BFilterRail() {
+export function B2BFilterRail({ brands, categories }: { brands: Facet[]; categories: Facet[] }) {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
@@ -13,6 +12,7 @@ export function B2BFilterRail() {
   const setParams = useCallback(
     (mutate: (next: URLSearchParams) => void) => {
       const next = new URLSearchParams(sp.toString());
+      next.delete("page"); // any filter change resets to the first page
       mutate(next);
       router.replace(`${pathname}?${next.toString()}`, { scroll: false });
     },
@@ -56,17 +56,23 @@ export function B2BFilterRail() {
           className="w-full h-9 px-2 rounded-md border border-ink-200 text-sm font-ui outline-none focus:border-b2b-500"
         >
           <option value="">All categories</option>
-          {CATEGORIES.map(c => (
-            <option key={c} value={c}>
-              {c.charAt(0).toUpperCase() + c.slice(1)}
+          {categories.map(c => (
+            <option key={c.slug} value={c.slug}>
+              {c.name}
             </option>
           ))}
         </select>
       </Section>
       <Section title="Brand">
-        {BRANDS.map(b => (
-          <Check key={b} label={b} k="brand" v={b} />
-        ))}
+        {brands.length === 0 ? (
+          <p className="text-[13px] text-ink-400">No brands</p>
+        ) : (
+          <div className="max-h-56 overflow-y-auto pr-1 [scrollbar-width:thin]">
+            {brands.map(b => (
+              <Check key={b.slug} label={b.name} k="brand" v={b.slug} />
+            ))}
+          </div>
+        )}
       </Section>
       <Section title="Condition">
         <Check label="New" k="condition" v="new" />

@@ -42,6 +42,9 @@ export function B2BOrderSummary({ cart }: { cart: B2BCart }) {
           {rupees(cart.totals.total)}
         </span>
       </div>
+      <p className="text-[11px] text-ink-500 mt-2.5 leading-snug">
+        Prices are inclusive of GST; the 18% shown is the tax component already in the total.
+      </p>
     </aside>
   );
 }

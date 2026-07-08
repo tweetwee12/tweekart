@@ -72,6 +72,19 @@ export type DualBannerPayload = {
   banners: Array<{ image_url: string; href: string; alt?: string }>;
 };
 
+// B2B home promo strip — text/gradient banners (no image assets). Stored in
+// cms_sections under surface 'b2b_home', kind 'b2b_promo'.
+export type B2BPromoBannerItem = {
+  eyebrow?: string;
+  title: string;
+  body?: string;
+  cta_label?: string;
+  href: string;
+  theme?: "navy" | "orange";
+};
+
+export type B2BPromoPayload = { banners: B2BPromoBannerItem[] };
+
 export type FooterColumn = {
   heading: string;
   links: Array<{ label: string; href: string }>;
