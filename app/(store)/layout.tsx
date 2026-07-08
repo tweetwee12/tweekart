@@ -15,7 +15,10 @@ export default function StoreLayout({ children }: { children: React.ReactNode })
       <WishlistProvider>
         <TopNav />
         <main className="min-h-screen">{children}</main>
-        <Footer />
+        {/* Desktop footer only — the bottom tab bar (md:hidden) covers mobile. */}
+        <div className="hidden md:block">
+          <Footer />
+        </div>
         <CartDrawer />
         <LoginCartMerge />
         <ConfettiEffect />
