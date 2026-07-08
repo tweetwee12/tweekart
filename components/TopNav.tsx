@@ -1,8 +1,9 @@
 "use client";
 import Link from "next/link";
 import Image from "next/image";
-import { Search, Heart, User, ShoppingCart } from "lucide-react";
+import { Heart, User, ShoppingCart } from "lucide-react";
 import { useCart } from "@/features/cart/CartProvider";
+import { SearchBox } from "@/components/SearchBox";
 
 export function TopNav() {
   const { cart, openDrawer } = useCart();
@@ -24,15 +25,7 @@ export function TopNav() {
           </Link>
         </div>
 
-        <form action="/products" className="order-3 md:order-2 w-full md:w-auto md:basis-[560px] md:shrink relative">
-          <Search size={16} strokeWidth={1.75} className="absolute left-4 top-1/2 -translate-y-1/2 text-ink-500" />
-          <input
-            type="search"
-            name="q"
-            placeholder="Search for laptops, phones, audio…"
-            className="w-full h-10 md:h-11 pl-10 pr-4 rounded-pill border border-ink-200 bg-[var(--bg-page)] text-sm font-ui outline-none focus:bg-white focus:border-orange-500 transition-colors"
-          />
-        </form>
+        <SearchBox />
 
         <div className="order-2 md:order-3 flex-1 flex justify-end">
         <nav className="flex items-center gap-3 md:gap-5 text-sm font-semibold text-ink-600">
