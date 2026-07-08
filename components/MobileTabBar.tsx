@@ -17,10 +17,10 @@ type Tab = {
 const TABS: Tab[] = [
   { href: "/", label: "Home", Icon: Home, active: p => p === "/" },
   {
-    href: "/products",
+    href: "/categories",
     label: "Category",
     Icon: LayoutGrid,
-    active: p => p === "/products" || p.startsWith("/category")
+    active: p => p.startsWith("/categories") || p.startsWith("/category")
   },
   { href: "/videos", label: "Video", Icon: PlayCircle, active: p => p.startsWith("/videos") },
   {
