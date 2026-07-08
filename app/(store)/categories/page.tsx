@@ -1,15 +1,15 @@
 import type { Metadata } from "next";
-import { getCategoryBrowse } from "@/features/products/queries";
+import { getCategoryTaxonomy } from "@/features/categories/server";
 import { MobileCategoryBrowser } from "@/features/products/components/MobileCategoryBrowser";
 
 export const metadata: Metadata = {
   title: "Categories",
-  description: "Browse Tweekart electronics by category — monitors, graphics cards, keyboards, cabinets, printers and more.",
+  description: "Browse Tweekart by category — mobiles, electronics, appliances, home, fashion, groceries and more.",
   alternates: { canonical: "/categories" }
 };
 
-// Cookieless (getCategoryBrowse) → stays static / ISR.
+// Cookieless (getCategoryTaxonomy) → stays static / ISR.
 export default async function CategoriesPage() {
-  const data = await getCategoryBrowse();
-  return <MobileCategoryBrowser data={data} />;
+  const mains = await getCategoryTaxonomy();
+  return <MobileCategoryBrowser mains={mains} />;
 }
