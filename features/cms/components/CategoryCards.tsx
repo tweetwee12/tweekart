@@ -45,7 +45,7 @@ function CategoryCard({ c }: { c: Card }) {
   return (
     <Link
       href={cleanCategoryHref(c.href)}
-      className="snap-start shrink-0 w-[120px] md:w-[150px] flex flex-col items-center gap-2 group"
+      className="snap-start shrink-0 w-[72px] md:w-[150px] flex flex-col items-center gap-1.5 md:gap-2 group"
     >
       <div
         className="w-full aspect-[4/5] overflow-hidden bg-orange-50 flex items-center justify-center transition-transform duration-[180ms] group-hover:-translate-y-0.5 group-hover:shadow-md"
@@ -61,10 +61,10 @@ function CategoryCard({ c }: { c: Card }) {
             onError={() => setImgFailed(true)}
           />
         ) : (
-          <Icon size={36} strokeWidth={1.5} className="text-orange-600" />
+          <Icon strokeWidth={1.5} className="w-6 h-6 md:w-9 md:h-9 text-orange-600" />
         )}
       </div>
-      <span className="text-[13px] font-semibold text-center text-ink-900">{c.name}</span>
+      <span className="text-[11px] md:text-[13px] font-semibold text-center leading-tight text-ink-900">{c.name}</span>
     </Link>
   );
 }
@@ -100,7 +100,7 @@ export function CategoryCards({ p }: { p: CategoryCardsPayload }) {
         <div
           ref={trackRef}
           onScroll={sync}
-          className="flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory scroll-smooth [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+          className="flex gap-3 md:gap-4 overflow-x-auto pb-2 snap-x snap-mandatory scroll-smooth [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
         >
           {p.cards.map(c => <CategoryCard key={c.slug} c={c} />)}
         </div>
