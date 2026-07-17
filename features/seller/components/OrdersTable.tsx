@@ -1,5 +1,6 @@
 "use client";
 import { Fragment, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
 import type { SellerOrder, SellerOrderStatus, SellerReturnStatus } from "../types";
@@ -100,7 +101,9 @@ export function OrdersTable({ items, suspended }: { items: SellerOrder[]; suspen
         {items.map(o => (
           <DataCard key={`m-${o.order_id}`}>
             <DataCardHeader trailing={<OrderStatusBadge status={o.status} />}>
-              <div className="font-mono text-[12px] text-ink-700">{o.order_no}</div>
+              <Link href={`/seller/orders/${o.order_id}`} className="font-mono text-[12px] text-orange-600 font-bold hover:text-orange-700">
+                {o.order_no}
+              </Link>
               <div className="text-[11px] text-ink-500 mt-0.5">{new Date(o.placed_at).toLocaleDateString("en-IN")}</div>
             </DataCardHeader>
             <DataCardRow label="Items">
@@ -158,7 +161,12 @@ export function OrdersTable({ items, suspended }: { items: SellerOrder[]; suspen
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <div className="font-mono text-[12px] text-ink-700">{o.order_no}</div>
+                    <Link
+                      href={`/seller/orders/${o.order_id}`}
+                      className="font-mono text-[12px] text-orange-600 font-bold hover:text-orange-700"
+                    >
+                      {o.order_no}
+                    </Link>
                     <div className="text-[11px] text-ink-500 mt-0.5">
                       {new Date(o.placed_at).toLocaleDateString("en-IN")}
                     </div>

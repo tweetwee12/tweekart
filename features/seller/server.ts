@@ -15,6 +15,7 @@ import type {
   ProductFilter,
   SellerInventoryRow,
   SellerOrder,
+  SellerOrderDetail,
   SellerOrderItem,
   SellerOrderItemLine,
   SellerOrderStatus,
@@ -411,6 +412,75 @@ export async function listSellerOrdersPage(
     page,
     pageSize,
     windowed: all.length >= SELLER_ORDER_WINDOW
+  };
+}
+
+// One order's detail, scoped to the seller: null unless the order contains at
+// least one of this seller's items. Shows only this seller's lines.
+export async function getSellerOrderDetail(sellerId: string, orderId: string): Promise<SellerOrderDetail | null> {
+  const sb = await supabaseServer();
+  const { data, error } = await sb
+    .from("order_items")
+    .select(`
+      id, qty, unit_price, line_total, name,
+      order:orders!inner(id, order_no, status, placed_at, delivered_at, estimated_delivery_at, address_snapshot)
+    `)
+    .eq("seller_id", sellerId)
+    .eq("order_id", orderId);
+  if (error) throw error;
+
+  type Row = {
+    id: string;
+    qty: number;
+    unit_price: number;
+    line_total: number;
+    name: string;
+    order: {
+      id: string;
+      order_no: string;
+      status: SellerOrderStatus;
+      placed_at: string;
+      delivered_at: string | null;
+      estimated_delivery_at: string | null;
+      address_snapshot: { city: string };
+    };
+  };
+  const rows = (data ?? []) as unknown as Row[];
+  if (rows.length === 0) return null;
+
+  const order = rows[0].order;
+  const items: SellerOrderItemLine[] = rows.map(r => ({
+    id: r.id,
+    product_name: r.name,
+    qty: r.qty,
+    unit_price: r.unit_price,
+    line_total: r.line_total
+  }));
+
+  const { data: returns } = await sb
+    .from("returns")
+    .select("status")
+    .eq("order_id", orderId)
+    .order("created_at", { ascending: false });
+  const ret = (returns ?? []) as Array<{ status: string }>;
+  // Prefer the first non-rejected status if several exist.
+  const rstatus = ret.find(r => r.status !== "rejected")?.status ?? ret[0]?.status;
+  const return_status: SellerReturnStatus =
+    rstatus && ["requested", "approved", "received", "refunded", "rejected"].includes(rstatus)
+      ? (rstatus as SellerReturnStatus)
+      : "none";
+
+  return {
+    order_id: order.id,
+    order_no: order.order_no,
+    status: order.status,
+    buyer_city: order.address_snapshot?.city ?? "—",
+    placed_at: order.placed_at,
+    delivered_at: order.delivered_at,
+    estimated_delivery_at: order.estimated_delivery_at,
+    items,
+    total_for_seller: items.reduce((s, i) => s + i.line_total, 0),
+    return_status
   };
 }
 

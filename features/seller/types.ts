@@ -64,6 +64,15 @@ export type SellerOrder = {
   return_status: SellerReturnStatus;
 };
 
+// One order's full detail for the seller order page. Only placed_at and
+// delivered_at are real per-status timestamps (orders tracks no confirmed/
+// packed/shipped times), so the timeline dates the ends and marks the middle
+// steps by linear progress.
+export type SellerOrderDetail = SellerOrder & {
+  delivered_at: string | null;
+  estimated_delivery_at: string | null;
+};
+
 // Kept as an alias so existing callers (transitionOrderStatus signature) compile.
 export type SellerOrderItem = SellerOrderItemLine & {
   order_id: string;
