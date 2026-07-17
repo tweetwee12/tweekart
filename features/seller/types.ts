@@ -77,6 +77,35 @@ export type SellerOrderItem = SellerOrderItemLine & {
 // low-stock list and the inventory page).
 export const LOW_STOCK_THRESHOLD = 5;
 
+// Rows per page on the paginated seller lists (Products, Orders).
+export const SELLER_PAGE_SIZE = 20;
+
+// One page of results plus the metadata a pager needs.
+export type Paged<T> = {
+  rows: T[];
+  total: number; // total matching rows (for Orders, within the scan window — see windowed)
+  page: number; // 1-based
+  pageSize: number;
+  // Orders group order_items in-app, so they paginate over a bounded scan
+  // window rather than the whole table; true means the window was full and
+  // `total` may undercount older matches. Products paginate in the DB (never set).
+  windowed?: boolean;
+};
+
+export type ProductFilter = {
+  q?: string; // case-insensitive name match
+  status?: SellerApprovalStatus | "all";
+  page?: number;
+};
+
+export type OrderFilter = {
+  q?: string; // matches order number or any item name
+  status?: SellerOrderStatus | "all";
+  from?: string; // yyyy-mm-dd, inclusive
+  to?: string; // yyyy-mm-dd, inclusive
+  page?: number;
+};
+
 // A buyer-raised return on an order containing this seller's items. `returns`
 // carries no seller_id, so rows are scoped via the seller's order_items and
 // `items` holds only this seller's lines from that order.

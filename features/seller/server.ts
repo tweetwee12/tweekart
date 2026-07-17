@@ -3,13 +3,16 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { resolveBrandIdBySlug } from "@/features/admin/reference-data";
 import { validateSellerReferralCode } from "@/features/agent/server";
 import { getSellerProfile } from "./auth";
-import { LOW_STOCK_THRESHOLD } from "./types";
+import { LOW_STOCK_THRESHOLD, SELLER_PAGE_SIZE } from "./types";
 import type {
   CatalogTemplate,
   DashboardSummary,
   EarningsRow,
+  OrderFilter,
+  Paged,
   Payout,
   ProductDraft,
+  ProductFilter,
   SellerInventoryRow,
   SellerOrder,
   SellerOrderItem,
@@ -93,22 +96,54 @@ export async function getDashboardSummary(sellerId: string): Promise<DashboardSu
 
 // ----------- Products ----------------------------------------------------
 
+const SELLER_PRODUCT_SELECT = `
+  id, slug, name, condition, price, mrp, stock, images, sku, hsn_code,
+  approval_status, visible, rejection_reason, submitted_at, rejected_at,
+  category:categories(name)
+`;
+
+type ProductRow = SellerProduct & { category: { name: string } | null };
+const mapProduct = (p: ProductRow): SellerProduct => ({ ...p, category: p.category?.name ?? "" });
+
+// Full list (no pagination) — used by the /api/seller/products endpoint.
 export async function listSellerProducts(sellerId: string): Promise<SellerProduct[]> {
   const sb = await supabaseServer();
   const { data, error } = await sb
     .from("products")
-    .select(`
-      id, slug, name, condition, price, mrp, stock, images, sku, hsn_code,
-      approval_status, visible, rejection_reason, submitted_at, rejected_at,
-      category:categories(name)
-    `)
+    .select(SELLER_PRODUCT_SELECT)
     .eq("seller_id", sellerId)
     .order("created_at", { ascending: false });
   if (error) throw error;
-  return ((data ?? []) as unknown as Array<SellerProduct & { category: { name: string } | null }>).map(p => ({
-    ...p,
-    category: p.category?.name ?? ""
-  }));
+  return ((data ?? []) as unknown as ProductRow[]).map(mapProduct);
+}
+
+// Paginated + filtered list for the seller Products page. Search, status filter,
+// and paging are all pushed into the DB (no grouping to complicate it).
+export async function listSellerProductsPage(
+  sellerId: string,
+  filter: ProductFilter = {}
+): Promise<Paged<SellerProduct>> {
+  const sb = await supabaseServer();
+  const page = Math.max(1, Math.floor(filter.page ?? 1));
+  const pageSize = SELLER_PAGE_SIZE;
+  const from = (page - 1) * pageSize;
+
+  let query = sb
+    .from("products")
+    .select(SELLER_PRODUCT_SELECT, { count: "exact" })
+    .eq("seller_id", sellerId);
+
+  if (filter.status && filter.status !== "all") query = query.eq("approval_status", filter.status);
+  const term = filter.q?.trim();
+  if (term) query = query.ilike("name", `%${term}%`);
+
+  const { data, error, count } = await query
+    .order("created_at", { ascending: false })
+    .range(from, from + pageSize - 1);
+  if (error) throw error;
+
+  const rows = ((data ?? []) as unknown as ProductRow[]).map(mapProduct);
+  return { rows, total: count ?? rows.length, page, pageSize };
 }
 
 export async function getSellerProduct(sellerId: string, id: string): Promise<SellerProduct | null> {
@@ -242,18 +277,38 @@ export async function resubmitSellerProduct(sellerId: string, id: string, draft:
 
 // ----------- Orders ------------------------------------------------------
 
-export async function listSellerOrders(sellerId: string): Promise<SellerOrder[]> {
+// Most-recent order_items scanned per seller for the order views. Orders group
+// items in-app, so pagination/search run over this window rather than the whole
+// table — see Paged.windowed. Generous enough that real sellers page freely.
+const SELLER_ORDER_WINDOW = 500;
+
+// Fetch this seller's order_items (optionally filtered by order status/date),
+// group them into per-order rows, and annotate each with buyer-return status.
+// Shared by the array, paged, and returns views. Search is applied by callers
+// on the grouped rows (it spans order_no + item names, awkward to express in
+// one PostgREST filter).
+async function groupedSellerOrders(
+  sellerId: string,
+  filter: Pick<OrderFilter, "status" | "from" | "to"> = {}
+): Promise<SellerOrder[]> {
   const sb = await supabaseServer();
-  const { data, error } = await sb
+  let query = sb
     .from("order_items")
     .select(`
       id, qty, unit_price, line_total, name,
       order:orders!inner(id, order_no, status, placed_at, address_snapshot)
     `)
-    .eq("seller_id", sellerId)
+    .eq("seller_id", sellerId);
+
+  if (filter.status && filter.status !== "all") query = query.eq("orders.status", filter.status);
+  if (filter.from) query = query.gte("orders.placed_at", `${filter.from}T00:00:00`);
+  if (filter.to) query = query.lte("orders.placed_at", `${filter.to}T23:59:59.999`);
+
+  const { data, error } = await query
     .order("placed_at", { referencedTable: "orders", ascending: false })
-    .limit(200);
+    .limit(SELLER_ORDER_WINDOW);
   if (error) throw error;
+
   type Row = {
     id: string;
     qty: number;
@@ -326,6 +381,39 @@ export async function listSellerOrders(sellerId: string): Promise<SellerOrder[]>
   );
 }
 
+// Full list (no pagination) — used by the /api/seller/orders endpoint.
+export async function listSellerOrders(sellerId: string): Promise<SellerOrder[]> {
+  return groupedSellerOrders(sellerId);
+}
+
+// Paginated + filtered list for the seller Orders page. Status/date filters run
+// in the DB; search (order_no or item name) runs on the grouped rows.
+export async function listSellerOrdersPage(
+  sellerId: string,
+  filter: OrderFilter = {}
+): Promise<Paged<SellerOrder>> {
+  const all = await groupedSellerOrders(sellerId, filter);
+  const term = filter.q?.trim().toLowerCase();
+  const filtered = term
+    ? all.filter(
+        o =>
+          o.order_no.toLowerCase().includes(term) ||
+          o.items.some(i => i.product_name.toLowerCase().includes(term))
+      )
+    : all;
+
+  const page = Math.max(1, Math.floor(filter.page ?? 1));
+  const pageSize = SELLER_PAGE_SIZE;
+  const start = (page - 1) * pageSize;
+  return {
+    rows: filtered.slice(start, start + pageSize),
+    total: filtered.length,
+    page,
+    pageSize,
+    windowed: all.length >= SELLER_ORDER_WINDOW
+  };
+}
+
 const ALLOWED_TRANSITIONS: Record<SellerOrderItem["status"], SellerOrderItem["status"][]> = {
   placed: ["confirmed"],
   confirmed: ["packed"],
@@ -362,12 +450,11 @@ export async function transitionOrderStatus(
 // ----------- Returns -----------------------------------------------------
 
 // Returns raised by buyers on orders containing this seller's items. `returns`
-// has no seller_id, so scoping reuses listSellerOrders — which already resolves
-// "orders that are mine" and carries each order's return_status. That inherits
-// its 200-most-recent-orders window, so this page shows the same slice of
-// history as the Orders page.
+// has no seller_id, so scoping reuses groupedSellerOrders — which already
+// resolves "orders that are mine" and carries each order's return_status. That
+// inherits the same scan window as the Orders page.
 export async function listSellerReturns(sellerId: string): Promise<SellerReturn[]> {
-  const orders = await listSellerOrders(sellerId);
+  const orders = await groupedSellerOrders(sellerId);
   const withReturns = orders.filter(o => o.return_status !== "none");
   if (withReturns.length === 0) return [];
 
