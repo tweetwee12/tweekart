@@ -635,7 +635,7 @@ create table if not exists returns (
   reason text not null,
   status text not null default 'requested',
     -- 'requested' | 'approved' | 'rejected' | 'received' | 'refunded'
-  refund_amount integer,                  -- paise; locked when approved/refunded
+  refund_amount integer,                  -- whole rupees (like orders.total); locked when approved/refunded
   reviewer_note text,
   created_at timestamptz not null default now(),
   decided_at timestamptz,

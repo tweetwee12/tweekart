@@ -107,7 +107,7 @@ export function ReturnsWorkflow({ rows }: { rows: AdminReturnRow[] }) {
                   <button
                     type="button"
                     onClick={() => {
-                      const amt = prompt(`Refund amount in paise (order total: ${orderTotal})`, String(orderTotal));
+                      const amt = prompt(`Refund amount in ₹ (order total: ${rupees(orderTotal)})`, String(orderTotal));
                       if (amt == null) return;
                       const n = Number(amt);
                       if (!Number.isFinite(n) || n < 0) { alert("Invalid amount"); return; }

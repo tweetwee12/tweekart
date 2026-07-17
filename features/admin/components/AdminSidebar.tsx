@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutGrid, FileCheck2, Boxes, Users, Truck, Wallet, FileText, UserCog, History, Briefcase, Ticket, Star, RotateCcw, PanelBottom, BarChart3 } from "lucide-react";
+import { LayoutGrid, FileCheck2, Boxes, Users, Truck, Wallet, FileText, UserCog, History, Briefcase, Ticket, Star, RotateCcw, PanelBottom, BarChart3, ArrowLeft } from "lucide-react";
 
 const ITEMS = [
   { href: "/admin", label: "Dashboard", Icon: LayoutGrid },
@@ -24,7 +24,7 @@ const ITEMS = [
 export function AdminSidebar() {
   const pathname = usePathname();
   return (
-    <nav className="w-full md:w-60 md:shrink-0 bg-white border border-ink-200 rounded-xl p-3 md:sticky md:top-24" aria-label="Admin navigation">
+    <nav className="w-full md:w-60 md:shrink-0 bg-white border border-ink-200 rounded-xl p-3 md:sticky md:top-6" aria-label="Admin navigation">
       <div className="text-[11px] font-extrabold uppercase tracking-wider text-navy-800 px-2 mb-2">Admin</div>
       <ul className="flex gap-1 overflow-x-auto pb-1 md:block md:gap-0 md:space-y-0.5 md:overflow-visible md:pb-0">
         {ITEMS.map(({ href, label, Icon }) => {
@@ -44,6 +44,15 @@ export function AdminSidebar() {
           );
         })}
       </ul>
+      <div className="mt-2 pt-2 border-t border-ink-200">
+        <Link
+          href="/"
+          className="flex items-center gap-2.5 px-3 py-2 rounded text-sm font-semibold whitespace-nowrap text-ink-700 hover:bg-ink-100"
+        >
+          <ArrowLeft size={16} strokeWidth={1.75} />
+          Back to store
+        </Link>
+      </div>
     </nav>
   );
 }

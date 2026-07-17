@@ -1,17 +1,21 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
 import { resolveBrandIdBySlug } from "@/features/admin/reference-data";
+import { validateSellerReferralCode } from "@/features/agent/server";
 import { getSellerProfile } from "./auth";
+import { LOW_STOCK_THRESHOLD } from "./types";
 import type {
   CatalogTemplate,
   DashboardSummary,
   EarningsRow,
   Payout,
   ProductDraft,
+  SellerInventoryRow,
   SellerOrder,
   SellerOrderItem,
   SellerOrderItemLine,
   SellerOrderStatus,
+  SellerReturn,
   SellerReturnStatus,
   SellerProduct
 } from "./types";
@@ -45,7 +49,7 @@ export async function getDashboardSummary(sellerId: string): Promise<DashboardSu
       .select("id, name, slug, stock")
       .eq("seller_id", sellerId)
       .eq("approval_status", "approved")
-      .lt("stock", 5)
+      .lt("stock", LOW_STOCK_THRESHOLD)
       .order("stock", { ascending: true })
       .limit(10),
     sb
@@ -355,6 +359,104 @@ export async function transitionOrderStatus(
   return { ok: true };
 }
 
+// ----------- Returns -----------------------------------------------------
+
+// Returns raised by buyers on orders containing this seller's items. `returns`
+// has no seller_id, so scoping reuses listSellerOrders — which already resolves
+// "orders that are mine" and carries each order's return_status. That inherits
+// its 200-most-recent-orders window, so this page shows the same slice of
+// history as the Orders page.
+export async function listSellerReturns(sellerId: string): Promise<SellerReturn[]> {
+  const orders = await listSellerOrders(sellerId);
+  const withReturns = orders.filter(o => o.return_status !== "none");
+  if (withReturns.length === 0) return [];
+
+  const byOrderId = new Map(withReturns.map(o => [o.order_id, o]));
+  const sb = await supabaseServer();
+  const { data, error } = await sb
+    .from("returns")
+    .select("id, order_id, status, reason, refund_amount, created_at, decided_at")
+    .in("order_id", Array.from(byOrderId.keys()))
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+
+  type Row = {
+    id: string;
+    order_id: string;
+    status: Exclude<SellerReturnStatus, "none">;
+    reason: string;
+    refund_amount: number | null;
+    created_at: string;
+    decided_at: string | null;
+  };
+
+  return ((data ?? []) as Row[]).flatMap(r => {
+    const order = byOrderId.get(r.order_id);
+    if (!order) return [];
+    return [{
+      id: r.id,
+      order_id: r.order_id,
+      order_no: order.order_no,
+      status: r.status,
+      reason: r.reason,
+      refund_amount: r.refund_amount,
+      created_at: r.created_at,
+      decided_at: r.decided_at,
+      items: order.items,
+      total_for_seller: order.total_for_seller
+    }];
+  });
+}
+
+// ----------- Inventory ---------------------------------------------------
+
+// Stock-first view of the seller's catalogue: lowest stock first, so the items
+// needing attention lead. Read-only — stock is edited through the product form.
+export async function listSellerInventory(sellerId: string): Promise<SellerInventoryRow[]> {
+  const sb = await supabaseServer();
+  const { data, error } = await sb
+    .from("products")
+    .select("id, name, slug, sku, stock, price, approval_status, visible")
+    .eq("seller_id", sellerId)
+    .order("stock", { ascending: true })
+    .order("name", { ascending: true });
+  if (error) throw error;
+  return (data ?? []) as SellerInventoryRow[];
+}
+
+// Stock-only write. Unlike resubmitSellerProduct — which resets approval_status
+// to 'pending' and hides the listing because it changes reviewable content —
+// restocking is not a content change, so an approved product stays approved and
+// live. Checkout still re-derives stock in Postgres (place_order), so this is a
+// convenience write, never the purchasability decision.
+export async function updateSellerStock(
+  sellerId: string,
+  productId: string,
+  stock: unknown
+): Promise<{ ok: true; stock: number } | { ok: false; reason: string }> {
+  // Same rule as validateProductDraft's stock field: whole number, zero or more.
+  if (typeof stock !== "number" || !Number.isInteger(stock) || stock < 0) {
+    return { ok: false, reason: "invalid_stock" };
+  }
+  const sb = await supabaseServer();
+  // Ownership is re-checked server-side rather than trusted from the client.
+  const { data: product } = await sb
+    .from("products")
+    .select("id")
+    .eq("id", productId)
+    .eq("seller_id", sellerId)
+    .maybeSingle();
+  if (!product) return { ok: false, reason: "not_found" };
+
+  const { error } = await sb
+    .from("products")
+    .update({ stock })
+    .eq("id", productId)
+    .eq("seller_id", sellerId);
+  if (error) return { ok: false, reason: error.message };
+  return { ok: true, stock };
+}
+
 // ----------- Earnings + payouts ------------------------------------------
 
 export async function getEarnings(
@@ -543,7 +645,16 @@ export async function submitSellerApplication(
     .maybeSingle();
   if (existing?.status === "pending") return { ok: false, reason: "already_pending" };
 
+  // Validate the agent referral code up front (it's optional). Blocking here
+  // gives the seller immediate feedback instead of the code silently failing
+  // to attribute at admin-approval time. Reasons are prefixed `referral_` so
+  // the form can point the error at that field.
   const referral = body.referral_code?.trim().toUpperCase();
+  if (referral && referral.length > 0) {
+    const check = await validateSellerReferralCode(userId, referral);
+    if (!check.ok) return { ok: false, reason: `referral_${check.reason}` };
+  }
+
   const { error } = await sb.from("seller_applications").insert({
     user_id: userId,
     business_name: body.business_name,

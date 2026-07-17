@@ -73,6 +73,40 @@ export type SellerOrderItem = SellerOrderItemLine & {
   placed_at: string;
 };
 
+// Stock at or below this reads as "low" across the seller surface (dashboard
+// low-stock list and the inventory page).
+export const LOW_STOCK_THRESHOLD = 5;
+
+// A buyer-raised return on an order containing this seller's items. `returns`
+// carries no seller_id, so rows are scoped via the seller's order_items and
+// `items` holds only this seller's lines from that order.
+export type SellerReturn = {
+  id: string;
+  order_id: string;
+  order_no: string;
+  status: Exclude<SellerReturnStatus, "none">;
+  reason: string;
+  // Order-level refund in whole rupees (like orders.total) — not this seller's
+  // share. Recorded/displayed only; never crosses the Razorpay paise boundary
+  // (see features/admin/components/ReturnsWorkflow.tsx).
+  refund_amount: number | null;
+  created_at: string;
+  decided_at: string | null;
+  items: SellerOrderItemLine[];
+  total_for_seller: number;
+};
+
+export type SellerInventoryRow = {
+  id: string;
+  name: string;
+  slug: string;
+  sku: string | null;
+  stock: number;
+  price: number;
+  approval_status: SellerApprovalStatus;
+  visible: boolean;
+};
+
 export type EarningsRow = {
   date: string;
   order_no: string;
