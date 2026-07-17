@@ -169,6 +169,71 @@ export type Payout = {
   utr: string | null;
 };
 
+// --- B2B pricing tiers ----------------------------------------------------
+
+// One editable quantity tier. id is present for existing rows (display only —
+// saving replaces the whole ladder), absent for newly added rows.
+export type TierInput = {
+  label: string;
+  min_qty: number;
+  max_qty: number | null; // null = open-ended (highest tier only)
+  unit_price: number;
+};
+
+// A B2B-available product with its current active tier ladder, for the seller
+// Pricing page.
+export type SellerB2BProduct = {
+  id: string;
+  name: string;
+  slug: string;
+  retail_price: number; // products.price — the storefront reference price
+  moq: number; // b2b_moq ?? 1
+  tiers: Array<TierInput & { id: string }>;
+};
+
+// Validate a whole tier ladder for one product. Mirrors the pricing engine's
+// expectations (findActiveTier): bands must not overlap, and only the highest
+// tier may be open-ended. An empty ladder is valid (clears B2B pricing). Errors
+// are human-readable messages the editor renders inline.
+export function validateTierLadder(
+  tiers: TierInput[]
+): { ok: true; value: TierInput[] } | { ok: false; errors: string[] } {
+  if (tiers.length === 0) return { ok: true, value: [] };
+
+  const cleaned = tiers.map(t => ({
+    label: (t.label ?? "").toString().trim(),
+    min_qty: Math.floor(Number(t.min_qty)),
+    max_qty: t.max_qty == null || (t.max_qty as unknown) === "" ? null : Math.floor(Number(t.max_qty)),
+    unit_price: Math.floor(Number(t.unit_price))
+  }));
+
+  const errors: string[] = [];
+  cleaned.forEach((t, i) => {
+    const n = i + 1;
+    if (!t.label) errors.push(`Tier ${n}: add a label.`);
+    if (!Number.isFinite(t.min_qty) || t.min_qty < 1) errors.push(`Tier ${n}: minimum quantity must be at least 1.`);
+    if (t.max_qty != null && (!Number.isFinite(t.max_qty) || t.max_qty < t.min_qty))
+      errors.push(`Tier ${n}: maximum must be blank or greater than or equal to the minimum.`);
+    if (!Number.isFinite(t.unit_price) || t.unit_price < 0) errors.push(`Tier ${n}: enter a price of 0 or more.`);
+  });
+
+  const sorted = [...cleaned].sort((a, b) => a.min_qty - b.min_qty);
+  for (let i = 0; i < sorted.length; i++) {
+    const t = sorted[i];
+    if (t.max_qty == null && i !== sorted.length - 1) {
+      errors.push("Only the highest tier can be open-ended (leave its maximum blank).");
+    }
+    if (i > 0) {
+      const prev = sorted[i - 1];
+      const prevHi = prev.max_qty ?? Number.MAX_SAFE_INTEGER;
+      if (t.min_qty <= prevHi) errors.push(`Tiers "${prev.label}" and "${t.label}" overlap on quantity.`);
+    }
+  }
+
+  if (errors.length > 0) return { ok: false, errors: Array.from(new Set(errors)) };
+  return { ok: true, value: sorted };
+}
+
 export type ProductChannel = "b2c" | "b2b";
 
 export type ProductDraft = {

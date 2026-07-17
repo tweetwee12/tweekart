@@ -1,9 +1,12 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 import { resolveBrandIdBySlug } from "@/features/admin/reference-data";
 import { validateSellerReferralCode } from "@/features/agent/server";
 import { getSellerProfile } from "./auth";
-import { LOW_STOCK_THRESHOLD, SELLER_PAGE_SIZE } from "./types";
+import { LOW_STOCK_THRESHOLD, SELLER_PAGE_SIZE, validateTierLadder } from "./types";
+import { sortTiers } from "@/features/b2b/pricing";
+import type { PriceTier } from "@/features/b2b/types";
 import type {
   CatalogTemplate,
   DashboardSummary,
@@ -13,6 +16,7 @@ import type {
   Payout,
   ProductDraft,
   ProductFilter,
+  SellerB2BProduct,
   SellerInventoryRow,
   SellerOrder,
   SellerOrderDetail,
@@ -612,6 +616,105 @@ export async function updateSellerStock(
     .eq("seller_id", sellerId);
   if (error) return { ok: false, reason: error.message };
   return { ok: true, stock };
+}
+
+// ----------- B2B pricing tiers -------------------------------------------
+
+// The seller's B2B-available, approved products with their active tier ladders,
+// for the Pricing page.
+export async function listSellerB2BPricing(sellerId: string): Promise<SellerB2BProduct[]> {
+  const sb = await supabaseServer();
+  const { data: prods, error } = await sb
+    .from("products")
+    .select("id, name, slug, price, b2b_moq")
+    .eq("seller_id", sellerId)
+    .eq("b2b_available", true)
+    .eq("approval_status", "approved")
+    .order("name", { ascending: true });
+  if (error) throw error;
+
+  const products = (prods ?? []) as Array<{
+    id: string;
+    name: string;
+    slug: string;
+    price: number;
+    b2b_moq: number | null;
+  }>;
+  if (products.length === 0) return [];
+
+  const { data: tiersData } = await sb
+    .from("b2b_price_tiers")
+    .select("id, product_id, label, min_qty, max_qty, unit_price")
+    .in("product_id", products.map(p => p.id))
+    .eq("active", true);
+
+  const byProduct = new Map<string, Array<PriceTier & { id: string }>>();
+  for (const row of (tiersData ?? []) as Array<PriceTier & { product_id: string }>) {
+    const list = byProduct.get(row.product_id) ?? [];
+    list.push({ id: row.id, label: row.label, min_qty: row.min_qty, max_qty: row.max_qty, unit_price: row.unit_price });
+    byProduct.set(row.product_id, sortTiers(list) as Array<PriceTier & { id: string }>);
+  }
+
+  return products.map(p => ({
+    id: p.id,
+    name: p.name,
+    slug: p.slug,
+    retail_price: p.price,
+    moq: p.b2b_moq ?? 1,
+    tiers: byProduct.get(p.id) ?? []
+  }));
+}
+
+// Replace a product's entire active tier ladder in one call. Validates the whole
+// set first (see validateTierLadder), then deletes and re-inserts. Not wrapped
+// in a transaction (no RPC): a mid-write failure leaves the product with no
+// tiers, which safely blocks B2B checkout (no_matching_tier) until re-saved,
+// rather than corrupting prices. Scoped to the seller's own B2B products.
+export async function replaceSellerProductTiers(
+  sellerId: string,
+  productId: string,
+  tiers: unknown
+): Promise<{ ok: true } | { ok: false; reason: string; errors?: string[] }> {
+  const input = Array.isArray(tiers) ? tiers : [];
+  const check = validateTierLadder(input);
+  if (!check.ok) return { ok: false, reason: "invalid", errors: check.errors };
+
+  // Ownership guard on the RLS-respecting user client: the seller can only see
+  // their own product here.
+  const sb = await supabaseServer();
+  const { data: product } = await sb
+    .from("products")
+    .select("id, b2b_available")
+    .eq("id", productId)
+    .eq("seller_id", sellerId)
+    .maybeSingle();
+  if (!product) return { ok: false, reason: "not_found" };
+  if (!product.b2b_available) return { ok: false, reason: "not_b2b" };
+
+  // The tier rewrite is a privileged write (b2b_price_tiers RLS does not grant
+  // sellers insert), so run it on the service-role client — but only now that
+  // ownership + b2b eligibility are confirmed. Not transactional: validated
+  // above so the insert can't fail on our rules; a mid-write DB failure leaves
+  // the product with no tiers (blocks B2B checkout) rather than bad prices.
+  const admin = supabaseAdmin();
+  const { error: delErr } = await admin.from("b2b_price_tiers").delete().eq("product_id", productId);
+  if (delErr) return { ok: false, reason: delErr.message };
+
+  if (check.value.length > 0) {
+    const { error: insErr } = await admin.from("b2b_price_tiers").insert(
+      check.value.map(t => ({
+        product_id: productId,
+        label: t.label,
+        min_qty: t.min_qty,
+        max_qty: t.max_qty,
+        unit_price: t.unit_price,
+        active: true
+      }))
+    );
+    if (insErr) return { ok: false, reason: insErr.message };
+  }
+
+  return { ok: true };
 }
 
 // ----------- Earnings + payouts ------------------------------------------
