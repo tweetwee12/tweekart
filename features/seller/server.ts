@@ -386,9 +386,27 @@ async function groupedSellerOrders(
   );
 }
 
+// Search across order number + item names on the grouped rows.
+function applyOrderSearch(orders: SellerOrder[], q?: string): SellerOrder[] {
+  const term = q?.trim().toLowerCase();
+  if (!term) return orders;
+  return orders.filter(
+    o => o.order_no.toLowerCase().includes(term) || o.items.some(i => i.product_name.toLowerCase().includes(term))
+  );
+}
+
 // Full list (no pagination) — used by the /api/seller/orders endpoint.
 export async function listSellerOrders(sellerId: string): Promise<SellerOrder[]> {
   return groupedSellerOrders(sellerId);
+}
+
+// Full filtered list (no pagination) — for the CSV export, which downloads every
+// matching order in the scan window, not just the current page.
+export async function listSellerOrdersFiltered(
+  sellerId: string,
+  filter: Omit<OrderFilter, "page"> = {}
+): Promise<SellerOrder[]> {
+  return applyOrderSearch(await groupedSellerOrders(sellerId, filter), filter.q);
 }
 
 // Paginated + filtered list for the seller Orders page. Status/date filters run
@@ -398,14 +416,7 @@ export async function listSellerOrdersPage(
   filter: OrderFilter = {}
 ): Promise<Paged<SellerOrder>> {
   const all = await groupedSellerOrders(sellerId, filter);
-  const term = filter.q?.trim().toLowerCase();
-  const filtered = term
-    ? all.filter(
-        o =>
-          o.order_no.toLowerCase().includes(term) ||
-          o.items.some(i => i.product_name.toLowerCase().includes(term))
-      )
-    : all;
+  const filtered = applyOrderSearch(all, filter.q);
 
   const page = Math.max(1, Math.floor(filter.page ?? 1));
   const pageSize = SELLER_PAGE_SIZE;
@@ -737,7 +748,7 @@ export async function getEarnings(
     .eq("seller_id", sellerId)
     .gte("orders.placed_at", fromIso)
     .lte("orders.placed_at", toIso)
-    .order("orders.placed_at", { ascending: false });
+    .order("placed_at", { referencedTable: "orders", ascending: false });
   if (error) throw error;
 
   type Row = {

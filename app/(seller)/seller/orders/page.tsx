@@ -1,3 +1,4 @@
+import { Download } from "lucide-react";
 import { requireSeller } from "@/features/seller/auth";
 import { listSellerOrdersPage } from "@/features/seller/server";
 import { OrdersTable } from "@/features/seller/components/OrdersTable";
@@ -36,9 +37,23 @@ export default async function SellerOrdersPage({
   if (from) params.from = from;
   if (to) params.to = to;
 
+  const exportQs = new URLSearchParams(params).toString();
+  const exportHref = `/api/seller/orders/export${exportQs ? `?${exportQs}` : ""}`;
+
   return (
     <div className="space-y-5">
-      <h1 className="font-display font-extrabold text-3xl tracking-tight">Orders</h1>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="font-display font-extrabold text-3xl tracking-tight">Orders</h1>
+        {result.total > 0 && (
+          <a
+            href={exportHref}
+            download
+            className="h-10 px-3 inline-flex items-center gap-1.5 rounded-md border border-ink-200 text-sm font-semibold text-ink-700 hover:bg-ink-100"
+          >
+            <Download size={16} strokeWidth={1.75} /> Export CSV
+          </a>
+        )}
+      </div>
       <p className="text-sm text-ink-600">
         Showing orders containing seller&apos;s products. Only the buyer&apos;s city is shown — full delivery details are
         released to the logistics partner.

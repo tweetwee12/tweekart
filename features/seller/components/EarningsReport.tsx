@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { Download } from "lucide-react";
 import { rupees } from "@/lib/format";
 import type { EarningsRow, Payout } from "../types";
 import { DataCard, DataCardHeader, DataCardRow } from "@/components/DataCard";
@@ -66,8 +67,19 @@ export function EarningsReport({ commissionPct }: { commissionPct: number }) {
               className="block mt-1 h-10 px-3 rounded-md border border-ink-200 font-ui text-sm outline-none focus:border-orange-500"
             />
           </div>
-          <div className="md:ml-auto text-[13px] text-ink-600">
-            Commission rate <b className="text-ink-900">{commissionPct}%</b> · set by admin
+          <div className="md:ml-auto flex items-center gap-4">
+            <span className="text-[13px] text-ink-600">
+              Commission rate <b className="text-ink-900">{commissionPct}%</b> · set by admin
+            </span>
+            <a
+              href={`/api/seller/earnings/export?from=${encodeURIComponent(
+                new Date(from).toISOString()
+              )}&to=${encodeURIComponent(new Date(`${to}T23:59:59`).toISOString())}`}
+              download
+              className="h-10 px-3 inline-flex items-center gap-1.5 rounded-md border border-ink-200 text-sm font-semibold text-ink-700 hover:bg-ink-100 shrink-0"
+            >
+              <Download size={16} strokeWidth={1.75} /> Export CSV
+            </a>
           </div>
         </div>
 
