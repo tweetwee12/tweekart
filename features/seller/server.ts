@@ -17,7 +17,9 @@ import type {
   ProductDraft,
   ProductFilter,
   SellerB2BProduct,
+  SellerInventoryFilter,
   SellerInventoryRow,
+  SellerInventoryView,
   SellerOrder,
   SellerOrderDetail,
   SellerOrderItem,
@@ -582,18 +584,63 @@ export async function listSellerReturns(sellerId: string): Promise<SellerReturn[
 
 // ----------- Inventory ---------------------------------------------------
 
-// Stock-first view of the seller's catalogue: lowest stock first, so the items
-// needing attention lead. Read-only — stock is edited through the product form.
-export async function listSellerInventory(sellerId: string): Promise<SellerInventoryRow[]> {
+// Stock-status view of the seller's catalogue, filtered/sorted for the Inventory
+// page. Tab counts (all/low/out) are computed over the category+search scope so
+// switching stock tabs doesn't change them, while category/search does. The
+// whole catalogue is fetched (inventory isn't paged); fine for a seller's set.
+export async function listSellerInventory(
+  sellerId: string,
+  filter: SellerInventoryFilter = {}
+): Promise<SellerInventoryView> {
   const sb = await supabaseServer();
   const { data, error } = await sb
     .from("products")
-    .select("id, name, slug, sku, stock, price, approval_status, visible")
-    .eq("seller_id", sellerId)
-    .order("stock", { ascending: true })
-    .order("name", { ascending: true });
+    .select("id, name, slug, sku, stock, price, approval_status, visible, category:categories(name)")
+    .eq("seller_id", sellerId);
   if (error) throw error;
-  return (data ?? []) as SellerInventoryRow[];
+
+  const all = ((data ?? []) as unknown as Array<SellerInventoryRow & { category: { name: string } | null }>).map(p => ({
+    ...p,
+    category: p.category?.name ?? ""
+  }));
+
+  const categories = Array.from(new Set(all.map(p => p.category).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+
+  const q = filter.q?.trim().toLowerCase();
+  const scoped = all.filter(p => {
+    if (filter.category && p.category !== filter.category) return false;
+    if (q && !(p.name.toLowerCase().includes(q) || (p.sku ?? "").toLowerCase().includes(q))) return false;
+    return true;
+  });
+
+  const isOut = (p: SellerInventoryRow) => p.stock === 0;
+  const isLow = (p: SellerInventoryRow) => p.stock > 0 && p.stock < LOW_STOCK_THRESHOLD;
+  const counts = {
+    all: scoped.length,
+    low: scoped.filter(isLow).length,
+    out: scoped.filter(isOut).length
+  };
+
+  const stock = filter.stock ?? "all";
+  const filtered = scoped.filter(p => (stock === "low" ? isLow(p) : stock === "out" ? isOut(p) : true));
+
+  const sort = filter.sort ?? "stock_asc";
+  const byName = (a: SellerInventoryRow, b: SellerInventoryRow) => a.name.localeCompare(b.name);
+  const rows = [...filtered].sort((a, b) => {
+    switch (sort) {
+      case "stock_desc":
+        return b.stock - a.stock || byName(a, b);
+      case "name":
+        return byName(a, b);
+      case "price_desc":
+        return b.price - a.price || byName(a, b);
+      case "stock_asc":
+      default:
+        return a.stock - b.stock || byName(a, b);
+    }
+  });
+
+  return { rows, counts, categories };
 }
 
 // Stock-only write. Unlike resubmitSellerProduct — which resets approval_status

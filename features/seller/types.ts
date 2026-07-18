@@ -139,10 +139,34 @@ export type SellerInventoryRow = {
   name: string;
   slug: string;
   sku: string | null;
+  category: string;
   stock: number;
   price: number;
   approval_status: SellerApprovalStatus;
   visible: boolean;
+};
+
+// Stock-status tabs on the Inventory page (with counts). "low" excludes 0.
+export const INVENTORY_STOCK_TABS = ["all", "low", "out"] as const;
+export type InventoryStockFilter = (typeof INVENTORY_STOCK_TABS)[number];
+
+export const INVENTORY_SORTS = ["stock_asc", "stock_desc", "name", "price_desc"] as const;
+export type InventorySort = (typeof INVENTORY_SORTS)[number];
+
+export type SellerInventoryFilter = {
+  stock?: InventoryStockFilter;
+  category?: string;
+  q?: string; // name or SKU
+  sort?: InventorySort;
+};
+
+// Rows plus the metadata the Inventory controls need: tab counts (over the
+// category+search scope, independent of the active stock tab) and the category
+// options for the filter.
+export type SellerInventoryView = {
+  rows: SellerInventoryRow[];
+  counts: { all: number; low: number; out: number };
+  categories: string[];
 };
 
 export type EarningsRow = {

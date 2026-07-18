@@ -110,7 +110,8 @@ export function InventoryTable({ items, suspended }: { items: SellerInventoryRow
           <DataCard key={`m-${p.id}`}>
             <DataCardHeader trailing={<ApprovalBadge status={p.approval_status} />}>
               <div className="font-semibold text-ink-800">{p.name}</div>
-              {p.sku && <div className="font-mono text-[11px] text-ink-500 mt-0.5">{p.sku}</div>}
+              {p.category && <div className="text-[12px] text-ink-500 mt-0.5">{p.category}</div>}
+              {p.sku && <div className="font-mono text-[11px] text-ink-400 mt-0.5">{p.sku}</div>}
             </DataCardHeader>
             <DataCardRow label="Stock">
               <StockEditor product={p} suspended={suspended} />
@@ -139,7 +140,10 @@ export function InventoryTable({ items, suspended }: { items: SellerInventoryRow
           <tbody className="divide-y divide-ink-100">
             {items.map(p => (
               <tr key={p.id} className="align-top">
-                <td className="px-4 py-3 font-semibold text-ink-800">{p.name}</td>
+                <td className="px-4 py-3">
+                  <div className="font-semibold text-ink-800">{p.name}</div>
+                  {p.category && <div className="text-[12px] text-ink-500 mt-0.5">{p.category}</div>}
+                </td>
                 <td className="px-4 py-3 font-mono text-[12px] text-ink-500">{p.sku ?? "—"}</td>
                 <td className="px-4 py-3">
                   <StockEditor product={p} suspended={suspended} />
