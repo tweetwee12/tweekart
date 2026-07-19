@@ -5,8 +5,10 @@ import { InventoryControls } from "@/features/seller/components/InventoryControl
 import {
   INVENTORY_STOCK_TABS,
   INVENTORY_SORTS,
+  INVENTORY_LISTING_TABS,
   type InventoryStockFilter,
-  type InventorySort
+  type InventorySort,
+  type InventoryListingFilter
 } from "@/features/seller/types";
 
 export const dynamic = "force-dynamic";
@@ -21,8 +23,12 @@ export default async function SellerInventoryPage({
 
   const sp = await searchParams;
   const str = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
+  const listingRaw = str("listing");
   const stockRaw = str("stock");
   const sortRaw = str("sort");
+  const listing = (INVENTORY_LISTING_TABS as readonly string[]).includes(listingRaw)
+    ? (listingRaw as InventoryListingFilter)
+    : "all";
   const stock = (INVENTORY_STOCK_TABS as readonly string[]).includes(stockRaw)
     ? (stockRaw as InventoryStockFilter)
     : "all";
@@ -30,16 +36,22 @@ export default async function SellerInventoryPage({
   const category = str("category");
   const q = str("q").trim();
 
-  const { rows, counts, categories } = await listSellerInventory(auth.userId, { stock, category, q, sort });
+  const { rows, counts, listingCounts, categories } = await listSellerInventory(auth.userId, {
+    listing,
+    stock,
+    category,
+    q,
+    sort
+  });
 
-  const filtered = q !== "" || category !== "" || stock !== "all";
+  const filtered = q !== "" || category !== "" || stock !== "all" || listing !== "all";
   const emptyMessage =
-    counts.all === 0 && !filtered
+    listingCounts.all === 0 && !filtered
       ? "No products yet."
       : stock === "low"
-        ? "No low-stock products."
+        ? "No low-stock products here."
         : stock === "out"
-          ? "Nothing is out of stock."
+          ? "Nothing is out of stock here."
           : "No products match these filters.";
 
   return (
@@ -52,7 +64,7 @@ export default async function SellerInventoryPage({
         </p>
       </div>
 
-      <InventoryControls counts={counts} categories={categories} />
+      <InventoryControls counts={counts} listingCounts={listingCounts} categories={categories} />
 
       {rows.length === 0 ? (
         <div className="bg-white border border-ink-200 rounded-xl p-8 text-center text-ink-500 text-sm">{emptyMessage}</div>

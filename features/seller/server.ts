@@ -4,7 +4,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { resolveBrandIdBySlug } from "@/features/admin/reference-data";
 import { validateSellerReferralCode } from "@/features/agent/server";
 import { getSellerProfile } from "./auth";
-import { LOW_STOCK_THRESHOLD, SELLER_PAGE_SIZE, validateTierLadder } from "./types";
+import { LOW_STOCK_THRESHOLD, SELLER_PAGE_SIZE, validateTierLadder, listingStatusOf } from "./types";
 import { sortTiers } from "@/features/b2b/pricing";
 import type { PriceTier } from "@/features/b2b/types";
 import type {
@@ -606,12 +606,26 @@ export async function listSellerInventory(
 
   const categories = Array.from(new Set(all.map(p => p.category).filter(Boolean))).sort((a, b) => a.localeCompare(b));
 
+  // Base scope: category + search. Both count sets are computed within it.
   const q = filter.q?.trim().toLowerCase();
-  const scoped = all.filter(p => {
+  const base = all.filter(p => {
     if (filter.category && p.category !== filter.category) return false;
     if (q && !(p.name.toLowerCase().includes(q) || (p.sku ?? "").toLowerCase().includes(q))) return false;
     return true;
   });
+
+  // Listing-status counts (primary tab row) — independent of the stock/listing tab.
+  const listingCounts = {
+    all: base.length,
+    active: base.filter(p => listingStatusOf(p) === "active").length,
+    pending: base.filter(p => listingStatusOf(p) === "pending").length,
+    rejected: base.filter(p => listingStatusOf(p) === "rejected").length,
+    hidden: base.filter(p => listingStatusOf(p) === "hidden").length
+  };
+
+  // The stock tabs nest inside the selected listing status.
+  const listing = filter.listing ?? "all";
+  const scoped = listing === "all" ? base : base.filter(p => listingStatusOf(p) === listing);
 
   const isOut = (p: SellerInventoryRow) => p.stock === 0;
   const isLow = (p: SellerInventoryRow) => p.stock > 0 && p.stock < LOW_STOCK_THRESHOLD;
@@ -640,7 +654,7 @@ export async function listSellerInventory(
     }
   });
 
-  return { rows, counts, categories };
+  return { rows, counts, listingCounts, categories };
 }
 
 // Stock-only write. Unlike resubmitSellerProduct — which resets approval_status

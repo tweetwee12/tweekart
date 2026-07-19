@@ -146,6 +146,24 @@ export type SellerInventoryRow = {
   visible: boolean;
 };
 
+// Listing-status tabs on the Inventory page (primary tab row). Derived from a
+// product's approval_status + visible flag, not a stored column:
+//   active   = approved AND visible   (live, selling)
+//   pending  = approval_status "pending"  (awaiting review)
+//   rejected = approval_status "rejected"
+//   hidden   = approved AND NOT visible   (approved but taken off sale)
+export const INVENTORY_LISTING_TABS = ["all", "active", "pending", "rejected", "hidden"] as const;
+export type InventoryListingFilter = (typeof INVENTORY_LISTING_TABS)[number];
+export type InventoryListingStatus = Exclude<InventoryListingFilter, "all">;
+
+// Derive a row's listing status. approval_status takes precedence over visible:
+// a rejected/pending product is never "active"/"hidden".
+export function listingStatusOf(p: { approval_status: SellerApprovalStatus; visible: boolean }): InventoryListingStatus {
+  if (p.approval_status === "rejected") return "rejected";
+  if (p.approval_status === "pending") return "pending";
+  return p.visible ? "active" : "hidden";
+}
+
 // Stock-status tabs on the Inventory page (with counts). "low" excludes 0.
 export const INVENTORY_STOCK_TABS = ["all", "low", "out"] as const;
 export type InventoryStockFilter = (typeof INVENTORY_STOCK_TABS)[number];
@@ -154,18 +172,22 @@ export const INVENTORY_SORTS = ["stock_asc", "stock_desc", "name", "price_desc"]
 export type InventorySort = (typeof INVENTORY_SORTS)[number];
 
 export type SellerInventoryFilter = {
+  listing?: InventoryListingFilter;
   stock?: InventoryStockFilter;
   category?: string;
   q?: string; // name or SKU
   sort?: InventorySort;
 };
 
-// Rows plus the metadata the Inventory controls need: tab counts (over the
-// category+search scope, independent of the active stock tab) and the category
-// options for the filter.
+// Rows plus the metadata the Inventory controls need. Both count sets are scoped
+// by category+search so those filters change them; beyond that:
+//   listingCounts — independent of the active listing/stock tab (the primary row)
+//   counts (stock) — scoped by the active listing tab (the secondary row nests
+//                    inside the selected listing status)
 export type SellerInventoryView = {
   rows: SellerInventoryRow[];
   counts: { all: number; low: number; out: number };
+  listingCounts: { all: number; active: number; pending: number; rejected: number; hidden: number };
   categories: string[];
 };
 
