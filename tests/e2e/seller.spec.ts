@@ -7,7 +7,7 @@ const PAGES = [
   "/seller/dashboard",
   "/seller/products",
   "/seller/orders",
-  "/seller/earnings",
+  "/seller/payments",
   "/seller/account"
 ];
 

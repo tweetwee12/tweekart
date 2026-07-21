@@ -15,7 +15,7 @@ const MANAGE_BUSINESS: Item[] = [
   { href: "/seller/products", label: "Products", Icon: Box },
   { href: "/seller/inventory", label: "Inventory", Icon: ClipboardList },
   { href: "/seller/pricing", label: "B2B pricing", Icon: Tags },
-  { href: "/seller/earnings", label: "Earnings", Icon: Wallet },
+  { href: "/seller/payments", label: "Payments", Icon: Wallet },
   { href: "/seller/account", label: "Account", Icon: User }
 ];
 
