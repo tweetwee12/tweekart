@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ImagePlus, Copy, Check, X, Loader2, AlertCircle } from "lucide-react";
 
 // Reuses the product image presign flow: POST filename/type/size -> presigned
@@ -39,6 +39,17 @@ export function BulkImageUpload({ suspended }: { suspended: boolean }) {
   const [dragOver, setDragOver] = useState(false);
   const [copiedAll, setCopiedAll] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // Revoke any outstanding object URLs when the page unmounts (removing an item
+  // already revokes its own; this catches everything still on screen).
+  const itemsRef = useRef<Item[]>([]);
+  itemsRef.current = items;
+  useEffect(
+    () => () => {
+      for (const it of itemsRef.current) if (it.previewUrl) URL.revokeObjectURL(it.previewUrl);
+    },
+    []
+  );
 
   const update = useCallback((id: string, patch: Partial<Item>) => {
     setItems(prev => prev.map(it => (it.id === id ? { ...it, ...patch } : it)));

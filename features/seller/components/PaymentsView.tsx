@@ -35,13 +35,27 @@ export function PaymentsView({ commissionPct }: { commissionPct: number }) {
         setLoading(true);
         const fromIso = new Date(from).toISOString();
         const toIso = new Date(`${to}T23:59:59`).toISOString();
-        const [earnRes, payRes] = await Promise.all([
-          fetch(`/api/seller/earnings?from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}`).then(r => r.json()),
-          fetch(`/api/seller/payouts`).then(r => r.json())
-        ]);
-        setData(earnRes);
-        setPayouts(payRes.items ?? []);
-        setLoading(false);
+        try {
+          const [earnRes, payRes] = await Promise.all([
+            fetch(`/api/seller/earnings?from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}`)
+              .then(r => r.json())
+              .catch(() => null),
+            fetch(`/api/seller/payouts`)
+              .then(r => r.json())
+              .catch(() => null)
+          ]);
+          // The API returns an error shape ({ ok: false }) on failure, which
+          // lacks `rows`/totals — normalise to an empty report so the render
+          // never reads `.rows` off undefined.
+          setData(
+            earnRes && Array.isArray(earnRes.rows)
+              ? earnRes
+              : { rows: [], total_gross: 0, total_commission: 0, total_net: 0 }
+          );
+          setPayouts(Array.isArray(payRes?.items) ? payRes.items : []);
+        } finally {
+          setLoading(false);
+        }
       })();
     }, 300);
     return () => clearTimeout(timer);
