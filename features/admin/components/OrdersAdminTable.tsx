@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { rupees } from "@/lib/format";
 import { RejectionDialog } from "./RejectionDialog";
 import { DataCard, DataCardList, DataCardHeader, DataCardRow, DataCardActions } from "@/components/DataCard";
@@ -77,7 +78,9 @@ export function OrdersAdminTable({ rows }: { rows: Row[] }) {
         {rows.map(r => (
           <DataCard key={`m-${r.order_type}-${r.id}`}>
             <DataCardHeader trailing={typeBadge(r)}>
-              <div className="font-mono text-[13px] text-ink-800">{r.order_no}</div>
+              <Link href={`/admin/orders/${r.id}?type=${r.order_type}`} className="font-mono text-[13px] text-orange-600 font-bold hover:text-orange-700">
+                {r.order_no}
+              </Link>
             </DataCardHeader>
             <DataCardRow label="Status"><span className="font-semibold capitalize">{r.status.replace(/_/g, " ")}</span></DataCardRow>
             <DataCardRow label="Payment">{r.payment_status ? `${r.payment_status} · ${r.payment_method}` : r.payment_method}</DataCardRow>
@@ -110,7 +113,11 @@ export function OrdersAdminTable({ rows }: { rows: Row[] }) {
           )}
           {rows.map(r => (
               <tr key={`${r.order_type}-${r.id}`}>
-                <td className="px-4 py-3 font-mono text-[12px]">{r.order_no}</td>
+                <td className="px-4 py-3 font-mono text-[12px]">
+                  <Link href={`/admin/orders/${r.id}?type=${r.order_type}`} className="text-orange-600 font-bold hover:text-orange-700">
+                    {r.order_no}
+                  </Link>
+                </td>
                 <td className="px-4 py-3">{typeBadge(r)}</td>
                 <td className="px-4 py-3 text-[13px] font-semibold capitalize">{r.status.replace(/_/g, " ")}</td>
                 <td className="px-4 py-3 text-[13px]">{r.payment_status ? `${r.payment_status} · ${r.payment_method}` : r.payment_method}</td>
