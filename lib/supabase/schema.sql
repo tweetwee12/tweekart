@@ -498,7 +498,8 @@ create table if not exists seller_applications (
   user_id uuid not null unique,
   business_name text not null,
   contact_phone text not null,
-  gst_number text,
+  contact_email text,                           -- required at app layer (see submitSellerApplication)
+  gst_number text,                              -- required at app layer (see submitSellerApplication)
   pickup_address jsonb not null,
   reason text,                                  -- why they want to sell
   referral_code text,                           -- optional agent referral at signup

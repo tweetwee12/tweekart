@@ -6,12 +6,19 @@ export async function POST(req: Request) {
   const userId = await getAuthUserId();
   if (!userId) return NextResponse.json({ ok: false, reason: "not_authenticated" }, { status: 401 });
   const body = await req.json().catch(() => ({}));
-  if (!body?.business_name || !body?.contact_phone || !body?.pickup_address) {
+  if (
+    !body?.business_name ||
+    !body?.contact_phone ||
+    !body?.contact_email ||
+    !body?.gst_number ||
+    !body?.pickup_address
+  ) {
     return NextResponse.json({ ok: false, reason: "bad_request" }, { status: 400 });
   }
   const result = await submitSellerApplication(userId, {
     business_name: body.business_name,
     contact_phone: body.contact_phone,
+    contact_email: body.contact_email,
     gst_number: body.gst_number,
     pickup_address: body.pickup_address,
     reason: body.reason,

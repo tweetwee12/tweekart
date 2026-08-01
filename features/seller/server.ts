@@ -955,17 +955,25 @@ export async function upsertSellerBankAccount(
 
 // ----------- Seller application ------------------------------------------
 
+const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export async function submitSellerApplication(
   userId: string,
   body: {
     business_name: string;
     contact_phone: string;
-    gst_number?: string;
+    contact_email: string;
+    gst_number: string;
     pickup_address: Record<string, string>;
     reason?: string;
     referral_code?: string;
   }
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
+  if (!EMAIL_RE.test(body.contact_email.trim())) return { ok: false, reason: "invalid_email" };
+  const gst = body.gst_number.trim().toUpperCase();
+  if (!GSTIN_RE.test(gst)) return { ok: false, reason: "invalid_gst" };
+
   const sb = await supabaseServer();
   // Block double-submit while a pending app exists.
   const { data: existing } = await sb
@@ -991,7 +999,8 @@ export async function submitSellerApplication(
     user_id: userId,
     business_name: body.business_name,
     contact_phone: body.contact_phone,
-    gst_number: body.gst_number ?? null,
+    contact_email: body.contact_email.trim(),
+    gst_number: gst,
     pickup_address: body.pickup_address,
     reason: body.reason ?? null,
     referral_code: referral && referral.length > 0 ? referral : null,

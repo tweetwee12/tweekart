@@ -8,6 +8,7 @@ type App = {
   id: string;
   business_name: string;
   contact_phone: string;
+  contact_email: string | null;
   gst_number: string | null;
   pickup_address: Record<string, string>;
   reason: string | null;
@@ -47,6 +48,7 @@ export function SellerApplicationsList({ applications }: { applications: App[] }
             <div className="font-display font-extrabold text-lg">{a.business_name}</div>
             <div className="text-[13px] text-ink-600 mt-0.5">
               {a.contact_phone}
+              {a.contact_email ? ` · ${a.contact_email}` : ""}
               {a.gst_number ? ` · GST ${a.gst_number}` : ""}
             </div>
             <div className="text-[12px] text-ink-500 mt-1">

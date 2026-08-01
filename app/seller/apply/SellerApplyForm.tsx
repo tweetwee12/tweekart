@@ -7,6 +7,7 @@ export function SellerApplyForm() {
   const [draft, setDraft] = useState({
     business_name: "",
     contact_phone: "",
+    contact_email: "",
     gst_number: "",
     line1: "",
     city: "",
@@ -41,6 +42,10 @@ export function SellerApplyForm() {
     const next: Record<string, string> = {};
     if (!draft.business_name.trim()) next.business_name = "Required";
     if (!draft.contact_phone.trim()) next.contact_phone = "Required";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.contact_email.trim())) next.contact_email = "Enter a valid email";
+    if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(draft.gst_number.trim().toUpperCase())) {
+      next.gst_number = "Enter a valid 15-character GSTIN";
+    }
     if (!draft.line1.trim()) next.line1 = "Required";
     if (!draft.city.trim()) next.city = "Required";
     if (!draft.state.trim()) next.state = "Required";
@@ -57,7 +62,8 @@ export function SellerApplyForm() {
       body: JSON.stringify({
         business_name: draft.business_name,
         contact_phone: draft.contact_phone,
-        gst_number: draft.gst_number || undefined,
+        contact_email: draft.contact_email.trim(),
+        gst_number: draft.gst_number.trim().toUpperCase(),
         pickup_address: {
           line1: draft.line1,
           city: draft.city,
@@ -71,6 +77,25 @@ export function SellerApplyForm() {
     const data = await res.json();
     setPending(false);
     if (!data.ok) {
+      // Referral-code problems point at that field so the seller can fix or
+      // clear the code without re-checking the rest of the form.
+      const referralMsg: Record<string, string> = {
+        referral_code_not_found: "We don't recognise this referral code. Check it with your agent, or clear it to continue.",
+        referral_self_referral: "You can't use your own referral code.",
+        referral_already_referred: "Your account is already linked to an agent — clear this code to continue."
+      };
+      if (data.reason in referralMsg) {
+        setErrors(e => ({ ...e, referral_code: referralMsg[data.reason] }));
+        return;
+      }
+      if (data.reason === "invalid_email") {
+        setErrors(e => ({ ...e, contact_email: "Enter a valid email" }));
+        return;
+      }
+      if (data.reason === "invalid_gst") {
+        setErrors(e => ({ ...e, gst_number: "Enter a valid 15-character GSTIN" }));
+        return;
+      }
       setServerError(data.reason === "already_pending" ? "You already have a pending application." : "Couldn't submit.");
       return;
     }
@@ -87,8 +112,22 @@ export function SellerApplyForm() {
       <Field label="Contact phone" error={errors.contact_phone}>
         <input value={draft.contact_phone} onChange={e => set("contact_phone", e.target.value)} className={input(!!errors.contact_phone)} />
       </Field>
-      <Field label="GST number (optional)">
-        <input value={draft.gst_number} onChange={e => set("gst_number", e.target.value)} className={input(false)} />
+      <Field label="Email ID" error={errors.contact_email}>
+        <input
+          type="email"
+          value={draft.contact_email}
+          onChange={e => set("contact_email", e.target.value)}
+          className={input(!!errors.contact_email)}
+        />
+      </Field>
+      <Field label="GST number" error={errors.gst_number}>
+        <input
+          value={draft.gst_number}
+          onChange={e => set("gst_number", e.target.value.toUpperCase())}
+          maxLength={15}
+          placeholder="22AAAAA0000A1Z5"
+          className={input(!!errors.gst_number)}
+        />
       </Field>
       <Field label="Pickup address" error={errors.line1} span={2}>
         <input value={draft.line1} onChange={e => set("line1", e.target.value)} className={input(!!errors.line1)} placeholder="Address line 1" />
@@ -105,12 +144,12 @@ export function SellerApplyForm() {
       <Field label="What will you sell? (optional)" span={2}>
         <textarea value={draft.reason} onChange={e => set("reason", e.target.value)} rows={3} className={`${input(false)} h-auto py-2`} />
       </Field>
-      <Field label="Agent referral code (optional)" span={2}>
+      <Field label="Agent referral code (optional)" error={errors.referral_code} span={2}>
         <input
           value={draft.referral_code}
           onChange={e => set("referral_code", e.target.value.toUpperCase())}
           placeholder="e.g. TK-XXXX"
-          className={input(false)}
+          className={input(!!errors.referral_code)}
         />
       </Field>
       {serverError && <p className="col-span-2 text-danger-700 text-sm font-semibold">{serverError}</p>}
