@@ -125,6 +125,20 @@ create index if not exists idx_products_catalog
   on products (is_catalog_template, name)
   where is_catalog_template = true;
 
+-- Stock movement history for products.stock, populated by a trigger
+-- (log_stock_change, migration 038) rather than application code — see that
+-- migration for why. Powers the Product master sheet's Opening/Sales/Add/
+-- Closing columns via the product_stock_movement() reporting function.
+create table if not exists stock_ledger (
+  id uuid primary key default gen_random_uuid(),
+  product_id uuid not null references products(id) on delete cascade,
+  qty_delta integer not null,
+  balance_after integer not null,
+  change_type text not null check (change_type in ('sale', 'add', 'initial')),
+  created_at timestamptz not null default now()
+);
+create index if not exists idx_stock_ledger_product on stock_ledger (product_id, created_at desc);
+
 -- =========================================================================
 -- Marketplace Phase 1: canonical catalog products + seller offers (migration 017).
 -- =========================================================================

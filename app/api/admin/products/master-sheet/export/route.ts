@@ -3,43 +3,66 @@ import { getProductMasterSheet } from "@/features/admin/server/productMasterShee
 import { denyResponse } from "@/lib/api-guard";
 import { toCsv, csvResponse } from "@/lib/csv";
 
-// GET /api/admin/products/master-sheet/export?q=… — CSV of the product master sheet.
+// GET /api/admin/products/master-sheet/export?q=…&from=YYYY-MM-DD&to=YYYY-MM-DD
 export async function GET(req: Request) {
   const auth = await requireAdmin();
   if (!auth.ok) return denyResponse(auth.reason);
 
-  const q = new URL(req.url).searchParams.get("q") ?? undefined;
-  const rows = await getProductMasterSheet({ q });
+  const params = new URL(req.url).searchParams;
+  const q = params.get("q") ?? undefined;
+  const from = params.get("from") ? `${params.get("from")}T00:00:00.000Z` : undefined;
+  const to = params.get("to") ? `${params.get("to")}T23:59:59.999Z` : undefined;
+  const rows = await getProductMasterSheet({ q, from, to });
 
   const csv = toCsv(
     [
-      "Product name",
-      "Condition",
-      "Seller",
       "Seller code",
+      "Product name",
       "Category",
-      "Category tag",
+      "Subcategory",
+      "Description",
+      "Brand",
+      "Condition",
       "SKU",
       "HSN",
-      "Price",
-      "MRP",
-      "Stock",
+      "Opening stock",
+      "Sales",
+      "Added",
+      "Closing stock",
+      "Channel",
+      "Base price",
+      "Discount %",
+      "B2B MOQ",
+      "Images",
+      "Video",
+      "Specs",
+      "Seller",
       "Status",
       "Visible",
       "Created"
     ],
     rows.map(r => [
-      r.name,
-      r.condition,
-      r.seller_business_name,
       r.seller_code,
+      r.name,
+      r.main_category_name,
       r.category_name,
-      r.category_tag,
+      r.description,
+      r.brand_name,
+      r.condition,
       r.sku,
       r.hsn_code,
-      r.price,
-      r.mrp,
-      r.stock,
+      r.opening_stock,
+      r.sales,
+      r.added,
+      r.closing_stock,
+      r.channel,
+      r.base_price,
+      r.discount_pct,
+      r.b2b_moq,
+      r.image_count,
+      r.video_count,
+      r.specs_text,
+      r.seller_business_name,
       r.approval_status,
       r.visible ? "yes" : "no",
       r.created_at.slice(0, 10)
