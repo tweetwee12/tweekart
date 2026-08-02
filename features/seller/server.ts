@@ -27,7 +27,9 @@ import type {
   SellerOrderStatus,
   SellerReturn,
   SellerReturnStatus,
-  SellerProduct
+  SellerProduct,
+  SellerGrowthPoint,
+  SellerGrowthReport
 } from "./types";
 
 // ----------- Dashboard ---------------------------------------------------
@@ -848,6 +850,122 @@ export async function listPayouts(sellerId: string): Promise<Payout[]> {
     .order("period_end", { ascending: false });
   if (error) throw error;
   return (data ?? []) as Payout[];
+}
+
+// ----------- Growth report (Reports page) --------------------------------
+
+function pctChange(curr: number, prev: number): number | null {
+  if (prev === 0) return null; // no baseline to compare against — UI shows "New"
+  return Math.round(((curr - prev) / prev) * 1000) / 10;
+}
+
+// Revenue/orders/units/AOV for the requested [from, to] window vs the
+// equal-length window immediately before it, a daily revenue series across
+// the window, top products by revenue, and an order-status breakdown — the
+// data behind the seller Reports page. One query over the combined
+// (previous + current) window, split and reduced in JS, matching the
+// pragmatic style of getEarnings/getDashboardSummary rather than a new RPC.
+export async function getSellerGrowthReport(
+  sellerId: string,
+  fromIso: string,
+  toIso: string
+): Promise<SellerGrowthReport> {
+  const sb = await supabaseServer();
+  const from = new Date(fromIso);
+  const to = new Date(toIso);
+  const spanMs = Math.max(to.getTime() - from.getTime(), 0);
+  const prevFrom = new Date(from.getTime() - spanMs);
+
+  const { data, error } = await sb
+    .from("order_items")
+    .select("qty, line_total, net_to_seller, name, order:orders!inner(id, placed_at, status)")
+    .eq("seller_id", sellerId)
+    .gte("orders.placed_at", prevFrom.toISOString())
+    .lte("orders.placed_at", toIso);
+  if (error) throw error;
+
+  type Row = {
+    qty: number;
+    line_total: number;
+    net_to_seller: number | null;
+    name: string;
+    order: { id: string; placed_at: string; status: SellerOrderStatus } | { id: string; placed_at: string; status: SellerOrderStatus }[];
+  };
+  const rows = ((data ?? []) as unknown as Row[]).map(r => ({
+    ...r,
+    order: Array.isArray(r.order) ? r.order[0] : r.order
+  }));
+
+  const current = rows.filter(r => new Date(r.order.placed_at) >= from && new Date(r.order.placed_at) <= to);
+  const previous = rows.filter(r => new Date(r.order.placed_at) >= prevFrom && new Date(r.order.placed_at) < from);
+
+  const totals = (set: typeof rows) => {
+    const orderIds = new Set(set.map(r => r.order.id));
+    const revenue = set.reduce((s, r) => s + (r.net_to_seller ?? 0), 0);
+    const gross = set.reduce((s, r) => s + r.line_total, 0);
+    const units = set.reduce((s, r) => s + r.qty, 0);
+    const orders = orderIds.size;
+    return { revenue, gross, units, orders, aov: orders > 0 ? Math.round(gross / orders) : 0 };
+  };
+  const cur = totals(current);
+  const prev = totals(previous);
+  const kpi = (a: number, b: number) => ({ current: a, previous: b, change_pct: pctChange(a, b) });
+
+  // Daily revenue/orders series across the current window (one point per
+  // calendar day, zero-filled where there were no sales that day).
+  const dayKey = (iso: string) => iso.slice(0, 10);
+  const byDay = new Map<string, { revenue: number; orders: Set<string> }>();
+  for (const r of current) {
+    const k = dayKey(r.order.placed_at);
+    const agg = byDay.get(k) ?? { revenue: 0, orders: new Set<string>() };
+    agg.revenue += r.net_to_seller ?? 0;
+    agg.orders.add(r.order.id);
+    byDay.set(k, agg);
+  }
+  const series: SellerGrowthPoint[] = [];
+  const dayMs = 86400 * 1000;
+  const spanDays = Math.min(Math.ceil(spanMs / dayMs) + 1, 366); // hard cap — defends against a bogus huge range
+  for (let i = 0; i < spanDays; i++) {
+    const k = dayKey(new Date(from.getTime() + i * dayMs).toISOString());
+    const agg = byDay.get(k);
+    series.push({ date: k, revenue: agg?.revenue ?? 0, orders: agg?.orders.size ?? 0 });
+  }
+
+  // Top products by revenue, current window — grouped by the order_item name
+  // snapshot (stable even if the product is edited/deleted later).
+  const byProduct = new Map<string, { qty: number; revenue: number }>();
+  for (const r of current) {
+    const agg = byProduct.get(r.name) ?? { qty: 0, revenue: 0 };
+    agg.qty += r.qty;
+    agg.revenue += r.line_total;
+    byProduct.set(r.name, agg);
+  }
+  const top_products = [...byProduct.entries()]
+    .map(([name, v]) => ({ name, ...v }))
+    .sort((a, b) => b.revenue - a.revenue)
+    .slice(0, 8);
+
+  // Order-status breakdown, current window (status is per-order — dedup by
+  // order id before counting so a multi-line order isn't counted twice).
+  const statusByOrder = new Map<string, SellerOrderStatus>();
+  for (const r of current) statusByOrder.set(r.order.id, r.order.status);
+  const statusCounts = new Map<SellerOrderStatus, number>();
+  for (const s of statusByOrder.values()) statusCounts.set(s, (statusCounts.get(s) ?? 0) + 1);
+  const status_breakdown = [...statusCounts.entries()].map(([status, count]) => ({ status, count }));
+
+  return {
+    from: fromIso,
+    to: toIso,
+    kpis: {
+      revenue: kpi(cur.revenue, prev.revenue),
+      orders: kpi(cur.orders, prev.orders),
+      units: kpi(cur.units, prev.units),
+      aov: kpi(cur.aov, prev.aov)
+    },
+    series,
+    top_products,
+    status_breakdown
+  };
 }
 
 // ----------- Account & bank ---------------------------------------------

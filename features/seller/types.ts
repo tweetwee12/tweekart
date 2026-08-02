@@ -215,6 +215,34 @@ export type Payout = {
   utr: string | null;
 };
 
+// --- Growth report (Reports page) ----------------------------------------
+
+// change_pct is null when the previous period had zero — a percentage would
+// be undefined (or infinite) in that case, so the UI shows "New" instead.
+export type SellerGrowthKpi = {
+  current: number;
+  previous: number;
+  change_pct: number | null;
+};
+
+export type SellerGrowthPoint = { date: string; revenue: number; orders: number };
+
+export type SellerGrowthTopProduct = { name: string; qty: number; revenue: number };
+
+export type SellerGrowthReport = {
+  from: string;
+  to: string;
+  kpis: {
+    revenue: SellerGrowthKpi;
+    orders: SellerGrowthKpi;
+    units: SellerGrowthKpi;
+    aov: SellerGrowthKpi;
+  };
+  series: SellerGrowthPoint[];
+  top_products: SellerGrowthTopProduct[];
+  status_breakdown: Array<{ status: SellerOrderStatus; count: number }>;
+};
+
 // --- B2B pricing tiers ----------------------------------------------------
 
 // One editable quantity tier. id is present for existing rows (display only —
