@@ -1,7 +1,7 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { resolveBrandIdBySlug } from "@/features/admin/reference-data";
+import { resolveBrandIdBySlug, generateProductCode } from "@/features/admin/reference-data";
 import { validateSellerReferralCode } from "@/features/agent/server";
 import { getSellerProfile } from "./auth";
 import { LOW_STOCK_THRESHOLD, SELLER_PAGE_SIZE, validateTierLadder, listingStatusOf } from "./types";
@@ -218,6 +218,7 @@ export async function createSellerProduct(sellerId: string, draft: ProductDraft)
   const price = draft.discount_price ?? draft.base_price;
   const slug = `${slugify(draft.name)}-${Math.random().toString(36).slice(2, 8)}`;
   const isB2B = draft.channel === "b2b";
+  const product_code = await generateProductCode(sellerId, cat?.id ?? null);
   const { data, error } = await sb
     .from("products")
     .insert({
@@ -227,6 +228,7 @@ export async function createSellerProduct(sellerId: string, draft: ProductDraft)
       description: draft.description,
       category_id: cat?.id ?? null,
       brand_id,
+      product_code,
       condition: draft.condition,
       price,
       mrp: draft.base_price,

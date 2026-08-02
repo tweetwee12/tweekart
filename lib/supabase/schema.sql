@@ -111,6 +111,7 @@ create table if not exists products (
   sku text,                                         -- seller-facing stock keeping unit; internal only
   is_catalog_template boolean not null default false,  -- promoted by admin as a reusable template (migration 016)
   catalog_promoted_at timestamptz,                     -- when promoted; null when not a template
+  product_code text unique,                            -- seller_code + category_tag + sequence, e.g. 'TK001-GPU-001' (migration 043)
   created_at timestamptz not null default now()
 );
 

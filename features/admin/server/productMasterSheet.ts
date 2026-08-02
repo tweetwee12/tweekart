@@ -5,6 +5,7 @@ import { getCategoryTaxonomy } from "@/features/categories/server";
 export type ProductMasterRow = {
   id: string;
   slug: string;
+  product_code: string | null;
   name: string;
   description: string | null;
   condition: "new" | "refurbished";
@@ -67,7 +68,7 @@ export async function getProductMasterSheet(
   let query = sb
     .from("products")
     .select(
-      "id, slug, name, description, condition, sku, hsn_code, price, mrp, stock, images, videos, specs, b2c_available, b2b_available, b2b_moq, approval_status, visible, created_at, seller_id, category_id, brand_id"
+      "id, slug, product_code, name, description, condition, sku, hsn_code, price, mrp, stock, images, videos, specs, b2c_available, b2b_available, b2b_moq, approval_status, visible, created_at, seller_id, category_id, brand_id"
     )
     .order("created_at", { ascending: false })
     .limit(2000);
@@ -79,6 +80,7 @@ export async function getProductMasterSheet(
   type Row = {
     id: string;
     slug: string;
+    product_code: string | null;
     name: string;
     description: string | null;
     condition: "new" | "refurbished";
@@ -150,6 +152,7 @@ export async function getProductMasterSheet(
     return {
       id: r.id,
       slug: r.slug,
+      product_code: r.product_code,
       name: r.name,
       description: r.description,
       condition: r.condition,

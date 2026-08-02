@@ -16,6 +16,7 @@ export async function GET(req: Request) {
 
   const csv = toCsv(
     [
+      "Product code",
       "Seller code",
       "Product name",
       "Category",
@@ -42,6 +43,7 @@ export async function GET(req: Request) {
       "Created"
     ],
     rows.map(r => [
+      r.product_code,
       r.seller_code,
       r.name,
       r.main_category_name,

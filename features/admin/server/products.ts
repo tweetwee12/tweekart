@@ -1,6 +1,6 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
-import { resolveOrCreateBrand, resolveBrandIdBySlug } from "../reference-data";
+import { resolveOrCreateBrand, resolveBrandIdBySlug, generateProductCode } from "../reference-data";
 import { generateNextSellerCode } from "./sellers";
 
 // ----------- Products ----------------------------------------------------
@@ -236,6 +236,7 @@ export async function createAdminProduct(
   const slug = `${slugifyForAdmin(draft.name)}-${Math.random().toString(36).slice(2, 8)}`;
   const now = new Date().toISOString();
   const isB2B = draft.channel === "b2b";
+  const product_code = await generateProductCode(sellerId, cat?.id ?? null);
 
   const { data, error } = await sb
     .from("products")
@@ -246,6 +247,7 @@ export async function createAdminProduct(
       description: draft.description,
       category_id: cat?.id ?? null,
       brand_id,
+      product_code,
       condition: draft.condition,
       price,
       mrp: draft.base_price,

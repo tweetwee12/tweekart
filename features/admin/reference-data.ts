@@ -68,6 +68,35 @@ export async function resolveOrCreateCategory(
   return null;
 }
 
+// Composite product code (Seller Code + Category Tag + a sequence number,
+// e.g. 'TK001-GPU-001') for the Product master sheet. Assigned once at
+// creation time and never regenerated on edit — like a SKU, it's meant to
+// stay stable even if the product's category changes later. Returns null
+// until BOTH the seller has a seller_code (assigned at approval, migration
+// 036) and the category has a category_tag (admin-assigned, not every
+// category has one) — a product created before either exists just has no
+// code yet, same as the master sheet already handles missing tags.
+export async function generateProductCode(sellerId: string, categoryId: string | null): Promise<string | null> {
+  if (!categoryId) return null;
+  const admin = supabaseAdmin();
+  const [{ data: seller }, { data: category }] = await Promise.all([
+    admin.from("sellers").select("seller_code").eq("user_id", sellerId).maybeSingle(),
+    admin.from("categories").select("category_tag").eq("id", categoryId).maybeSingle()
+  ]);
+  const sellerCode = seller?.seller_code;
+  const categoryTag = category?.category_tag;
+  if (!sellerCode || !categoryTag) return null;
+
+  const prefix = `${sellerCode}-${categoryTag}-`;
+  const { data: existing } = await admin.from("products").select("product_code").like("product_code", `${prefix}%`);
+  const pattern = new RegExp(`^${prefix}(\\d+)$`);
+  const max = (existing ?? []).reduce((m, r) => {
+    const match = pattern.exec(r.product_code ?? "");
+    return match ? Math.max(m, parseInt(match[1], 10)) : m;
+  }, 0);
+  return `${prefix}${String(max + 1).padStart(3, "0")}`;
+}
+
 // Brand + category options for product/catalog form dropdowns. Read fresh (not
 // cached) so a just-added brand shows up immediately.
 export async function getBrandAndCategoryOptions(): Promise<{

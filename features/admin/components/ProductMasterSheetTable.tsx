@@ -17,6 +17,11 @@ const channelBadge: Record<ProductMasterRow["channel"], string> = {
   neither: "bg-ink-100 text-ink-400"
 };
 
+function ProductCodeCell({ r }: { r: ProductMasterRow }) {
+  if (!r.product_code) return <span className="text-ink-400 text-[12px]">—</span>;
+  return <span className="font-mono text-[12px] font-bold text-navy-800">{r.product_code}</span>;
+}
+
 function ProductCell({ r }: { r: ProductMasterRow }) {
   return (
     <div>
@@ -119,6 +124,7 @@ export function ProductMasterSheetTable({ rows }: { rows: ProductMasterRow[] }) 
             >
               <ProductCell r={r} />
             </DataCardHeader>
+            <DataCardRow label="Product code"><ProductCodeCell r={r} /></DataCardRow>
             <DataCardRow label="Seller"><SellerCell r={r} /></DataCardRow>
             <DataCardRow label="Category"><CategoryCell r={r} /></DataCardRow>
             <DataCardRow label="Codes"><CodesCell r={r} /></DataCardRow>
@@ -144,6 +150,7 @@ export function ProductMasterSheetTable({ rows }: { rows: ProductMasterRow[] }) 
         <table className="w-full min-w-[1500px] text-sm">
           <thead className="bg-ink-100 text-ink-600 text-[11px] font-bold uppercase tracking-wider">
             <tr>
+              <th className="text-left px-4 py-2.5">Code</th>
               <th className="text-left px-4 py-2.5">Product</th>
               <th className="text-left px-4 py-2.5">Seller</th>
               <th className="text-left px-4 py-2.5">Category / Subcategory</th>
@@ -159,6 +166,7 @@ export function ProductMasterSheetTable({ rows }: { rows: ProductMasterRow[] }) 
           <tbody className="divide-y divide-ink-100">
             {rows.map(r => (
               <tr key={r.id}>
+                <td className="px-4 py-3"><ProductCodeCell r={r} /></td>
                 <td className="px-4 py-3 max-w-[220px]"><ProductCell r={r} /></td>
                 <td className="px-4 py-3"><SellerCell r={r} /></td>
                 <td className="px-4 py-3"><CategoryCell r={r} /></td>
