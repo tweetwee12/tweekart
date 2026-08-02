@@ -3,6 +3,7 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { requireAdmin } from "@/features/admin/auth";
 import { writeAuditLog } from "@/features/admin/audit";
 import { redeemSellerReferralCode } from "@/features/agent/server";
+import { generateNextSellerCode } from "@/features/admin/server/sellers";
 
 // POST /api/admin/sellers/applications/[id]/decide  { decision: "approve" | "reject", reason? }
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -33,9 +34,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     await sb
       .from("user_profiles")
       .upsert({ user_id: app.user_id, role: "seller", status: "active" }, { onConflict: "user_id" });
+    // Keep an existing seller_code on re-approval (e.g. after a suspension)
+    // rather than minting a second one for the same seller.
+    const { data: existingSeller } = await sb
+      .from("sellers")
+      .select("seller_code")
+      .eq("user_id", app.user_id)
+      .maybeSingle();
+    const seller_code = existingSeller?.seller_code ?? (await generateNextSellerCode());
     await sb
       .from("sellers")
-      .upsert({ user_id: app.user_id, business_name: app.business_name }, { onConflict: "user_id" });
+      .upsert({ user_id: app.user_id, business_name: app.business_name, seller_code }, { onConflict: "user_id" });
     // Attribute the new seller to the agent whose code was used at apply time.
     // Failures (bad code, self-referral, already-attributed) are swallowed —
     // they shouldn't block the seller approval; the admin will see the audit.

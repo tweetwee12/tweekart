@@ -19,3 +19,4 @@ export * from "./audit";
 export * from "./behavior";
 export * from "./customerMasterSheet";
 export * from "./gstRates";
+export * from "./productMasterSheet";

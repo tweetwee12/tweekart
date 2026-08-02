@@ -1,6 +1,7 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
 import { resolveOrCreateBrand, resolveBrandIdBySlug } from "../reference-data";
+import { generateNextSellerCode } from "./sellers";
 
 // ----------- Products ----------------------------------------------------
 
@@ -113,6 +114,7 @@ export async function updateAdminProduct(
     discount_price?: number | null;
     stock: number;
     images: string[];
+    videos: string[];
     specs: Record<string, string>;
     b2b_moq?: number | null;
     sku?: string | null;
@@ -143,6 +145,7 @@ export async function updateAdminProduct(
     mrp: draft.base_price,
     stock: draft.stock,
     images: draft.images,
+    videos: draft.videos,
     specs: draft.specs,
     sku: draft.sku ?? null,
     hsn_code: draft.hsn_code ?? null,
@@ -185,7 +188,8 @@ async function getOrCreatePlatformSellerId(adminUserId: string): Promise<string>
   const { error } = await sb.from("sellers").insert({
     user_id: adminUserId,
     business_name: PLATFORM_SELLER_BUSINESS_NAME,
-    commission_pct: 0
+    commission_pct: 0,
+    seller_code: await generateNextSellerCode()
   });
   if (error) throw new Error(`platform_seller_bootstrap_failed: ${error.message}`);
   return adminUserId;
@@ -213,6 +217,7 @@ export async function createAdminProduct(
     discount_price?: number | null;
     stock: number;
     images: string[];
+    videos: string[];
     specs: Record<string, string>;
     b2b_moq?: number | null;
     sku?: string | null;
@@ -246,6 +251,7 @@ export async function createAdminProduct(
       mrp: draft.base_price,
       stock: draft.stock,
       images: draft.images,
+      videos: draft.videos,
       specs: draft.specs,
       sku: draft.sku ?? null,
       hsn_code: draft.hsn_code ?? null,

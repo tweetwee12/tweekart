@@ -68,7 +68,8 @@ create table if not exists categories (
   id uuid primary key default gen_random_uuid(),
   slug text unique not null,
   name text not null,
-  icon text
+  icon text,
+  category_tag text unique  -- short admin-assigned tag (e.g. 'GPU') for the Product master sheet (migration 036)
 );
 
 create table if not exists products (
@@ -526,6 +527,7 @@ create table if not exists sellers (
   business_name text not null,
   commission_pct numeric(5,2) not null default 12.0,    -- platform commission, admin-set
   default_payout_account_id uuid references bank_accounts(id),
+  seller_code text unique,  -- sequential short code (e.g. 'TK001'), assigned at approval (migration 036)
   created_at timestamptz not null default now()
 );
 

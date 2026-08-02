@@ -1,15 +1,19 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutGrid, FileCheck2, Boxes, Users, Truck, Wallet, FileText, UserCog, History, Briefcase, Ticket, Star, RotateCcw, PanelBottom, BarChart3, ArrowLeft } from "lucide-react";
+import { LayoutGrid, FileCheck2, Boxes, Users, Truck, Wallet, FileText, UserCog, History, Briefcase, Ticket, Star, RotateCcw, PanelBottom, BarChart3, Activity, Contact, ArrowLeft, ClipboardList, FileSpreadsheet } from "lucide-react";
 
 const ITEMS = [
   { href: "/admin", label: "Dashboard", Icon: LayoutGrid },
   { href: "/admin/analytics", label: "Traffic", Icon: BarChart3 },
+  { href: "/admin/behavior", label: "Behavior", Icon: Activity },
   { href: "/admin/products", label: "Product approval", Icon: FileCheck2 },
+  { href: "/admin/products/master-sheet", label: "Product master sheet", Icon: FileSpreadsheet },
   { href: "/admin/catalog", label: "Catalog", Icon: Boxes },
   { href: "/admin/sellers", label: "Sellers", Icon: Users },
+  { href: "/admin/sellers/master-sheet", label: "Seller master sheet", Icon: ClipboardList },
   { href: "/admin/b2b", label: "B2B applications", Icon: Briefcase },
+  { href: "/admin/customers", label: "Customer master sheet", Icon: Contact },
   { href: "/admin/users", label: "Users", Icon: UserCog },
   { href: "/admin/orders", label: "Orders", Icon: Truck },
   { href: "/admin/finance", label: "Finance", Icon: Wallet },
