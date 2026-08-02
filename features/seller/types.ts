@@ -1,3 +1,5 @@
+import { MAX_PRODUCT_IMAGES, MAX_PRODUCT_VIDEOS } from "@/lib/product-media";
+
 export type SellerApprovalStatus = "pending" | "approved" | "rejected";
 
 export type SellerProduct = {
@@ -10,6 +12,7 @@ export type SellerProduct = {
   mrp: number;
   stock: number;
   images: string[];
+  videos: string[];
   sku: string | null;
   hsn_code: string | null;
   approval_status: SellerApprovalStatus;
@@ -322,6 +325,7 @@ export type ProductDraft = {
   discount_price?: number | null;
   stock: number;
   images: string[];
+  videos: string[];
   specs: Record<string, string>;
   b2b_moq?: number | null;
   hsn_code?: string | null;
@@ -355,6 +359,10 @@ export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; valu
   }
   if (typeof d.stock !== "number" || d.stock < 0 || !Number.isInteger(d.stock)) errors.stock = "Enter a whole number ≥ 0";
   if (!Array.isArray(d.images) || d.images.length === 0) errors.images = "Add at least one image";
+  else if (d.images.length > MAX_PRODUCT_IMAGES) errors.images = `Up to ${MAX_PRODUCT_IMAGES} images allowed`;
+  if (d.videos != null && (!Array.isArray(d.videos) || d.videos.length > MAX_PRODUCT_VIDEOS)) {
+    errors.videos = `Up to ${MAX_PRODUCT_VIDEOS} videos allowed`;
+  }
   // MOQ rules depend on channel: B2B listings must declare an MOQ ≥ 1; B2C listings ignore it.
   if (d.channel === "b2b") {
     if (typeof d.b2b_moq !== "number" || d.b2b_moq < 1) errors.b2b_moq = "B2B listings need an MOQ of at least 1";
@@ -362,10 +370,11 @@ export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; valu
     errors.b2b_moq = "MOQ must be at least 1";
   }
 
-  // HSN + SKU are optional. Validate HSN format only when a value is entered;
-  // a GST HSN code is 4–8 digits.
+  // HSN is mandatory (GST compliance); SKU stays optional. A GST HSN code is
+  // 4–8 digits.
   const hsn = d.hsn_code?.trim() ?? "";
-  if (hsn.length > 0 && !/^\d{4,8}$/.test(hsn)) errors.hsn_code = "HSN must be 4–8 digits";
+  if (hsn.length === 0) errors.hsn_code = "Required";
+  else if (!/^\d{4,8}$/.test(hsn)) errors.hsn_code = "HSN must be 4–8 digits";
   const sku = d.sku?.trim() ?? "";
   if (sku.length > 64) errors.sku = "SKU must be 64 characters or fewer";
 
@@ -384,6 +393,7 @@ export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; valu
       discount_price: d.discount_price ?? null,
       stock: d.stock!,
       images: d.images!,
+      videos: Array.isArray(d.videos) ? d.videos : [],
       specs: d.specs ?? {},
       b2b_moq: d.channel === "b2b" ? d.b2b_moq! : null,
       hsn_code: hsn.length > 0 ? hsn : null,

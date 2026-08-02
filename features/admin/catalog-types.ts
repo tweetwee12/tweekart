@@ -27,7 +27,8 @@ export function validateCatalogProductDraft(d: Partial<CatalogProductDraft>): Va
   if (!category_slug) errors.category_slug = "Enter a category slug.";
   if (d.condition !== "new" && d.condition !== "refurbished") errors.condition = "Pick a condition.";
   const hsn = (d.hsn_code ?? "").trim();
-  if (hsn && !/^\d{4,8}$/.test(hsn)) errors.hsn_code = "HSN must be 4–8 digits.";
+  if (!hsn) errors.hsn_code = "Required.";
+  else if (!/^\d{4,8}$/.test(hsn)) errors.hsn_code = "HSN must be 4–8 digits.";
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   return {
     ok: true,

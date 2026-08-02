@@ -5,6 +5,7 @@ import Image from "next/image";
 import { Upload, X, Plus } from "lucide-react";
 import { validateCatalogProductDraft, type CatalogProductDraft } from "@/features/admin/catalog-types";
 import { imageUploadError } from "@/lib/upload-image-error";
+import { HsnCodeField } from "@/components/HsnCodeField";
 
 type RefOption = { slug: string; name: string };
 
@@ -179,8 +180,8 @@ export function CatalogProductForm({ existing, createUrl, updateUrl, redirectTo,
         <Field label="Processor (optional)" error={errors.processor}>
           <input value={draft.processor} onChange={e => set("processor", e.target.value)} placeholder="Apple M2" className={input(false)} maxLength={80} />
         </Field>
-        <Field label="HSN code (optional)" error={errors.hsn_code}>
-          <input inputMode="numeric" value={draft.hsn_code} onChange={e => set("hsn_code", e.target.value.replace(/\D/g, "").slice(0, 8))} placeholder="e.g. 84713010" className={input(!!errors.hsn_code)} />
+        <Field label="HSN code" error={errors.hsn_code}>
+          <HsnCodeField value={draft.hsn_code} onChange={v => set("hsn_code", v)} hasError={!!errors.hsn_code} />
         </Field>
       </Section>
 

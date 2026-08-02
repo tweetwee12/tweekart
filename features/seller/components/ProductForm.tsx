@@ -2,10 +2,17 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
-import { Upload, X, Plus } from "lucide-react";
+import { Upload, X, Plus, Video as VideoIcon } from "lucide-react";
 import type { ProductDraft, SellerProduct, CatalogTemplate } from "../types";
 import { validateProductDraft } from "../types";
 import { imageUploadError } from "@/lib/upload-image-error";
+import { HsnCodeField } from "@/components/HsnCodeField";
+import {
+  MAX_PRODUCT_IMAGES,
+  MAX_PRODUCT_VIDEOS,
+  MAX_PRODUCT_IMAGE_BYTES,
+  MAX_PRODUCT_VIDEO_BYTES
+} from "@/lib/product-media";
 
 type RefOption = { slug: string; name: string };
 
@@ -76,6 +83,7 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
     discount_price: existing?.price && existing.price < existing.mrp ? existing.price : ("" as number | ""),
     stock: existing?.stock ?? 0,
     images: existing?.images ?? template?.images ?? [],
+    videos: existing?.videos ?? [],
     specs: existing?.specs ?? template?.specs ?? {},
     b2b_moq: existing?.b2b_moq ?? ("" as number | ""),
     sku: existing?.sku ?? "",
@@ -90,7 +98,8 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadingVideo, setUploadingVideo] = useState(false);
 
   function set<K extends keyof typeof draft>(k: K, v: (typeof draft)[K]) {
     setDraft(d => ({ ...d, [k]: v }));
@@ -98,7 +107,12 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
   }
 
   async function uploadImage(file: File) {
-    setUploading(true);
+    if (draft.images.length >= MAX_PRODUCT_IMAGES) return;
+    if (file.size > MAX_PRODUCT_IMAGE_BYTES) {
+      setServerError(imageUploadError(400, "too_large", "image"));
+      return;
+    }
+    setUploadingImage(true);
     setServerError(null);
     try {
       const r1 = await fetch(targetUploadUrl, {
@@ -108,7 +122,7 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
       });
       const sig = await r1.json().catch(() => ({}));
       if (!sig.ok) {
-        setServerError(imageUploadError(r1.status, sig.reason));
+        setServerError(imageUploadError(r1.status, sig.reason, "image"));
         return;
       }
       // Direct PUT to R2 — fetch only rejects on network errors, so check the
@@ -123,12 +137,49 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
       setServerError("Couldn't upload image. Check your connection and try again.");
       console.error(e);
     } finally {
-      setUploading(false);
+      setUploadingImage(false);
+    }
+  }
+
+  async function uploadVideo(file: File) {
+    if (draft.videos.length >= MAX_PRODUCT_VIDEOS) return;
+    if (file.size > MAX_PRODUCT_VIDEO_BYTES) {
+      setServerError(imageUploadError(400, "too_large", "video"));
+      return;
+    }
+    setUploadingVideo(true);
+    setServerError(null);
+    try {
+      const r1 = await fetch(targetUploadUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filename: file.name, content_type: file.type, size: file.size })
+      });
+      const sig = await r1.json().catch(() => ({}));
+      if (!sig.ok) {
+        setServerError(imageUploadError(r1.status, sig.reason, "video"));
+        return;
+      }
+      const put = await fetch(sig.upload_url, { method: "PUT", headers: { "Content-Type": sig.content_type }, body: file });
+      if (!put.ok) {
+        setServerError("Upload failed. Please try again.");
+        return;
+      }
+      set("videos", [...draft.videos, sig.public_url]);
+    } catch (e) {
+      setServerError("Couldn't upload video. Check your connection and try again.");
+      console.error(e);
+    } finally {
+      setUploadingVideo(false);
     }
   }
 
   function removeImage(idx: number) {
     set("images", draft.images.filter((_, i) => i !== idx));
+  }
+
+  function removeVideo(idx: number) {
+    set("videos", draft.videos.filter((_, i) => i !== idx));
   }
 
   function syncSpecs() {
@@ -163,6 +214,7 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
       discount_price: draft.discount_price === "" ? null : Number(draft.discount_price),
       stock: Number(draft.stock),
       images: draft.images,
+      videos: draft.videos,
       specs,
       b2b_moq: draft.channel === "b2b" && draft.b2b_moq !== "" ? Number(draft.b2b_moq) : null,
       sku: draft.sku.trim() || null,
@@ -265,14 +317,8 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
             maxLength={64}
           />
         </Field>
-        <Field label="HSN code (optional)" error={errors.hsn_code}>
-          <input
-            inputMode="numeric"
-            value={draft.hsn_code}
-            onChange={e => set("hsn_code", e.target.value.replace(/\D/g, "").slice(0, 8))}
-            placeholder="e.g. 84713010"
-            className={input(!!errors.hsn_code)}
-          />
+        <Field label="HSN code" error={errors.hsn_code}>
+          <HsnCodeField value={draft.hsn_code} onChange={v => set("hsn_code", v)} hasError={!!errors.hsn_code} />
         </Field>
         <Field label="Selling channel" error={errors.channel} span={2}>
           <div className="flex gap-2">
@@ -348,6 +394,9 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
 
       <Section title="Images">
         <div className="col-span-2">
+          <p className="text-[11px] text-ink-500 -mt-2 mb-1">
+            {draft.images.length}/{MAX_PRODUCT_IMAGES} images · JPG, PNG, or WEBP, up to 2 MB each
+          </p>
           <div className="grid grid-cols-4 md:grid-cols-6 gap-3">
             {draft.images.map((url, i) => (
               <div key={url} className="relative aspect-square bg-[var(--bg-page)] rounded-md border border-ink-200 overflow-hidden">
@@ -362,24 +411,68 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
                 </button>
               </div>
             ))}
-            <label className="aspect-square border border-dashed border-ink-300 rounded-md flex items-center justify-center cursor-pointer hover:border-orange-500 text-ink-500 hover:text-orange-600">
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                className="hidden"
-                onChange={e => {
-                  const f = e.target.files?.[0];
-                  if (f) void uploadImage(f);
-                  e.currentTarget.value = "";
-                }}
-              />
-              <div className="text-center">
-                <Upload size={20} strokeWidth={1.75} className="mx-auto" />
-                <div className="text-[11px] font-bold mt-1">{uploading ? "Uploading…" : "Add image"}</div>
-              </div>
-            </label>
+            {draft.images.length < MAX_PRODUCT_IMAGES && (
+              <label className="aspect-square border border-dashed border-ink-300 rounded-md flex items-center justify-center cursor-pointer hover:border-orange-500 text-ink-500 hover:text-orange-600">
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={e => {
+                    const f = e.target.files?.[0];
+                    if (f) void uploadImage(f);
+                    e.currentTarget.value = "";
+                  }}
+                />
+                <div className="text-center">
+                  <Upload size={20} strokeWidth={1.75} className="mx-auto" />
+                  <div className="text-[11px] font-bold mt-1">{uploadingImage ? "Uploading…" : "Add image"}</div>
+                </div>
+              </label>
+            )}
           </div>
           {errors.images && <p className="text-danger-700 text-xs mt-2 font-semibold">{errors.images}</p>}
+        </div>
+      </Section>
+
+      <Section title="Videos (optional)">
+        <div className="col-span-2">
+          <p className="text-[11px] text-ink-500 -mt-2 mb-1">
+            {draft.videos.length}/{MAX_PRODUCT_VIDEOS} videos · MP4, WEBM, or MOV, up to 5 MB each
+          </p>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            {draft.videos.map((url, i) => (
+              <div key={url} className="relative aspect-square bg-[var(--bg-page)] rounded-md border border-ink-200 overflow-hidden">
+                <video src={url} controls className="w-full h-full object-contain" />
+                <button
+                  type="button"
+                  onClick={() => removeVideo(i)}
+                  className="absolute top-1 right-1 w-6 h-6 rounded-pill bg-white border border-ink-200 flex items-center justify-center text-ink-600 hover:text-danger-700"
+                  aria-label="Remove video"
+                >
+                  <X size={12} strokeWidth={2} />
+                </button>
+              </div>
+            ))}
+            {draft.videos.length < MAX_PRODUCT_VIDEOS && (
+              <label className="aspect-square border border-dashed border-ink-300 rounded-md flex items-center justify-center cursor-pointer hover:border-orange-500 text-ink-500 hover:text-orange-600">
+                <input
+                  type="file"
+                  accept="video/mp4,video/webm,video/quicktime"
+                  className="hidden"
+                  onChange={e => {
+                    const f = e.target.files?.[0];
+                    if (f) void uploadVideo(f);
+                    e.currentTarget.value = "";
+                  }}
+                />
+                <div className="text-center">
+                  <VideoIcon size={20} strokeWidth={1.75} className="mx-auto" />
+                  <div className="text-[11px] font-bold mt-1">{uploadingVideo ? "Uploading…" : "Add video"}</div>
+                </div>
+              </label>
+            )}
+          </div>
+          {errors.videos && <p className="text-danger-700 text-xs mt-2 font-semibold">{errors.videos}</p>}
         </div>
       </Section>
 
