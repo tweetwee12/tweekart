@@ -614,7 +614,13 @@ create table if not exists b2b_order_items (
   qty integer not null check (qty > 0),
   tier_label text not null,
   unit_price integer not null,           -- locked tier price the buyer agreed to
-  line_total integer not null
+  line_total integer not null,
+  -- Per-order-item commission breakdown, same model as order_items (B2C) —
+  -- one commission_pct per seller, applied to both channels (migration 037).
+  seller_id uuid,
+  commission_pct numeric(5,2),
+  commission_amount integer not null default 0,
+  net_to_seller integer not null default 0
 );
 
 create table if not exists b2b_payment_receipts (

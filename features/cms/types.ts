@@ -1,5 +1,6 @@
 export type HeroSlide = {
-  image_url: string;
+  image_url: string;          // wide desktop banner (~1280×360)
+  mobile_image_url?: string;  // optional phone banner shown at 2:1; falls back to image_url
   href: string;
   alt?: string;
 };

@@ -4,7 +4,6 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { getAuthUserId } from "@/features/cart/server";
 import { getAddress } from "@/features/addresses/server";
 import { resolveStoredCoupon, validateCoupon, errorCopy } from "@/features/coupons/server";
-import { isPhoneVerified } from "@/features/checkout/phone";
 import {
   COD_MAX,
   PENDING_ORDER_TTL_MIN,
@@ -275,13 +274,6 @@ export async function createBuyNowOrder(
   const address = await getAddress(userId, addressId);
   if (!address) return { ok: false, reason: "address_not_found" };
 
-  // Delivery-number verification gate. Check the phone as read at placement
-  // time (not a client flag) so editing the address after verifying can't slip
-  // an unverified number through.
-  if (!(await isPhoneVerified(userId, address.phone))) {
-    return { ok: false, reason: "phone_not_verified" };
-  }
-
   const sb = await supabaseServer();
   const { data, error } = await sb.rpc("place_buy_now_order", {
     p_user_id: userId,
@@ -324,12 +316,6 @@ export async function createOrderFromCart(
 
   const address = await getAddress(userId, addressId);
   if (!address) return { ok: false, reason: "address_not_found" };
-
-  // Delivery-number verification gate (same as buy-now). The phone is read here
-  // at placement time, so it always matches what gets snapshotted into the order.
-  if (!(await isPhoneVerified(userId, address.phone))) {
-    return { ok: false, reason: "phone_not_verified" };
-  }
 
   const { couponCode } = await readUserCart(userId);
 

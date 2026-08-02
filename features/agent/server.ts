@@ -501,13 +501,17 @@ export async function updateReferredSellerProduct(
 
 // ----------- Referral code redemption ------------------------------------
 
-// Called from the seller application/approval flow to attribute a new seller
-// to an agent's referral code. Mirrors redeemReferralCode but targets the
-// seller table (one referral per seller).
-export async function redeemSellerReferralCode(
+export type SellerReferralReason = "code_not_found" | "self_referral" | "already_referred";
+
+// Validates a seller referral code WITHOUT attributing — the read-only checks
+// redeemSellerReferralCode also runs, minus the insert. Called at seller-apply
+// time so a mistyped/invalid code is rejected up front with a clear reason,
+// instead of silently failing at approval and losing the attribution.
+// Returns the agent's user id on success so the caller can reuse it.
+export async function validateSellerReferralCode(
   sellerUserId: string,
   code: string
-): Promise<{ ok: true } | { ok: false; reason: "code_not_found" | "self_referral" | "already_referred" }> {
+): Promise<{ ok: true; agentUserId: string } | { ok: false; reason: SellerReferralReason }> {
   const sb = await supabaseServer();
   const trimmed = code.trim().toUpperCase();
   const { data: agent } = await sb.from("agents").select("user_id").eq("referral_code", trimmed).maybeSingle();
@@ -521,11 +525,27 @@ export async function redeemSellerReferralCode(
     .maybeSingle();
   if (existing) return { ok: false, reason: "already_referred" };
 
+  return { ok: true, agentUserId: agent.user_id };
+}
+
+// Called from the seller application/approval flow to attribute a new seller
+// to an agent's referral code. Mirrors redeemReferralCode but targets the
+// seller table (one referral per seller).
+export async function redeemSellerReferralCode(
+  sellerUserId: string,
+  code: string
+): Promise<{ ok: true } | { ok: false; reason: SellerReferralReason }> {
+  const check = await validateSellerReferralCode(sellerUserId, code);
+  if (!check.ok) return check;
+
+  const sb = await supabaseServer();
   const { error } = await sb.from("agent_seller_referrals").insert({
-    agent_id: agent.user_id,
+    agent_id: check.agentUserId,
     seller_id: sellerUserId,
-    referral_code: trimmed
+    referral_code: code.trim().toUpperCase()
   });
-  if (error) return { ok: false, reason: "code_not_found" };
+  // A concurrent redeem could have claimed this seller between validate and
+  // insert; the seller_id primary key surfaces it as a unique violation.
+  if (error) return { ok: false, reason: "already_referred" };
   return { ok: true };
 }

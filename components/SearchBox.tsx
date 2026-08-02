@@ -5,9 +5,9 @@ import { Search, TrendingUp, Tag, Clock, X } from "lucide-react";
 import { rupees } from "@/lib/format";
 import type { SearchSuggestions } from "@/features/search/suggest";
 
-type FlatItem = { href: string };
+type FlatItem = { href: string; term?: string };
 
-const EMPTY: SearchSuggestions = { products: [], categories: [], brands: [] };
+const EMPTY: SearchSuggestions = { keywords: [], products: [], categories: [], brands: [] };
 const RECENT_KEY = "tk_recent_searches";
 const MAX_RECENT = 8;
 
@@ -55,8 +55,9 @@ export function SearchBox() {
 
   // Flat navigable list (suggest mode), in the visual order rendered below.
   const flat: FlatItem[] = [];
-  if (trimmed) flat.push({ href: `/products?q=${encodeURIComponent(trimmed)}` });
-  data.products.forEach(p => flat.push({ href: `/products/${p.slug}` }));
+  if (trimmed) flat.push({ href: `/products?q=${encodeURIComponent(trimmed)}`, term: trimmed });
+  data.keywords.forEach(k => flat.push({ href: `/products?q=${encodeURIComponent(k)}`, term: k }));
+  data.products.forEach(p => flat.push({ href: `/products/${p.slug}`, term: trimmed }));
   data.categories.forEach(c => flat.push({ href: `/category/${c.slug}` }));
   data.brands.forEach(b => flat.push({ href: `/products?brand=${encodeURIComponent(b.slug)}` }));
 
@@ -153,8 +154,9 @@ export function SearchBox() {
   function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (suggestMode && active >= 0 && flat[active]) {
-      if (active === 0) noteTerm(trimmed); // "search for …" row
-      return go(flat[active].href);
+      const item = flat[active];
+      if (item.term) noteTerm(item.term); // keyword / "search for …" / product rows
+      return go(item.href);
     }
     if (trimmed) return runSearch(trimmed);
   }
@@ -288,6 +290,28 @@ export function SearchBox() {
                   </button>
                 );
               })()}
+
+              {data.keywords.length > 0 && (
+                <div className="border-t border-ink-100 py-1">
+                  {data.keywords.map(k => {
+                    const i = idx++;
+                    const on = i === active;
+                    return (
+                      <button
+                        key={`k-${k}`}
+                        type="button"
+                        onMouseDown={e => e.preventDefault()}
+                        onClick={() => runSearch(k)}
+                        onMouseEnter={() => setActive(i)}
+                        className={`w-full flex items-center gap-3 px-4 py-2 text-left text-sm ${on ? "bg-orange-50" : "hover:bg-ink-50"}`}
+                      >
+                        <Search size={15} className="text-ink-400 shrink-0" />
+                        <span className="text-ink-800 truncate">{k}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
               {data.products.length > 0 && (
                 <div className="border-t border-ink-100">

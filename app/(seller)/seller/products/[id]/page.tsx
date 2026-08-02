@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { requireSeller } from "@/features/seller/auth";
 import { supabaseServer } from "@/lib/supabase/server";
 import { getBrandAndCategoryOptions } from "@/features/admin/reference-data";
+import { getCategoryTaxonomy } from "@/features/categories/server";
 import { ProductForm } from "@/features/seller/components/ProductForm";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +16,7 @@ export default async function EditSellerProductPage({ params }: { params: Promis
   const { data } = await sb
     .from("products")
     .select(`
-      id, slug, name, description, condition, price, mrp, stock, images, specs,
+      id, slug, name, description, condition, price, mrp, stock, images, videos, specs,
       approval_status, visible, rejection_reason, submitted_at, rejected_at,
       b2b_moq, b2b_available, b2c_available, sku, hsn_code,
       category:categories(slug, name), brand:brands(slug, name)
@@ -24,11 +25,11 @@ export default async function EditSellerProductPage({ params }: { params: Promis
     .eq("seller_id", auth.userId)
     .maybeSingle();
 
-  const { brands, categories } = await getBrandAndCategoryOptions();
+  const [{ brands, categories }, taxonomy] = await Promise.all([getBrandAndCategoryOptions(), getCategoryTaxonomy()]);
   if (!data) notFound();
   const product = data as unknown as {
     id: string; slug: string; name: string; description: string; condition: "new" | "refurbished";
-    price: number; mrp: number; stock: number; images: string[]; specs: Record<string, string>;
+    price: number; mrp: number; stock: number; images: string[]; videos: string[]; specs: Record<string, string>;
     approval_status: "pending" | "approved" | "rejected"; visible: boolean;
     rejection_reason: string | null; submitted_at: string | null; rejected_at: string | null;
     b2b_moq: number | null;
@@ -46,6 +47,7 @@ export default async function EditSellerProductPage({ params }: { params: Promis
       <ProductForm
         brands={brands}
         categories={categories}
+        taxonomy={taxonomy}
         existing={{
           id: product.id,
           slug: product.slug,
@@ -60,6 +62,7 @@ export default async function EditSellerProductPage({ params }: { params: Promis
           mrp: product.mrp,
           stock: product.stock,
           images: product.images,
+          videos: product.videos,
           specs: product.specs,
           approval_status: product.approval_status,
           visible: product.visible,

@@ -1,13 +1,15 @@
 import { notFound } from "next/navigation";
 import { getAdminCatalogProduct, getCatalogFormOptions } from "@/features/admin/catalog";
+import { getCategoryTaxonomy } from "@/features/categories/server";
 import { CatalogProductForm } from "@/features/admin/components/CatalogProductForm";
 import { CatalogActiveButton } from "../../CatalogActiveButton";
 
 export default async function EditCatalogProductPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [product, { brands, categories }] = await Promise.all([
+  const [product, { brands, categories }, taxonomy] = await Promise.all([
     getAdminCatalogProduct(id),
-    getCatalogFormOptions()
+    getCatalogFormOptions(),
+    getCategoryTaxonomy()
   ]);
   if (!product) notFound();
   return (
@@ -21,7 +23,7 @@ export default async function EditCatalogProductPage({ params }: { params: Promi
         </div>
         <CatalogActiveButton id={product.id} active={product.active} />
       </header>
-      <CatalogProductForm existing={product} updateUrl={`/api/admin/catalog/${id}`} redirectTo="/admin/catalog" brands={brands} categories={categories} />
+      <CatalogProductForm existing={product} updateUrl={`/api/admin/catalog/${id}`} redirectTo="/admin/catalog" brands={brands} categories={categories} taxonomy={taxonomy} />
     </div>
   );
 }

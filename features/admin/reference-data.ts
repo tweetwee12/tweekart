@@ -40,6 +40,34 @@ export async function resolveOrCreateBrand(
   return null;
 }
 
+// Resolve a category slug to its id, creating the category if it doesn't exist
+// yet (admin "Add new category" path — e.g. the homepage category strip
+// editor). Service-role insert — callers MUST already be behind requireAdmin().
+// `name` is the display label for a new category; falls back to the slug.
+export async function resolveOrCreateCategory(
+  slug: string | null | undefined,
+  name: string | null | undefined
+): Promise<{ id: string; slug: string; name: string } | null> {
+  const s = (slug ?? "").trim();
+  if (!s) return null;
+  const admin = supabaseAdmin();
+  const { data: found } = await admin.from("categories").select("id, slug, name").eq("slug", s).maybeSingle();
+  if (found) return found;
+  const label = (name ?? "").trim() || s;
+  const { data: created, error } = await admin
+    .from("categories")
+    .insert({ slug: s, name: label })
+    .select("id, slug, name")
+    .single();
+  if (created) return created;
+  // Lost a race (unique violation) or insert failed — re-read before giving up.
+  if (error) {
+    const { data: again } = await admin.from("categories").select("id, slug, name").eq("slug", s).maybeSingle();
+    return again ?? null;
+  }
+  return null;
+}
+
 // Brand + category options for product/catalog form dropdowns. Read fresh (not
 // cached) so a just-added brand shows up immediately.
 export async function getBrandAndCategoryOptions(): Promise<{

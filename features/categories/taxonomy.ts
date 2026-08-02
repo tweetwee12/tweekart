@@ -24,6 +24,12 @@ export type CategoryTaxonomyPayload = { mains: MainCategory[] };
 export const CATEGORY_SURFACE = "categories";
 export const CATEGORY_TAXONOMY_KIND = "category_taxonomy";
 
+// The only main-category slug whose sub-categories currently map to real,
+// sellable product categories (the `categories` table is PC-hardware/
+// electronics only today) — and the only one products may be marked
+// "refurbished" under. See ProductForm / CatalogProductForm.
+export const ELECTRONICS_PARENT_SLUG = "electronics";
+
 // Sub-category tiles link to a filtered product listing. Electronics sub-slugs
 // match real product categories (so they show products); the rest resolve to an
 // empty listing until products are added under those slugs.

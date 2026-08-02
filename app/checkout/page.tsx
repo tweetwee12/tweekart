@@ -137,11 +137,6 @@ function CheckoutInner() {
 
     if (!orderData.ok) {
       setPending(false);
-      if (orderData.reason === "phone_not_verified") {
-        setStep(2);
-        setServerError("Please verify your delivery number to place the order.");
-        return;
-      }
       if (orderData.reason === "cart_invalid" || orderData.reason === "cod_ineligible") {
         await refreshReval();
         setServerError("Some items changed — review the issues above and try again.");

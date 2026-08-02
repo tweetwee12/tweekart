@@ -29,7 +29,7 @@ export const DEFAULT_FOOTER: FooterPayload = {
     {
       heading: "Sell",
       links: [
-        { label: "Become a seller", href: "/seller/apply" },
+        { label: "Become a seller", href: "/sell" },
         { label: "Seller dashboard", href: "/seller/dashboard" },
         { label: "Commission", href: "/seller/apply" },
         { label: "Logistics", href: "/seller/apply" }

@@ -116,7 +116,35 @@ export async function listB2BCatalog(
     .eq("b2b_available", true)
     .gt("stock", 0);
 
-  if (filters.q) q = q.ilike("name", `%${filters.q}%`);
+  // Multi-field keyword search (mirrors storefront listProducts): each token
+  // must appear in the product name, description, processor, brand name, OR
+  // category name. A single name-substring match dropped multi-word queries and
+  // brand/category keywords — including the "Brand + Category" suggestions the
+  // B2B typeahead generates (e.g. "HP Keyboard / Mouse"), which would otherwise
+  // resolve to zero results.
+  const qLower = filters.q?.toLowerCase().trim() ?? "";
+  const tokens = qLower
+    .split(/\s+/)
+    // Strip characters that have meaning in PostgREST's `or` grammar / LIKE.
+    .map(t => t.replace(/[(),%*"]/g, "").trim())
+    .filter(Boolean)
+    .slice(0, 6);
+  if (tokens.length) {
+    const [{ data: allBrands }, { data: allCats }] = await Promise.all([
+      sb.from("brands").select("id, name"),
+      sb.from("categories").select("id, name")
+    ]);
+    const brandList = (allBrands ?? []) as { id: string; name: string }[];
+    const catList = (allCats ?? []) as { id: string; name: string }[];
+    for (const tok of tokens) {
+      const conds = [`name.ilike.%${tok}%`, `description.ilike.%${tok}%`, `processor.ilike.%${tok}%`];
+      const bIds = brandList.filter(b => b.name.toLowerCase().includes(tok)).map(b => b.id);
+      if (bIds.length) conds.push(`brand_id.in.(${bIds.join(",")})`);
+      const cIds = catList.filter(c => c.name.toLowerCase().includes(tok)).map(c => c.id);
+      if (cIds.length) conds.push(`category_id.in.(${cIds.join(",")})`);
+      q = q.or(conds.join(","));
+    }
+  }
   if (filters.category) q = q.eq("category.slug", filters.category);
   if (filters.brand?.length) q = q.in("brand.slug", filters.brand);
   if (filters.condition?.length) q = q.in("condition", filters.condition);

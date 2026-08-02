@@ -106,7 +106,7 @@ export async function getDashboardSummary(sellerId: string): Promise<DashboardSu
 // ----------- Products ----------------------------------------------------
 
 const SELLER_PRODUCT_SELECT = `
-  id, slug, name, condition, price, mrp, stock, images, sku, hsn_code,
+  id, slug, name, condition, price, mrp, stock, images, videos, sku, hsn_code,
   approval_status, visible, rejection_reason, submitted_at, rejected_at,
   category:categories(name)
 `;
@@ -160,7 +160,7 @@ export async function getSellerProduct(sellerId: string, id: string): Promise<Se
   const { data } = await sb
     .from("products")
     .select(`
-      id, slug, name, condition, price, mrp, stock, images, sku, hsn_code,
+      id, slug, name, condition, price, mrp, stock, images, videos, sku, hsn_code,
       approval_status, visible, rejection_reason, submitted_at, rejected_at,
       category:categories(name)
     `)
@@ -232,6 +232,7 @@ export async function createSellerProduct(sellerId: string, draft: ProductDraft)
       mrp: draft.base_price,
       stock: draft.stock,
       images: draft.images,
+      videos: draft.videos,
       specs: draft.specs,
       sku: draft.sku ?? null,
       hsn_code: draft.hsn_code ?? null,
@@ -268,6 +269,7 @@ export async function resubmitSellerProduct(sellerId: string, id: string, draft:
       mrp: draft.base_price,
       stock: draft.stock,
       images: draft.images,
+      videos: draft.videos,
       specs: draft.specs,
       sku: draft.sku ?? null,
       hsn_code: draft.hsn_code ?? null,

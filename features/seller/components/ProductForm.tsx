@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { Upload, X, Plus, Video as VideoIcon } from "lucide-react";
@@ -7,6 +7,8 @@ import type { ProductDraft, SellerProduct, CatalogTemplate } from "../types";
 import { validateProductDraft } from "../types";
 import { imageUploadError } from "@/lib/upload-image-error";
 import { HsnCodeField } from "@/components/HsnCodeField";
+import type { MainCategory } from "@/features/categories/taxonomy";
+import { ELECTRONICS_PARENT_SLUG } from "@/features/categories/taxonomy";
 import {
   MAX_PRODUCT_IMAGES,
   MAX_PRODUCT_VIDEOS,
@@ -29,8 +31,10 @@ type Props = {
   };
   /** Brand options for the dropdown. */
   brands: RefOption[];
-  /** Category options for the dropdown. */
+  /** Sub-category options for the dropdown (flat `categories` table — electronics only today). */
   categories: RefOption[];
+  /** Main-category taxonomy used to drive the parent-category select. */
+  taxonomy: MainCategory[];
   /** Admin-only: allow creating a brand that doesn't exist yet. Off for seller/agent. */
   allowNewBrand?: boolean;
   /** Where to POST a brand-new draft. Defaults to seller route. */
@@ -55,7 +59,7 @@ type Props = {
   adminFlags?: { cod_available: boolean; visible: boolean };
 };
 
-export function ProductForm({ existing, template, createUrl, updateUrl, redirectTo, uploadUrl, submitLabel, helperText, adminFlags, brands, categories, allowNewBrand }: Props) {
+export function ProductForm({ existing, template, createUrl, updateUrl, redirectTo, uploadUrl, submitLabel, helperText, adminFlags, brands, categories, taxonomy, allowNewBrand }: Props) {
   const router = useRouter();
   const isResubmit = !!existing;
   const targetCreateUrl = createUrl ?? "/api/seller/products";
@@ -95,6 +99,38 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
       ? Object.entries(seedSpecs).map(([k, v]) => ({ k, v }))
       : [{ k: "", v: "" }];
   });
+
+  // Sub slug -> parent slug, from the /categories taxonomy.
+  const parentOf = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const m of taxonomy) for (const s of m.subs) map.set(s.slug, m.slug);
+    return map;
+  }, [taxonomy]);
+  const [parentSlug, setParentSlug] = useState<string>(() => {
+    const initial = existing?.category_slug ?? template?.category_slug ?? "";
+    if (!initial) return "";
+    // Every row in the flat `categories` table is electronics/PC-hardware
+    // today, even the ones not (yet) listed under the taxonomy's Electronics
+    // subs (e.g. RAM, Motherboard) — so fall back to Electronics for those.
+    return parentOf.get(initial) ?? (categories.some(c => c.slug === initial) ? ELECTRONICS_PARENT_SLUG : "");
+  });
+  const isElectronics = parentSlug === ELECTRONICS_PARENT_SLUG;
+  // Electronics shows every real product category; other parents only show the
+  // taxonomy subs that already have a matching row in `categories` (none do
+  // yet, so those selects render empty until an admin adds one).
+  const subCategoryOptions = useMemo(() => {
+    if (isElectronics) return categories;
+    const main = taxonomy.find(m => m.slug === parentSlug);
+    if (!main) return [];
+    const dbSlugs = new Set(categories.map(c => c.slug));
+    return main.subs.filter(s => dbSlugs.has(s.slug)).map(s => ({ slug: s.slug, name: s.name }));
+  }, [isElectronics, parentSlug, taxonomy, categories]);
+
+  function handleParentChange(next: string) {
+    setParentSlug(next);
+    set("category_slug", "");
+    if (next !== ELECTRONICS_PARENT_SLUG) set("condition", "new");
+  }
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -271,13 +307,33 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
             maxLength={4000}
           />
         </Field>
-        <Field label="Category" error={errors.category_slug}>
-          <select value={draft.category_slug} onChange={e => set("category_slug", e.target.value)} className={input(!!errors.category_slug)}>
-            <option value="">Select a category…</option>
-            {categories.map(c => (
+        <Field label="Parent category" error={errors.category_slug && !parentSlug ? "Required" : undefined}>
+          <select value={parentSlug} onChange={e => handleParentChange(e.target.value)} className={input(!!errors.category_slug && !parentSlug)}>
+            <option value="">Select a parent category…</option>
+            {taxonomy.map(m => (
+              <option key={m.slug} value={m.slug}>{m.name}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Sub-category" error={parentSlug ? errors.category_slug : undefined}>
+          <select
+            value={draft.category_slug}
+            onChange={e => set("category_slug", e.target.value)}
+            className={input(!!errors.category_slug && !!parentSlug)}
+            disabled={!parentSlug || subCategoryOptions.length === 0}
+          >
+            <option value="">
+              {!parentSlug ? "Choose a parent category first" : subCategoryOptions.length === 0 ? "No sub-categories yet" : "Select a sub-category…"}
+            </option>
+            {subCategoryOptions.map(c => (
               <option key={c.slug} value={c.slug}>{c.name}</option>
             ))}
           </select>
+          {parentSlug && !isElectronics && subCategoryOptions.length === 0 && (
+            <p className="text-[11px] text-ink-500 mt-1">
+              No sub-categories are set up under this parent yet. Add one in Category Management, or choose Electronics.
+            </p>
+          )}
         </Field>
         <Field label="Brand (optional)" error={errors.brand_slug}>
           <select
@@ -302,12 +358,14 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
             />
           )}
         </Field>
-        <Field label="Condition" error={errors.condition}>
-          <select value={draft.condition} onChange={e => set("condition", e.target.value as "new" | "refurbished")} className={input(false)}>
-            <option value="new">New</option>
-            <option value="refurbished">Refurbished</option>
-          </select>
-        </Field>
+        {isElectronics && (
+          <Field label="Condition" error={errors.condition}>
+            <select value={draft.condition} onChange={e => set("condition", e.target.value as "new" | "refurbished")} className={input(false)}>
+              <option value="new">New</option>
+              <option value="refurbished">Refurbished</option>
+            </select>
+          </Field>
+        )}
         <Field label="SKU (optional)" error={errors.sku}>
           <input
             value={draft.sku}

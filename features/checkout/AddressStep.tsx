@@ -3,9 +3,6 @@ import { useEffect, useState } from "react";
 import { Plus, ArrowRight } from "lucide-react";
 import type { Address } from "@/features/addresses/types";
 import { validateAddress } from "@/features/addresses/types";
-import { PhoneVerifyGate } from "./PhoneVerifyGate";
-
-type AddressView = Address & { phone_verified?: boolean };
 
 export function AddressStep({
   selectedId,
@@ -16,11 +13,8 @@ export function AddressStep({
   onSelect: (id: string) => void;
   onContinue: () => void;
 }) {
-  const [addresses, setAddresses] = useState<AddressView[] | null>(null);
+  const [addresses, setAddresses] = useState<Address[] | null>(null);
   const [adding, setAdding] = useState(false);
-  // Numbers verified during this checkout session (the addresses list only
-  // refetches on add). Keyed by the raw address phone string.
-  const [justVerified, setJustVerified] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     void (async () => {
@@ -43,16 +37,11 @@ export function AddressStep({
     })();
   }
 
-  const selected = addresses?.find(a => a.id === selectedId) ?? null;
-  const selectedVerified =
-    !!selected && (selected.phone_verified === true || justVerified.has(selected.phone));
-
   return (
     <Card title="Delivery address">
       {addresses === null && <div className="text-sm text-ink-500">Loading addresses…</div>}
       {addresses?.map(a => {
         const checked = selectedId === a.id;
-        const verified = a.phone_verified === true || justVerified.has(a.phone);
         return (
           <div key={a.id}>
             <label
@@ -75,11 +64,6 @@ export function AddressStep({
                       DEFAULT
                     </span>
                   )}
-                  {verified && (
-                    <span className="bg-success-50 text-success-700 text-[10px] font-bold px-2 py-0.5 rounded-pill">
-                      VERIFIED
-                    </span>
-                  )}
                 </div>
                 <div className="text-[13px] text-ink-600 mt-1 leading-snug">
                   {a.name} · {a.line1}
@@ -88,12 +72,6 @@ export function AddressStep({
                 <div className="text-[12px] text-ink-500 mt-1">{a.phone}</div>
               </div>
             </label>
-            {checked && !verified && (
-              <PhoneVerifyGate
-                phone={a.phone}
-                onVerified={() => setJustVerified(s => new Set(s).add(a.phone))}
-              />
-            )}
           </div>
         );
       })}
@@ -113,11 +91,11 @@ export function AddressStep({
       <button
         type="button"
         onClick={onContinue}
-        disabled={!selectedId || !selectedVerified}
+        disabled={!selectedId}
         className="mt-5 h-12 px-5 rounded-md bg-orange-500 text-white font-semibold shadow-orange disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 hover:bg-orange-600 transition-colors w-full md:w-auto"
       >
-        {selectedVerified ? "Continue to payment" : "Verify your number to continue"}
-        {selectedVerified && <ArrowRight size={16} strokeWidth={1.75} />}
+        Continue to payment
+        <ArrowRight size={16} strokeWidth={1.75} />
       </button>
     </Card>
   );

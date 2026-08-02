@@ -1,7 +1,8 @@
 import Link from "next/link";
 import Image from "next/image";
-import { Search, ClipboardList, User } from "lucide-react";
+import { ClipboardList, User } from "lucide-react";
 import { B2BCartLink } from "@/features/b2b/components/B2BCartLink";
+import { B2BSearchBox } from "@/components/B2BSearchBox";
 
 // Storefront-styled top nav for the B2B surface — visually identical to the
 // customer TopNav, but every destination points at the B2B portal routes and
@@ -26,15 +27,7 @@ export function B2BTopNav() {
           </span>
         </div>
 
-        <form action="/b2b/products" className="order-3 md:order-2 w-full md:w-auto md:basis-[560px] md:shrink relative">
-          <Search size={16} strokeWidth={1.75} className="absolute left-4 top-1/2 -translate-y-1/2 text-ink-500" />
-          <input
-            type="search"
-            name="q"
-            placeholder="Search the wholesale catalog…"
-            className="w-full h-10 md:h-11 pl-10 pr-4 rounded-pill border border-ink-200 bg-[var(--bg-page)] text-sm font-ui outline-none focus:bg-white focus:border-orange-500 transition-colors"
-          />
-        </form>
+        <B2BSearchBox />
 
         <div className="order-2 md:order-3 flex-1 flex justify-end">
           <nav className="flex items-center gap-3 md:gap-5 text-sm font-semibold text-ink-600">

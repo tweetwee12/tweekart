@@ -47,14 +47,84 @@ export async function listAdminOrders(opts: { status?: string; type?: "b2c" | "b
       });
 
   const [b2c, b2b] = await Promise.all([b2cPromise, b2bPromise]);
-  const merged = [...(b2c.data ?? []), ...(b2b.data ?? [])].sort((a, b) =>
-    String(b.created_at).localeCompare(String(a.created_at))
+  const b2cRows = (b2c.data ?? []) as Array<Record<string, unknown> & { id: string; order_type: "b2c" }>;
+  const b2bRows = (b2b.data ?? []) as Array<Record<string, unknown> & { id: string; order_type: "b2b" }>;
+
+  const sellersByOrderId = await getSellerNamesForOrders(
+    b2cRows.map(r => r.id),
+    b2bRows.map(r => r.id)
   );
+
+  const merged = [...b2cRows, ...b2bRows].map(r => ({
+    ...r,
+    sellers: sellersByOrderId.get(r.id) ?? []
+  })) as unknown as Array<Record<string, unknown> & { id: string; created_at: string; order_no: string }>;
+  merged.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+
   if (opts.q) {
     const term = opts.q.toLowerCase();
     return merged.filter(r => String(r.order_no ?? "").toLowerCase().includes(term));
   }
   return merged;
+}
+
+// Seller business name(s) per order, for the admin order list. A marketplace
+// order can carry lines from more than one seller, so this returns an array —
+// the table renders it as a comma list (or "Multiple sellers" when it's long).
+// B2C resolves seller_id straight off order_items; B2B order_items carry no
+// seller_id, so it goes through each line's product instead (same trick as
+// getAdminOrderDetail, just batched across every order on the page).
+async function getSellerNamesForOrders(
+  b2cOrderIds: string[],
+  b2bOrderIds: string[]
+): Promise<Map<string, string[]>> {
+  const sb = await supabaseServer();
+  const sellerIdsByOrder = new Map<string, Set<string>>();
+  const addSeller = (orderId: string, sellerId: string | null) => {
+    if (!sellerId) return;
+    const set = sellerIdsByOrder.get(orderId) ?? new Set<string>();
+    set.add(sellerId);
+    sellerIdsByOrder.set(orderId, set);
+  };
+
+  const [b2cItemsRes, b2bItemsRes] = await Promise.all([
+    b2cOrderIds.length > 0
+      ? sb.from("order_items").select("order_id, seller_id").in("order_id", b2cOrderIds)
+      : Promise.resolve({ data: [] as Array<{ order_id: string; seller_id: string | null }> }),
+    b2bOrderIds.length > 0
+      ? sb.from("b2b_order_items").select("order_id, product_id").in("order_id", b2bOrderIds)
+      : Promise.resolve({ data: [] as Array<{ order_id: string; product_id: string | null }> })
+  ]);
+
+  for (const r of (b2cItemsRes.data ?? []) as Array<{ order_id: string; seller_id: string | null }>) {
+    addSeller(r.order_id, r.seller_id);
+  }
+
+  const b2bItems = (b2bItemsRes.data ?? []) as Array<{ order_id: string; product_id: string | null }>;
+  const productIds = Array.from(new Set(b2bItems.map(r => r.product_id).filter((x): x is string => !!x)));
+  const { data: products } =
+    productIds.length > 0
+      ? await sb.from("products").select("id, seller_id").in("id", productIds)
+      : { data: [] as Array<{ id: string; seller_id: string | null }> };
+  const sellerIdByProduct = new Map((products ?? []).map(p => [p.id as string, p.seller_id as string | null]));
+  for (const r of b2bItems) {
+    addSeller(r.order_id, r.product_id ? sellerIdByProduct.get(r.product_id) ?? null : null);
+  }
+
+  const allSellerIds = Array.from(new Set(Array.from(sellerIdsByOrder.values()).flatMap(s => Array.from(s))));
+  const nameById = await getSellerNameMap(allSellerIds);
+
+  const result = new Map<string, string[]>();
+  for (const [orderId, sellerIds] of sellerIdsByOrder) {
+    result.set(
+      orderId,
+      Array.from(sellerIds)
+        .map(id => nameById.get(id) ?? null)
+        .filter((x): x is string => !!x)
+        .sort()
+    );
+  }
+  return result;
 }
 
 // ----------- Order detail -------------------------------------------------

@@ -1,11 +1,21 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { MapPin, Phone, Mail, MessageCircle, Facebook } from "lucide-react";
 import { StaticPage, Section } from "@/components/StaticPage";
 
 export const metadata: Metadata = {
   title: "About",
   description: "Tweekart is India's marketplace for new and refurbished electronics."
 };
+
+// Contact channels shown in the "Reach us" section. tel/mailto open natively;
+// WhatsApp and Facebook open in a new tab.
+const CONTACTS = [
+  { icon: Phone, label: "Call us", value: "+91 76799 75531", href: "tel:+917679975531", external: false },
+  { icon: MessageCircle, label: "WhatsApp", value: "Chat with us", href: "https://wa.me/917679975531", external: true },
+  { icon: Mail, label: "Email", value: "support@tweekart.com", href: "mailto:support@tweekart.com", external: false },
+  { icon: Facebook, label: "Facebook", value: "facebook.com/tweekart", href: "https://www.facebook.com/people/tweekart/61590356850871/", external: true }
+];
 
 const ROLES = [
   { name: "Customers", body: "Browse and buy new or certified-refurbished electronics, pay by card or cash on delivery." },
@@ -63,10 +73,44 @@ export default function AboutPage() {
       <Section id="join" title="Work with us">
         <p>
           Want to sell, partner, or join the team? Become a{" "}
-          <Link href="/seller/apply" className="text-orange-600 hover:underline">seller</Link>, apply
+          <Link href="/sell" className="text-orange-600 hover:underline">seller</Link>, apply
           for a <Link href="/b2b/apply" className="text-orange-600 hover:underline">B2B account</Link>,
           or see open <Link href="/careers" className="text-orange-600 hover:underline">careers</Link>.
         </p>
+      </Section>
+
+      <Section id="contact" title="Reach us">
+        <p>
+          Questions about an order, a bulk enquiry, or just want to say hello? We&apos;re on every
+          channel below.
+        </p>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {CONTACTS.map(({ icon: Icon, label, value, href, external }) => (
+            <a
+              key={label}
+              href={href}
+              {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+              className="flex items-start gap-3 rounded-md border border-ink-200 bg-white p-4 transition-shadow hover:shadow-md"
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-pill bg-orange-50 text-orange-600">
+                <Icon size={18} strokeWidth={1.75} />
+              </span>
+              <span className="min-w-0">
+                <span className="block font-display text-sm font-bold text-ink-900">{label}</span>
+                <span className="mt-0.5 block break-words text-[13px] text-ink-600">{value}</span>
+              </span>
+            </a>
+          ))}
+        </div>
+
+        <div className="flex items-start gap-2.5 rounded-md border border-ink-200 bg-white p-4 text-ink-700">
+          <MapPin size={20} strokeWidth={1.75} className="mt-0.5 shrink-0 text-ink-500" />
+          <div className="text-[13px] leading-relaxed">
+            <p className="font-display font-bold text-ink-900">Visit us</p>
+            <p className="mt-1">Tweet, Ground, 473/1C, Ashoknagar</p>
+          </div>
+        </div>
       </Section>
     </StaticPage>
   );
