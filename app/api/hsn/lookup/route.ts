@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAuthUserId } from "@/features/cart/server";
 import { lookupHsnDescription } from "@/lib/hsn-lookup";
+import { typicalGstRateForHsn } from "@/lib/gst-rate-reference";
 
 // Any authenticated user (seller, admin, agent all use this from the shared
 // product form) — the lookup is a read-only GST reference, not scoped data.
@@ -11,5 +12,8 @@ export async function GET(req: Request) {
   const code = (new URL(req.url).searchParams.get("code") ?? "").trim();
   if (!/^\d{4,8}$/.test(code)) return NextResponse.json({ ok: false, reason: "invalid_code" }, { status: 400 });
 
-  return NextResponse.json(await lookupHsnDescription(code));
+  // typical_gst_rate_pct is static (no live API needed) so it's present even
+  // when the live description lookup is unconfigured/unavailable.
+  const result = await lookupHsnDescription(code);
+  return NextResponse.json({ ...result, typical_gst_rate_pct: typicalGstRateForHsn(code) });
 }
