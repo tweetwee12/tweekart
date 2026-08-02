@@ -17,7 +17,8 @@ export type AuditEntity =
   | "coupon"
   | "review"
   | "refund"
-  | "return";
+  | "return"
+  | "gst_rate_reference";
 
 export type AuditAction =
   | "approve"
@@ -26,6 +27,7 @@ export type AuditAction =
   | "unsuspend"
   | "status_override"
   | "commission_set"
+  | "price_set"
   | "verify_payment"
   | "process"
   | "mark_paid"
@@ -50,7 +52,9 @@ export type AuditAction =
   | "catalog_create"
   | "catalog_update"
   | "catalog_retire"
-  | "catalog_restore";
+  | "catalog_restore"
+  | "gst_rate_upsert"
+  | "gst_rate_delete";
 
 // Single entry point for every admin mutation's audit trail.
 // Every approve/reject/suspend/override route MUST call this in the same handler.

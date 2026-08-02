@@ -1,19 +1,22 @@
 import {
   listAgentWithdrawals,
   listPayouts,
-  listPendingB2BPayments
+  listPendingB2BPayments,
+  listGstRateReference
 } from "@/features/admin/server";
 import { B2BPaymentsReviewer } from "@/features/admin/components/B2BPaymentsReviewer";
 import { PayoutsAdminTable } from "@/features/admin/components/PayoutsAdminTable";
 import { AgentWithdrawalsAdminTable } from "@/features/admin/components/AgentWithdrawalsAdminTable";
+import { GstRateReferenceManager } from "@/features/admin/components/GstRateReferenceManager";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminFinancePage() {
-  const [receipts, payouts, withdrawals] = await Promise.all([
+  const [receipts, payouts, withdrawals, gstRates] = await Promise.all([
     listPendingB2BPayments(),
     listPayouts("payable"),
-    listAgentWithdrawals("pending")
+    listAgentWithdrawals("pending"),
+    listGstRateReference()
   ]);
 
   return (
@@ -33,6 +36,11 @@ export default async function AdminFinancePage() {
       <section className="space-y-3">
         <h2 className="font-display font-extrabold text-lg">Agent withdrawals (pending)</h2>
         <AgentWithdrawalsAdminTable rows={withdrawals as Parameters<typeof AgentWithdrawalsAdminTable>[0]["rows"]} />
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="font-display font-extrabold text-lg">GST rate reference (HSN picker)</h2>
+        <GstRateReferenceManager rows={gstRates} />
       </section>
     </div>
   );

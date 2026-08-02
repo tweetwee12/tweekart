@@ -20,7 +20,8 @@ const ENTITY_TABS: Array<{ value: string; label: string }> = [
   { value: "coupon",             label: "Coupons" },
   { value: "review",             label: "Reviews" },
   { value: "cms_section",        label: "CMS" },
-  { value: "banner",             label: "Banners" }
+  { value: "banner",             label: "Banners" },
+  { value: "gst_rate_reference", label: "GST rates" }
 ];
 
 const actionBadge: Record<string, string> = {
@@ -33,6 +34,7 @@ const actionBadge: Record<string, string> = {
   refund_initiated:  "bg-danger-50 text-danger-700",
   banner_delete:     "bg-danger-50 text-danger-700",
   coupon_delete:     "bg-danger-50 text-danger-700",
+  gst_rate_delete:   "bg-danger-50 text-danger-700",
   status_override:   "bg-warning-50 text-warning-700",
   process:           "bg-warning-50 text-warning-700",
   cms_toggle:        "bg-ink-100 text-ink-700",

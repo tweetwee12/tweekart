@@ -82,6 +82,7 @@ create table if not exists products (
   mrp integer not null check (mrp >= 0),
   stock integer not null default 0,
   images text[] not null default '{}',
+  videos text[] not null default '{}',
   specs jsonb not null default '{}',
   processor text,
   rating_avg numeric(2,1) not null default 0,
@@ -390,6 +391,16 @@ create table if not exists audit_logs (
 
 create index if not exists idx_audit_entity on audit_logs (entity_type, entity_id, created_at desc);
 create index if not exists idx_audit_actor on audit_logs (actor_user_id, created_at desc);
+
+-- Admin-editable reference for the "typical GST rate" badge on the HSN
+-- picker (migration 034) — not read by checkout/invoice math.
+create table if not exists gst_rate_reference (
+  hsn_chapter text primary key,
+  label text not null,
+  rate_pct numeric(5,2) not null,
+  updated_at timestamptz not null default now(),
+  updated_by uuid
+);
 
 create table if not exists banners (
   id uuid primary key default gen_random_uuid(),
