@@ -1,0 +1,280 @@
+import "server-only";
+import { supabaseServer } from "@/lib/supabase/server";
+import { resolveSalesDateRange, type SaleChannel, type SalesDateRangePreset } from "@/features/admin/server/salesMasterSheet";
+
+export type { SaleChannel, SalesDateRangePreset };
+export { resolveSalesDateRange };
+
+// This seller's own sold line items — the seller-scoped counterpart to the
+// admin Sales master sheet. Deliberately carries LESS customer data than the
+// admin version: name + shipping address only, never email or phone — a
+// seller needs to know who/where to ship to, nothing more.
+export type SellerSaleRow = {
+  id: string; // order_item id — unique per row
+  order_id: string;
+  order_no: string;
+  sold_at: string;
+  channel: SaleChannel;
+  product_id: string | null;
+  product_name: string;
+  product_image: string | null;
+  product_condition: "new" | "refurbished";
+  qty: number;
+  unit_price: number;
+  billing_price: number; // line_total
+  platform_charge: number; // commission_amount snapshot at checkout
+  net_to_seller: number;
+  customer_name: string | null;
+  shipping_address: SellerShippingAddress | null;
+};
+
+export type SellerShippingAddress = {
+  line1?: string;
+  line2?: string;
+  city?: string;
+  state?: string;
+  pincode?: string;
+};
+
+const B2B_PAID_STATUSES = ["payment_verified", "confirmed", "packed", "shipped", "delivered"];
+const ROW_LIMIT = 5000;
+
+export type SellerSalesFilter = {
+  from?: string | null;
+  to?: string | null;
+  channel?: SaleChannel | "all";
+  q?: string;
+};
+
+export async function getSellerSalesMasterSheet(sellerId: string, opts: SellerSalesFilter = {}): Promise<SellerSaleRow[]> {
+  const sb = await supabaseServer();
+  const { from, to, channel = "all" } = opts;
+  const wantB2C = channel === "all" || channel === "b2c";
+  const wantB2B = channel === "all" || channel === "b2b";
+
+  type Address = SellerShippingAddress & { name?: string };
+  type B2CItemRow = {
+    id: string;
+    order_id: string;
+    product_id: string | null;
+    name: string;
+    image: string | null;
+    condition: "new" | "refurbished";
+    qty: number;
+    unit_price: number;
+    line_total: number;
+    commission_amount: number | null;
+    net_to_seller: number | null;
+    order: { order_no: string; placed_at: string; address_snapshot: Address | null } | { order_no: string; placed_at: string; address_snapshot: Address | null }[];
+  };
+
+  const rows: SellerSaleRow[] = [];
+
+  if (wantB2C) {
+    let q = sb
+      .from("order_items")
+      .select(
+        "id, order_id, product_id, name, image, condition, qty, unit_price, line_total, commission_amount, net_to_seller, order:orders!inner(order_no, placed_at, payment_status, address_snapshot)"
+      )
+      .eq("seller_id", sellerId)
+      .eq("order.payment_status", "paid")
+      .order("placed_at", { referencedTable: "orders", ascending: false })
+      .limit(ROW_LIMIT);
+    if (from) q = q.gte("order.placed_at", from);
+    if (to) q = q.lte("order.placed_at", to);
+    const { data, error } = await q;
+    if (error) throw error;
+
+    for (const it of (data ?? []) as unknown as B2CItemRow[]) {
+      const order = Array.isArray(it.order) ? it.order[0] : it.order;
+      if (!order) continue;
+      rows.push({
+        id: it.id,
+        order_id: it.order_id,
+        order_no: order.order_no,
+        sold_at: order.placed_at,
+        channel: "b2c",
+        product_id: it.product_id,
+        product_name: it.name,
+        product_image: it.image,
+        product_condition: it.condition,
+        qty: it.qty,
+        unit_price: it.unit_price,
+        billing_price: it.line_total,
+        platform_charge: it.commission_amount ?? 0,
+        net_to_seller: it.net_to_seller ?? it.line_total,
+        customer_name: order.address_snapshot?.name ?? null,
+        shipping_address: order.address_snapshot ?? null
+      });
+    }
+  }
+
+  if (wantB2B) {
+    type B2BItemRow = {
+      id: string;
+      order_id: string;
+      product_id: string | null;
+      name: string;
+      image: string | null;
+      condition: "new" | "refurbished";
+      qty: number;
+      unit_price: number;
+      line_total: number;
+      commission_amount: number | null;
+      net_to_seller: number | null;
+      order: { order_no: string; submitted_at: string | null; created_at: string; address_snapshot: Address | null }
+           | { order_no: string; submitted_at: string | null; created_at: string; address_snapshot: Address | null }[];
+    };
+
+    const { data, error } = await sb
+      .from("b2b_order_items")
+      .select(
+        "id, order_id, product_id, name, image, condition, qty, unit_price, line_total, commission_amount, net_to_seller, order:b2b_orders!inner(order_no, submitted_at, created_at, status, address_snapshot)"
+      )
+      .eq("seller_id", sellerId)
+      .in("order.status", B2B_PAID_STATUSES)
+      .limit(ROW_LIMIT);
+    if (error) throw error;
+
+    for (const it of (data ?? []) as unknown as B2BItemRow[]) {
+      const order = Array.isArray(it.order) ? it.order[0] : it.order;
+      if (!order) continue;
+      const sold_at = order.submitted_at ?? order.created_at;
+      if (from && sold_at < from) continue;
+      if (to && sold_at > to) continue;
+      rows.push({
+        id: it.id,
+        order_id: it.order_id,
+        order_no: order.order_no,
+        sold_at,
+        channel: "b2b",
+        product_id: it.product_id,
+        product_name: it.name,
+        product_image: it.image,
+        product_condition: it.condition,
+        qty: it.qty,
+        unit_price: it.unit_price,
+        billing_price: it.line_total,
+        platform_charge: it.commission_amount ?? 0,
+        net_to_seller: it.net_to_seller ?? it.line_total,
+        customer_name: order.address_snapshot?.name ?? null,
+        shipping_address: order.address_snapshot ?? null
+      });
+    }
+  }
+
+  rows.sort((a, b) => (a.sold_at < b.sold_at ? 1 : -1));
+
+  const term = opts.q?.trim().toLowerCase();
+  if (!term) return rows;
+  return rows.filter(
+    r =>
+      r.product_name.toLowerCase().includes(term) ||
+      r.order_no.toLowerCase().includes(term) ||
+      r.customer_name?.toLowerCase().includes(term)
+  );
+}
+
+// ----------- Seller-scoped invoice ---------------------------------------
+// One order's worth of THIS seller's lines only — never another seller's
+// items/prices from a multi-seller order, and never the buyer's email/phone.
+
+export type SellerInvoiceLine = {
+  product_id: string | null;
+  name: string;
+  condition: "new" | "refurbished";
+  hsn_code: string | null;
+  qty: number;
+  unit_price: number;
+  line_total: number;
+};
+
+export type SellerInvoiceOrder = {
+  order_no: string;
+  sold_at: string;
+  channel: SaleChannel;
+  customer_name: string | null;
+  shipping_address: SellerShippingAddress | null;
+  seller_gstin: string | null;
+  items: SellerInvoiceLine[];
+  subtotal: number;
+  platform_charge: number;
+  net_to_seller: number;
+};
+
+export async function getSellerInvoiceOrder(
+  sellerId: string,
+  orderId: string,
+  channel: SaleChannel
+): Promise<SellerInvoiceOrder | null> {
+  const sb = await supabaseServer();
+  type Address = SellerShippingAddress & { name?: string };
+
+  const table = channel === "b2c" ? "order_items" : "b2b_order_items";
+  const orderTable = channel === "b2c" ? "orders" : "b2b_orders";
+  const dateCol = channel === "b2c" ? "placed_at" : "submitted_at, created_at";
+
+  const { data: items, error } = await sb
+    .from(table)
+    .select(`id, product_id, name, condition, qty, unit_price, line_total, commission_amount, net_to_seller, order:${orderTable}!inner(order_no, ${dateCol}, address_snapshot)`)
+    .eq("seller_id", sellerId)
+    .eq("order_id", orderId);
+  if (error) throw error;
+
+  type Row = {
+    product_id: string | null;
+    name: string;
+    condition: "new" | "refurbished";
+    qty: number;
+    unit_price: number;
+    line_total: number;
+    commission_amount: number | null;
+    net_to_seller: number | null;
+    order: Record<string, unknown> | Record<string, unknown>[];
+  };
+  const rows = (items ?? []) as unknown as Row[];
+  if (rows.length === 0) return null;
+
+  const order = Array.isArray(rows[0].order) ? rows[0].order[0] : rows[0].order;
+  if (!order) return null;
+  const orderNo = order.order_no as string;
+  const addressSnapshot = (order.address_snapshot as Address | null) ?? null;
+  const sold_at = channel === "b2c" ? (order.placed_at as string) : ((order.submitted_at as string | null) ?? (order.created_at as string));
+
+  const productIds = rows.map(r => r.product_id).filter((x): x is string => !!x);
+  const { data: products } = productIds.length > 0
+    ? await sb.from("products").select("id, hsn_code").in("id", productIds)
+    : { data: [] as Array<{ id: string; hsn_code: string | null }> };
+  const hsnByProduct = new Map((products ?? []).map(p => [p.id, p.hsn_code]));
+
+  const { data: app } = await sb
+    .from("seller_applications")
+    .select("gst_number")
+    .eq("user_id", sellerId)
+    .order("reviewed_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const items_out: SellerInvoiceLine[] = rows.map(r => ({
+    product_id: r.product_id,
+    name: r.name,
+    condition: r.condition,
+    hsn_code: r.product_id ? hsnByProduct.get(r.product_id) ?? null : null,
+    qty: r.qty,
+    unit_price: r.unit_price,
+    line_total: r.line_total
+  }));
+
+  return {
+    order_no: orderNo,
+    sold_at,
+    channel,
+    customer_name: addressSnapshot?.name ?? null,
+    shipping_address: addressSnapshot,
+    seller_gstin: app?.gst_number ?? null,
+    items: items_out,
+    subtotal: rows.reduce((s, r) => s + r.line_total, 0),
+    platform_charge: rows.reduce((s, r) => s + (r.commission_amount ?? 0), 0),
+    net_to_seller: rows.reduce((s, r) => s + (r.net_to_seller ?? r.line_total), 0)
+  };
+}

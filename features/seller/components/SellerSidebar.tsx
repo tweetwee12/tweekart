@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutGrid, Box, Truck, Wallet, User, ArrowLeft, RotateCcw, ClipboardList, Tags, ImagePlus, TrendingUp, type LucideIcon } from "lucide-react";
+import { LayoutGrid, Box, Truck, Wallet, User, ArrowLeft, RotateCcw, ClipboardList, Tags, ImagePlus, TrendingUp, FileSpreadsheet, Receipt, type LucideIcon } from "lucide-react";
 
 type Item = { href: string; label: string; Icon: LucideIcon };
 
@@ -13,10 +13,12 @@ const MANAGE_BUSINESS: Item[] = [
   { href: "/seller/orders", label: "Orders", Icon: Truck },
   { href: "/seller/returns", label: "Returns", Icon: RotateCcw },
   { href: "/seller/products", label: "Products", Icon: Box },
+  { href: "/seller/products/master-sheet", label: "Product master sheet", Icon: FileSpreadsheet },
   { href: "/seller/images", label: "Image upload", Icon: ImagePlus },
   { href: "/seller/inventory", label: "Inventory", Icon: ClipboardList },
   { href: "/seller/pricing", label: "B2B pricing", Icon: Tags },
   { href: "/seller/payments", label: "Payments", Icon: Wallet },
+  { href: "/seller/sales/master-sheet", label: "Sales master sheet", Icon: Receipt },
   { href: "/seller/reports", label: "Reports", Icon: TrendingUp },
   { href: "/seller/account", label: "Account", Icon: User }
 ];
