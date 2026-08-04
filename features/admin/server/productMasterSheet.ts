@@ -58,7 +58,7 @@ function startOfMonth(d: Date): Date {
 // Opening/Sales/Add/Closing come from product_stock_movement() (migration
 // 038), defaulting to the current calendar month when no range is given.
 export async function getProductMasterSheet(
-  opts: { q?: string; from?: string; to?: string } = {}
+  opts: { q?: string; from?: string; to?: string; sellerId?: string } = {}
 ): Promise<ProductMasterRow[]> {
   const sb = await supabaseServer();
   const now = new Date();
@@ -72,6 +72,7 @@ export async function getProductMasterSheet(
     )
     .order("created_at", { ascending: false })
     .limit(2000);
+  if (opts.sellerId) query = query.eq("seller_id", opts.sellerId);
   const term = opts.q?.trim();
   if (term) query = query.ilike("name", `%${term}%`);
   const { data, error } = await query;
