@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutGrid, FileCheck2, Boxes, Users, Truck, Wallet, FileText, UserCog, History, Briefcase, Ticket, Star, RotateCcw, PanelBottom, BarChart3, Activity, Contact, ArrowLeft, ClipboardList, FileSpreadsheet, Receipt } from "lucide-react";
+import { LayoutGrid, FileCheck2, Boxes, Users, Truck, Wallet, FileText, UserCog, History, Briefcase, Ticket, Star, RotateCcw, PanelBottom, BarChart3, Activity, Contact, ArrowLeft, ClipboardList, FileSpreadsheet, Receipt, Percent } from "lucide-react";
 
 const ITEMS = [
   { href: "/admin", label: "Dashboard", Icon: LayoutGrid },
@@ -10,6 +10,7 @@ const ITEMS = [
   { href: "/admin/products", label: "Product approval", Icon: FileCheck2 },
   { href: "/admin/products/master-sheet", label: "Product master sheet", Icon: FileSpreadsheet },
   { href: "/admin/catalog", label: "Catalog", Icon: Boxes },
+  { href: "/admin/categories", label: "Category commissions", Icon: Percent },
   { href: "/admin/sellers", label: "Sellers", Icon: Users },
   { href: "/admin/sellers/master-sheet", label: "Seller master sheet", Icon: ClipboardList },
   { href: "/admin/b2b", label: "B2B applications", Icon: Briefcase },

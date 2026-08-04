@@ -38,9 +38,7 @@ export default async function SellerMasterSheetDetailPage({ params }: { params: 
               {seller.status}
             </span>
           </div>
-          <p className="text-sm text-ink-600 mt-1">
-            {seller.commission_pct}% commission · joined {seller.joined_at.slice(0, 10)}
-          </p>
+          <p className="text-sm text-ink-600 mt-1">Joined {seller.joined_at.slice(0, 10)}</p>
         </div>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-1.5 text-sm">
           <dt className="text-ink-500">Email</dt>

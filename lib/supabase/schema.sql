@@ -69,7 +69,11 @@ create table if not exists categories (
   slug text unique not null,
   name text not null,
   icon text,
-  category_tag text unique  -- short admin-assigned tag (e.g. 'GPU') for the Product master sheet (migration 036)
+  category_tag text unique,  -- short admin-assigned tag (e.g. 'GPU') for the Product master sheet (migration 036)
+  -- Platform commission for every product in this category, regardless of
+  -- seller — there is no seller-level commission (migration 044). Admin-set
+  -- via the Category commissions dashboard (/admin/categories).
+  commission_pct numeric(5,2) not null default 12.00
 );
 
 create table if not exists products (

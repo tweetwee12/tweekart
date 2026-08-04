@@ -90,7 +90,6 @@ export function SellerMasterSheetTable({ rows }: { rows: SellerMasterRow[] }) {
             </DataCardHeader>
             <DataCardRow label="Phone">{r.phone ?? "—"}</DataCardRow>
             <DataCardRow label="Address">{formatAddress(r)}</DataCardRow>
-            <DataCardRow label="Commission">{r.commission_pct}%</DataCardRow>
             <DataCardRow label="Products"><ProductsCell r={r} /></DataCardRow>
             <DataCardRow label="Inventory"><InventoryCell r={r} /></DataCardRow>
             <DataCardRow label="This month">{rupees(r.monthly_sales)}</DataCardRow>
@@ -131,7 +130,7 @@ export function SellerMasterSheetTable({ rows }: { rows: SellerMasterRow[] }) {
                 <td className="px-4 py-3">
                   <div className="font-semibold text-ink-900">{r.business_name}</div>
                   <div className="text-[11px] text-ink-500">
-                    {r.commission_pct}% commission · joined {r.joined_at.slice(0, 10)}
+                    Joined {r.joined_at.slice(0, 10)}
                   </div>
                 </td>
                 <td className="px-4 py-3 text-[12.5px]">
