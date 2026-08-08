@@ -313,6 +313,18 @@ export function validateTierLadder(
 
 export type ProductChannel = "b2c" | "b2b";
 
+// One variant combination (e.g. Color=Red, Size=M) a seller has actually
+// listed, with its own image(s) and stock. price/mrp null = inherit the
+// parent product's — a seller only sets one when it genuinely differs.
+export type ProductVariantDraft = {
+  attributes: Record<string, string>;
+  sku?: string | null;
+  price?: number | null;
+  mrp?: number | null;
+  stock: number;
+  images: string[];
+};
+
 export type ProductDraft = {
   name: string;
   description: string;
@@ -330,6 +342,11 @@ export type ProductDraft = {
   b2b_moq?: number | null;
   hsn_code?: string | null;
   sku?: string | null;
+  // Present only for a category with configured attributes (migration 045).
+  // When set, `stock`/`images` above are the DERIVED totals (sum of variant
+  // stock, union of variant images) — computed by the form before submit —
+  // not independently entered.
+  variants?: ProductVariantDraft[] | null;
 };
 
 // A product offered to sellers as a starting point. Carries only the
@@ -378,6 +395,24 @@ export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; valu
   const sku = d.sku?.trim() ?? "";
   if (sku.length > 64) errors.sku = "SKU must be 64 characters or fewer";
 
+  // Variants: each needs its own image and a whole-number stock ≥ 0. The
+  // form computes top-level stock/images as derived totals BEFORE calling
+  // this, so no special-casing of those two checks is needed here.
+  if (Array.isArray(d.variants) && d.variants.length > 0) {
+    const seenKeys = new Set<string>();
+    d.variants.forEach((v, i) => {
+      const n = i + 1;
+      if (!Array.isArray(v.images) || v.images.length === 0) errors.variants = `Variant ${n}: add at least one image`;
+      if (typeof v.stock !== "number" || v.stock < 0 || !Number.isInteger(v.stock)) errors.variants = `Variant ${n}: stock must be a whole number ≥ 0`;
+      const key = Object.entries(v.attributes)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([k, val]) => `${k}:${val}`)
+        .join("|");
+      if (seenKeys.has(key)) errors.variants = `Variant ${n}: duplicate combination`;
+      seenKeys.add(key);
+    });
+  }
+
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   return {
     ok: true,
@@ -397,7 +432,8 @@ export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; valu
       specs: d.specs ?? {},
       b2b_moq: d.channel === "b2b" ? d.b2b_moq! : null,
       hsn_code: hsn.length > 0 ? hsn : null,
-      sku: sku.length > 0 ? sku : null
+      sku: sku.length > 0 ? sku : null,
+      variants: Array.isArray(d.variants) && d.variants.length > 0 ? d.variants : null
     }
   };
 }

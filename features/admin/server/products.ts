@@ -1,6 +1,6 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
-import { resolveOrCreateBrand, resolveBrandIdBySlug, generateProductCode } from "../reference-data";
+import { resolveOrCreateBrand, resolveBrandIdBySlug, generateProductCode, saveProductVariants } from "../reference-data";
 import { generateNextSellerCode } from "./sellers";
 
 // ----------- Products ----------------------------------------------------
@@ -119,6 +119,7 @@ export async function updateAdminProduct(
     b2b_moq?: number | null;
     sku?: string | null;
     hsn_code?: string | null;
+    variants?: Array<{ attributes: Record<string, string>; sku?: string | null; price?: number | null; mrp?: number | null; stock: number; images: string[] }> | null;
   },
   flags: { cod_available?: boolean; visible?: boolean } = {},
   // Brand creation is admin-only. The admin edit route passes true; the agent
@@ -158,6 +159,7 @@ export async function updateAdminProduct(
 
   const { error } = await sb.from("products").update(update).eq("id", id);
   if (error) throw error;
+  await saveProductVariants(id, draft.variants);
 }
 
 // Soft delete: hides the product from storefront while preserving the row so
@@ -222,6 +224,7 @@ export async function createAdminProduct(
     b2b_moq?: number | null;
     sku?: string | null;
     hsn_code?: string | null;
+    variants?: Array<{ attributes: Record<string, string>; sku?: string | null; price?: number | null; mrp?: number | null; stock: number; images: string[] }> | null;
   }
 ): Promise<{ id: string }> {
   const sb = await supabaseServer();
@@ -268,5 +271,6 @@ export async function createAdminProduct(
     .single();
   if (error || !data) throw error ?? new Error("insert_failed");
 
+  await saveProductVariants(data.id, draft.variants);
   return { id: data.id };
 }

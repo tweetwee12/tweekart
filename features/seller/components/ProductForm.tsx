@@ -1,10 +1,11 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { Upload, X, Plus, Video as VideoIcon } from "lucide-react";
-import type { ProductDraft, SellerProduct, CatalogTemplate } from "../types";
+import type { ProductDraft, ProductVariantDraft, SellerProduct, CatalogTemplate } from "../types";
 import { validateProductDraft } from "../types";
+import { VariantBuilder } from "./VariantBuilder";
 import { imageUploadError } from "@/lib/upload-image-error";
 import { HsnCodeField } from "@/components/HsnCodeField";
 import type { MainCategory } from "@/features/categories/taxonomy";
@@ -93,6 +94,13 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
     sku: existing?.sku ?? "",
     hsn_code: existing?.hsn_code ?? template?.hsn_code ?? ""
   });
+  // Variants (migration 045) — only offered when the selected category has
+  // admin-configured attributes. Existing variant data isn't pre-loaded on
+  // resubmit yet; a seller resubmitting a variant listing rebuilds them here.
+  const [variants, setVariants] = useState<ProductVariantDraft[]>([]);
+  const [categoryAttributes, setCategoryAttributes] = useState<Array<{ name: string; values: string[] }>>([]);
+  const hasVariants = categoryAttributes.length > 0 && variants.length > 0;
+  const derivedStock = hasVariants ? variants.reduce((s, v) => s + (Number(v.stock) || 0), 0) : draft.stock;
   const [specRows, setSpecRows] = useState<Array<{ k: string; v: string }>>(() => {
     const seedSpecs = existing?.specs ?? template?.specs;
     return seedSpecs && Object.keys(seedSpecs).length > 0
@@ -141,6 +149,33 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
     setDraft(d => ({ ...d, [k]: v }));
     setErrors(e => ({ ...e, [k]: "" }));
   }
+
+  // Which variant attributes (Color, Size, ...) the selected category
+  // offers, if any — drives whether the variant builder shows at all.
+  useEffect(() => {
+    const slug = draft.category_slug;
+    if (!slug) {
+      setCategoryAttributes([]);
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/categories/${encodeURIComponent(slug)}/attributes`)
+      .then(r => r.json())
+      .then(res => {
+        if (!cancelled) setCategoryAttributes(res.ok ? res.attributes : []);
+      })
+      .catch(() => {
+        if (!cancelled) setCategoryAttributes([]);
+      });
+    return () => { cancelled = true; };
+  }, [draft.category_slug]);
+
+  // Dropping to a category with no configured attributes clears any
+  // in-progress variants rather than silently keeping orphaned data.
+  useEffect(() => {
+    if (categoryAttributes.length === 0 && variants.length > 0) setVariants([]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [categoryAttributes]);
 
   async function uploadImage(file: File) {
     if (draft.images.length >= MAX_PRODUCT_IMAGES) return;
@@ -238,6 +273,12 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
       setErrors(e => ({ ...e, brand_slug: "Enter a brand name." }));
       return;
     }
+    // With variants, stock is a derived total (sum of every variant's
+    // stock). Images stay the union of whatever's uploaded in the general
+    // Images section below PLUS every variant's own photos — variants add
+    // to the gallery, they don't replace it.
+    const derivedImages = hasVariants ? Array.from(new Set([...draft.images, ...variants.flatMap(v => v.images)])) : draft.images;
+
     const payload: Partial<ProductDraft> = {
       name: draft.name,
       description: draft.description,
@@ -248,13 +289,14 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
       channel: draft.channel,
       base_price: Number(draft.base_price),
       discount_price: draft.discount_price === "" ? null : Number(draft.discount_price),
-      stock: Number(draft.stock),
-      images: draft.images,
+      stock: derivedStock,
+      images: derivedImages,
       videos: draft.videos,
       specs,
       b2b_moq: draft.channel === "b2b" && draft.b2b_moq !== "" ? Number(draft.b2b_moq) : null,
       sku: draft.sku.trim() || null,
-      hsn_code: draft.hsn_code.trim() || null
+      hsn_code: draft.hsn_code.trim() || null,
+      variants: hasVariants ? variants : null
     };
     const v = validateProductDraft(payload);
     if (!v.ok) {
@@ -409,6 +451,18 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
         </Field>
       </Section>
 
+      {categoryAttributes.length > 0 && (
+        <Section title="Variants">
+          <VariantBuilder
+            attributes={categoryAttributes}
+            variants={variants}
+            onChange={setVariants}
+            uploadUrl={targetUploadUrl}
+            error={errors.variants}
+          />
+        </Section>
+      )}
+
       <Section title="Pricing & stock">
         <Field label="Base price (₹)" error={errors.base_price}>
           <input
@@ -428,14 +482,18 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
             className={input(!!errors.discount_price)}
           />
         </Field>
-        <Field label="Stock quantity" error={errors.stock}>
-          <input
-            type="number"
-            min={0}
-            value={draft.stock}
-            onChange={e => set("stock", Math.max(0, Number(e.target.value) || 0))}
-            className={input(!!errors.stock)}
-          />
+        <Field label={hasVariants ? "Stock quantity (sum of variants)" : "Stock quantity"} error={errors.stock}>
+          {hasVariants ? (
+            <div className={`${input(false)} flex items-center bg-ink-100 text-ink-700 font-semibold`}>{derivedStock}</div>
+          ) : (
+            <input
+              type="number"
+              min={0}
+              value={draft.stock}
+              onChange={e => set("stock", Math.max(0, Number(e.target.value) || 0))}
+              className={input(!!errors.stock)}
+            />
+          )}
         </Field>
         {draft.channel === "b2b" && (
           <Field label="B2B MOQ" error={errors.b2b_moq}>

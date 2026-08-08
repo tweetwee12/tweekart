@@ -1,7 +1,7 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { resolveBrandIdBySlug, generateProductCode } from "@/features/admin/reference-data";
+import { resolveBrandIdBySlug, generateProductCode, saveProductVariants } from "@/features/admin/reference-data";
 import { validateSellerReferralCode } from "@/features/agent/server";
 import { getSellerProfile } from "./auth";
 import { LOW_STOCK_THRESHOLD, SELLER_PAGE_SIZE, validateTierLadder, listingStatusOf } from "./types";
@@ -248,6 +248,7 @@ export async function createSellerProduct(sellerId: string, draft: ProductDraft)
     .select("id")
     .single();
   if (error || !data) throw error;
+  await saveProductVariants(data.id, draft.variants);
   return { id: data.id };
 }
 
@@ -286,6 +287,7 @@ export async function resubmitSellerProduct(sellerId: string, id: string, draft:
     })
     .eq("id", id)
     .eq("seller_id", sellerId);
+  await saveProductVariants(id, draft.variants);
 }
 
 // ----------- Orders ------------------------------------------------------

@@ -68,6 +68,47 @@ export async function resolveOrCreateCategory(
   return null;
 }
 
+export type ProductVariantInput = {
+  attributes: Record<string, string>;
+  sku?: string | null;
+  price?: number | null;
+  mrp?: number | null;
+  stock: number;
+  images: string[];
+};
+
+function variantKeyOf(attributes: Record<string, string>): string {
+  return Object.entries(attributes)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, v]) => `${k}:${v}`)
+    .join("|");
+}
+
+// Replace a product's entire variant set. Always delete-then-insert rather
+// than diffing — simpler, and both create and resubmit already reset the
+// whole listing to pending review, so there's no "live" variant state to
+// preserve across a save. Variant stock inserts go through
+// product_variants' own triggers (migration 045), which log to
+// stock_ledger and roll products.stock up to the sum automatically — this
+// function does not touch products.stock itself.
+export async function saveProductVariants(productId: string, variants: ProductVariantInput[] | null | undefined): Promise<void> {
+  const admin = supabaseAdmin();
+  await admin.from("product_variants").delete().eq("product_id", productId);
+  if (!variants || variants.length === 0) return;
+  const rows = variants.map(v => ({
+    product_id: productId,
+    attributes: v.attributes,
+    variant_key: variantKeyOf(v.attributes),
+    sku: v.sku || null,
+    price: v.price ?? null,
+    mrp: v.mrp ?? null,
+    stock: v.stock,
+    images: v.images
+  }));
+  const { error } = await admin.from("product_variants").insert(rows);
+  if (error) throw error;
+}
+
 // Composite product code (Seller Code + Category Tag + a sequence number,
 // e.g. 'TK001-GPU-001') for the Product master sheet. Assigned once at
 // creation time and never regenerated on edit — like a SKU, it's meant to

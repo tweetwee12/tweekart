@@ -55,7 +55,9 @@ export type AuditAction =
   | "catalog_retire"
   | "catalog_restore"
   | "gst_rate_upsert"
-  | "gst_rate_delete";
+  | "gst_rate_delete"
+  | "attribute_upsert"
+  | "attribute_delete";
 
 // Single entry point for every admin mutation's audit trail.
 // Every approve/reject/suspend/override route MUST call this in the same handler.
