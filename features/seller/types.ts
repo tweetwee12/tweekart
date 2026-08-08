@@ -342,7 +342,7 @@ export type ProductDraft = {
   b2b_moq?: number | null;
   hsn_code?: string | null;
   sku?: string | null;
-  // Present only for a category with configured attributes (migration 045).
+  // Present only for a category with configured attributes (migration 046).
   // When set, `stock`/`images` above are the DERIVED totals (sum of variant
   // stock, union of variant images) — computed by the form before submit —
   // not independently entered.

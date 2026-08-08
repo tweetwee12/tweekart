@@ -77,7 +77,7 @@ create table if not exists categories (
 );
 
 -- Admin-configurable variant attributes per category, e.g. Garments ->
--- Color, Size. `values` is a curated list, not free text (migration 045).
+-- Color, Size. `values` is a curated list, not free text (migration 046).
 create table if not exists category_attributes (
   id uuid primary key default gen_random_uuid(),
   category_id uuid not null references categories(id) on delete cascade,
@@ -147,7 +147,7 @@ create index if not exists idx_products_catalog
 -- = inherit the parent product's. variant_key is a deterministic
 -- serialization of `attributes` (sorted by name) computed in application
 -- code — jsonb equality is order-sensitive, so it can't back a unique
--- constraint directly (migration 045).
+-- constraint directly (migration 046).
 create table if not exists product_variants (
   id uuid primary key default gen_random_uuid(),
   product_id uuid not null references products(id) on delete cascade,
@@ -167,7 +167,7 @@ create index if not exists idx_product_variants_product on product_variants (pro
 -- (log_stock_change, migration 038) rather than application code — see that
 -- migration for why. Powers the Product master sheet's Opening/Sales/Add/
 -- Closing columns via the product_stock_movement() reporting function.
--- variant_id (migration 045) is set when the row describes a specific
+-- variant_id (migration 046) is set when the row describes a specific
 -- variant's movement rather than a non-variant product's.
 create table if not exists stock_ledger (
   id uuid primary key default gen_random_uuid(),
@@ -331,7 +331,7 @@ create table if not exists order_items (
   id uuid primary key default gen_random_uuid(),
   order_id uuid not null references orders(id) on delete cascade,
   product_id uuid references products(id),  -- nullable: marketplace v2 (019) keys lines by offer_id
-  variant_id uuid references product_variants(id),  -- which variant was bought, if any (migration 045)
+  variant_id uuid references product_variants(id),  -- which variant was bought, if any (migration 046)
   -- Snapshot — product may change/delete later but the receipt is immutable.
   name text not null,
   brand text,
@@ -422,7 +422,7 @@ create table if not exists cart_items (
   id uuid primary key default gen_random_uuid(),
   cart_id uuid not null references carts(id) on delete cascade,
   product_id uuid not null references products(id) on delete cascade,
-  variant_id uuid references product_variants(id) on delete cascade,  -- migration 045
+  variant_id uuid references product_variants(id) on delete cascade,  -- migration 046
   qty integer not null check (qty > 0),
   -- Snapshot of unit price at the time of add. Lets us flag "price changed"
   -- in the cart UI without storing the full product state.
@@ -432,7 +432,7 @@ create table if not exists cart_items (
 );
 -- Two partial indexes, not one plain unique(cart_id, product_id, variant_id):
 -- SQL treats every NULL as distinct, so a plain constraint wouldn't stop two
--- rows for the same non-variant product (migration 045).
+-- rows for the same non-variant product (migration 046).
 create unique index if not exists idx_cart_items_no_variant on cart_items (cart_id, product_id) where variant_id is null;
 create unique index if not exists idx_cart_items_variant on cart_items (cart_id, product_id, variant_id) where variant_id is not null;
 
@@ -640,7 +640,7 @@ create table if not exists b2b_cart_items (
   id uuid primary key default gen_random_uuid(),
   cart_id uuid not null references b2b_carts(id) on delete cascade,
   product_id uuid not null references products(id) on delete cascade,
-  variant_id uuid references product_variants(id) on delete cascade,  -- migration 045
+  variant_id uuid references product_variants(id) on delete cascade,  -- migration 046
   qty integer not null check (qty > 0),
   added_at timestamptz not null default now()
 );
@@ -671,7 +671,7 @@ create table if not exists b2b_order_items (
   id uuid primary key default gen_random_uuid(),
   order_id uuid not null references b2b_orders(id) on delete cascade,
   product_id uuid not null references products(id),
-  variant_id uuid references product_variants(id),  -- migration 045
+  variant_id uuid references product_variants(id),  -- migration 046
   name text not null,
   brand text,
   condition product_condition not null,

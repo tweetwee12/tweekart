@@ -88,7 +88,7 @@ function variantKeyOf(attributes: Record<string, string>): string {
 // than diffing — simpler, and both create and resubmit already reset the
 // whole listing to pending review, so there's no "live" variant state to
 // preserve across a save. Variant stock inserts go through
-// product_variants' own triggers (migration 045), which log to
+// product_variants' own triggers (migration 046), which log to
 // stock_ledger and roll products.stock up to the sum automatically — this
 // function does not touch products.stock itself.
 export async function saveProductVariants(productId: string, variants: ProductVariantInput[] | null | undefined): Promise<void> {

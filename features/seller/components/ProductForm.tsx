@@ -94,7 +94,7 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
     sku: existing?.sku ?? "",
     hsn_code: existing?.hsn_code ?? template?.hsn_code ?? ""
   });
-  // Variants (migration 045) — only offered when the selected category has
+  // Variants (migration 046) — only offered when the selected category has
   // admin-configured attributes. Existing variant data isn't pre-loaded on
   // resubmit yet; a seller resubmitting a variant listing rebuilds them here.
   const [variants, setVariants] = useState<ProductVariantDraft[]>([]);

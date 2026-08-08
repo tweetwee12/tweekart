@@ -4,7 +4,7 @@ import { supabaseServer } from "@/lib/supabase/server";
 // ----------- Category variant attributes -----------------------------------
 // Admin-configurable per category, e.g. Garments -> Color (Red, Blue, ...),
 // Size (S, M, L, ...). `values` is a curated list, not free text, so a
-// seller picks from it when building a product's variants (migration 045).
+// seller picks from it when building a product's variants (migration 046).
 // This is the data source for the "Variant attributes" section on
 // /admin/categories, the only place these are editable.
 
