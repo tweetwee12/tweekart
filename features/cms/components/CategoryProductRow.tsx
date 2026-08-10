@@ -7,14 +7,20 @@ import type { CategoryProductsPayload } from "../types";
 
 const MAX = 12;
 
-// Amazon/Flipkart-style rail of products from one category. Renders nothing when
-// the category has no live (approved + visible + in-stock + B2C) products, so
-// empty/unpriced categories never show an empty row.
+// Amazon/Flipkart-style rail of products, admin-configured from the CMS —
+// scoped to one category, or (no category_slug) a store-wide rail, e.g. a
+// "New Arrivals" row with sort: "newest". Renders nothing when the resulting
+// query has no live (approved + visible + in-stock + B2C) products, so
+// empty/unpriced configurations never show an empty row.
 export async function CategoryProductRow({ p }: { p: CategoryProductsPayload }) {
-  const { items } = await listProducts({ category: p.category_slug, sort: "relevance", page: 1 });
+  const { items } = await listProducts({
+    category: p.category_slug || undefined,
+    sort: p.sort === "newest" ? "new" : "relevance",
+    page: 1
+  });
   if (items.length === 0) return null;
   const products = items.slice(0, MAX);
-  const viewAll = p.view_all_href ?? `/category/${p.category_slug}`;
+  const viewAll = p.view_all_href ?? (p.category_slug ? `/category/${p.category_slug}` : "/products?sort=new");
 
   return (
     <section className="max-w-[1280px] mx-auto px-4 md:px-6 mt-12">

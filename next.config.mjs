@@ -1,3 +1,5 @@
+import withSerwist from "@serwist/next";
+
 /** @type {import('next').NextConfig} */
 
 // Public product images / banners are served from the R2 public bucket's
@@ -25,9 +27,20 @@ const nextConfig = {
       { protocol: "https", hostname: "**.supabase.co" },
       { protocol: "https", hostname: "**.unsplash.com" },
       { protocol: "https", hostname: "picsum.photos" },
+      { protocol: "https", hostname: "upload.wikimedia.org" },
       ...(publicAssetHost ? [{ protocol: "https", hostname: publicAssetHost }] : [])
     ]
   }
 };
 
-export default nextConfig;
+// PWA service worker (app/sw.ts -> public/sw.js). Disabled outside
+// production: the webpack InjectManifest plugin doesn't support Turbopack,
+// which `npm run dev` uses (see @serwist/next's own dev warning) — `npm run
+// build && npm start` is how to actually exercise the service worker locally.
+const withPWA = withSerwist({
+  swSrc: "app/sw.ts",
+  swDest: "public/sw.js",
+  disable: process.env.NODE_ENV !== "production"
+});
+
+export default withPWA(nextConfig);

@@ -1,7 +1,18 @@
 import { NextResponse } from "next/server";
+import { revalidateTag } from "next/cache";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireAdmin } from "@/features/admin/auth";
 import { writeAuditLog } from "@/features/admin/audit";
+
+// cms_sections spans multiple surfaces (home, footer, ...), each with its own
+// unstable_cache tag in features/cms/queries.ts. A mutation here doesn't
+// always know which surface it touched (PATCH/DELETE take only an id), so
+// every write just invalidates every known tag — cheap, and admin edits are
+// low-frequency, so there's no reason to track it more precisely.
+function revalidateCms() {
+  revalidateTag("cms:home");
+  revalidateTag("cms:footer");
+}
 
 // PUT /api/admin/cms/sections  { surface, items: [{ id, position, active }] }
 // Bulk-update positions + active flags for a surface.
@@ -34,6 +45,7 @@ export async function PUT(req: Request) {
     action: "cms_reorder",
     payload: { surface, count: items.length }
   });
+  revalidateCms();
   return NextResponse.json({ ok: true });
 }
 
@@ -63,6 +75,7 @@ export async function PATCH(req: Request) {
     entity_id: id,
     action: "cms_payload_update"
   });
+  revalidateCms();
   return NextResponse.json({ ok: true });
 }
 
@@ -105,6 +118,7 @@ export async function POST(req: Request) {
     action: "cms_create",
     payload: { surface, kind }
   });
+  revalidateCms();
   return NextResponse.json({ ok: true, id: data.id });
 }
 
@@ -126,5 +140,6 @@ export async function DELETE(req: Request) {
     entity_id: id,
     action: "cms_delete"
   });
+  revalidateCms();
   return NextResponse.json({ ok: true });
 }

@@ -39,12 +39,15 @@ export type ProductRowPayload = {
   tag: "refurbished" | "new-arrivals";
 };
 
-// A horizontal rail of products from a single category (Amazon/Flipkart style).
-// Self-hides when the category has no live products.
+// A horizontal rail of products (Amazon/Flipkart style), admin-configured from
+// the CMS. `category_slug` empty/omitted = all categories (e.g. a homepage
+// "New Arrivals" rail); `sort: "newest"` orders by listing date instead of
+// relevance. Self-hides when the resulting query has no live products.
 export type CategoryProductsPayload = {
   eyebrow?: string;
   title: string;
-  category_slug: string;
+  category_slug?: string;
+  sort?: "relevance" | "newest";
   view_all_href?: string;
 };
 

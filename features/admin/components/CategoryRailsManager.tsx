@@ -4,13 +4,16 @@ import { useRouter } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
 
 type RefOption = { slug: string; name: string };
-type RailPayload = { eyebrow?: string; title?: string; category_slug?: string };
+type RailPayload = { eyebrow?: string; title?: string; category_slug?: string; sort?: "relevance" | "newest" };
 type RailRow = { id: string; position: number; active: boolean; payload: RailPayload };
 
-type Rail = { id: string; eyebrow: string; title: string; category_slug: string };
+type Rail = { id: string; eyebrow: string; title: string; category_slug: string; sort: "relevance" | "newest" };
+
+const ALL_CATEGORIES = ""; // category_slug "" = store-wide rail (e.g. New Arrivals)
 
 // Admin editor for "category_products" homepage rails: add/remove rails and edit
-// each rail's title, eyebrow, and which category it pulls from. Order + show/hide
+// each rail's title, eyebrow, which category it pulls from (or "All categories"
+// for a store-wide rail like New Arrivals), and sort order. Order + show/hide
 // are handled by the generic section manager below it on the CMS page.
 export function CategoryRailsManager({ initial, categories }: { initial: RailRow[]; categories: RefOption[] }) {
   const router = useRouter();
@@ -21,7 +24,8 @@ export function CategoryRailsManager({ initial, categories }: { initial: RailRow
         id: r.id,
         eyebrow: r.payload.eyebrow ?? "",
         title: r.payload.title ?? "",
-        category_slug: r.payload.category_slug ?? ""
+        category_slug: r.payload.category_slug ?? "",
+        sort: r.payload.sort ?? "relevance"
       }))
   );
   const [pending, setPending] = useState(false);
@@ -35,7 +39,6 @@ export function CategoryRailsManager({ initial, categories }: { initial: RailRow
   async function saveAll() {
     setError(null);
     if (rails.some(r => !r.title.trim())) { setError("Every rail needs a title."); return; }
-    if (rails.some(r => !r.category_slug)) { setError("Every rail needs a category."); return; }
     setPending(true);
     try {
       for (const r of rails) {
@@ -44,7 +47,12 @@ export function CategoryRailsManager({ initial, categories }: { initial: RailRow
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             id: r.id,
-            payload: { eyebrow: r.eyebrow.trim() || undefined, title: r.title.trim(), category_slug: r.category_slug }
+            payload: {
+              eyebrow: r.eyebrow.trim() || undefined,
+              title: r.title.trim(),
+              category_slug: r.category_slug || undefined,
+              sort: r.sort
+            }
           })
         });
         if (!res.ok) throw new Error();
@@ -69,7 +77,7 @@ export function CategoryRailsManager({ initial, categories }: { initial: RailRow
         body: JSON.stringify({
           surface: "home",
           kind: "category_products",
-          payload: { title: "New rail", category_slug: categories[0]?.slug ?? "", eyebrow: "" }
+          payload: { title: "New rail", category_slug: categories[0]?.slug ?? "", eyebrow: "", sort: "relevance" }
         })
       });
       if (!res.ok) throw new Error();
@@ -103,9 +111,10 @@ export function CategoryRailsManager({ initial, categories }: { initial: RailRow
     <section className="bg-white border border-ink-200 rounded-xl overflow-hidden">
       <header className="px-5 py-3 border-b border-ink-100 flex items-center justify-between">
         <div>
-          <h2 className="font-display font-extrabold text-base">Category product rails</h2>
+          <h2 className="font-display font-extrabold text-base">Product rails</h2>
           <p className="text-[12px] text-ink-500 mt-0.5">
-            Each rail shows a category&apos;s products on the homepage. A rail hides itself if its category has no live products.
+            Each rail shows products on the homepage — pick one category, or &quot;All categories&quot; with
+            &quot;Newest first&quot; for a store-wide New Arrivals rail. A rail hides itself if it has no live products.
           </p>
         </div>
         <button
@@ -137,17 +146,27 @@ export function CategoryRailsManager({ initial, categories }: { initial: RailRow
                   onChange={e => update(idx, { category_slug: e.target.value })}
                   className={input()}
                 >
-                  <option value="">Select a category…</option>
+                  <option value={ALL_CATEGORIES}>All categories (New Arrivals)</option>
                   {categories.map(c => (
                     <option key={c.slug} value={c.slug}>{c.name}</option>
                   ))}
+                </select>
+              </Field>
+              <Field label="Sort">
+                <select
+                  value={r.sort}
+                  onChange={e => update(idx, { sort: e.target.value as "relevance" | "newest" })}
+                  className={input()}
+                >
+                  <option value="relevance">Relevance (default)</option>
+                  <option value="newest">Newest first</option>
                 </select>
               </Field>
               <Field label="Title">
                 <input
                   value={r.title}
                   onChange={e => update(idx, { title: e.target.value })}
-                  placeholder="e.g. Best of Monitors"
+                  placeholder="e.g. Best of Monitors, or New Arrivals"
                   className={input()}
                   maxLength={60}
                 />
@@ -161,9 +180,9 @@ export function CategoryRailsManager({ initial, categories }: { initial: RailRow
                   maxLength={40}
                 />
               </Field>
-              <div className="flex items-end">
+              <div className="flex items-end sm:col-span-2">
                 <p className="text-[12px] text-ink-400">
-                  View all → {r.category_slug ? `/category/${r.category_slug}` : "—"}
+                  View all → {r.category_slug ? `/category/${r.category_slug}` : "/products?sort=new"}
                 </p>
               </div>
             </div>
