@@ -1,9 +1,20 @@
+import { redirect } from "next/navigation";
 import { TopNav } from "@/components/TopNav";
 import { Footer } from "@/components/Footer";
 import { CartProvider } from "@/features/cart/CartProvider";
+import { requireSeller } from "@/features/seller/auth";
 import { SellerApplyForm } from "./SellerApplyForm";
 
-export default function SellerApplyPage() {
+export const dynamic = "force-dynamic";
+
+export default async function SellerApplyPage() {
+  const auth = await requireSeller();
+  if (auth.ok) redirect("/seller/dashboard");
+  if (auth.reason === "unauthenticated") redirect("/login?next=/seller/apply");
+  if (auth.reason === "pending_application") redirect("/seller/apply/pending");
+  // "rejected_application" and "not_seller" both fall through to render the form
+  // (rejected applicants re-apply from here — see app/seller/apply/rejected/page.tsx).
+
   return (
     <CartProvider isAuth={true}>
       <TopNav />

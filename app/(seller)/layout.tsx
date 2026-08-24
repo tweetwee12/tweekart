@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { requireSeller } from "@/features/seller/auth";
 import { SellerSidebar } from "@/features/seller/components/SellerSidebar";
 import { SuspendedBanner } from "@/features/seller/components/SuspendedBanner";
+import { ClaimAccountBanner } from "@/features/seller/components/ClaimAccountBanner";
 
 export default async function SellerLayout({ children }: { children: React.ReactNode }) {
   const auth = await requireSeller();
@@ -18,6 +19,7 @@ export default async function SellerLayout({ children }: { children: React.React
         <SellerSidebar />
         <div>
           {auth.ok && auth.suspended && <SuspendedBanner />}
+          {auth.ok && !auth.hasGoogleIdentity && <ClaimAccountBanner />}
           {children}
         </div>
       </div>

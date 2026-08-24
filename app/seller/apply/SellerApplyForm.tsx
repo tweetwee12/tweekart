@@ -11,32 +11,50 @@ export function SellerApplyForm() {
     gst_number: "",
     line1: "",
     city: "",
+    district: "",
     state: "",
     pincode: "",
-    reason: "",
-    referral_code: ""
+    reason: ""
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-
-  // Pre-fill the agent referral code from the share-link param (?ref=CODE) or the
-  // value login stashed when the seller arrived via that link. The seller can
-  // still edit or clear it. Manual entry remains the fallback when no code rode in.
-  useEffect(() => {
-    try {
-      const fromUrl = new URL(window.location.href).searchParams.get("ref");
-      const code = (fromUrl ?? window.localStorage.getItem("tk_ref") ?? "").trim().toUpperCase();
-      if (code) setDraft(d => (d.referral_code ? d : { ...d, referral_code: code }));
-    } catch {
-      // ignore — no pre-fill, seller can type the code manually
-    }
-  }, []);
+  const [pincodeLookup, setPincodeLookup] = useState<"idle" | "loading" | "done" | "not_found">("idle");
 
   function set<K extends keyof typeof draft>(k: K, v: (typeof draft)[K]) {
     setDraft(d => ({ ...d, [k]: v }));
     setErrors(e => ({ ...e, [k]: "" }));
   }
+
+  // Auto-fill city + district + state from the pincode (India-wide lookup).
+  useEffect(() => {
+    if (!/^[1-9][0-9]{5}$/.test(draft.pincode)) {
+      setPincodeLookup("idle");
+      return;
+    }
+    let cancelled = false;
+    setPincodeLookup("loading");
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/pincode?pincode=${draft.pincode}`);
+        const data = await res.json();
+        if (cancelled) return;
+        if (data.ok) {
+          setDraft(d => ({ ...d, city: data.city, district: data.district, state: data.state }));
+          setErrors(e => ({ ...e, city: "", district: "", state: "" }));
+          setPincodeLookup("done");
+        } else {
+          setPincodeLookup("not_found");
+        }
+      } catch {
+        if (!cancelled) setPincodeLookup("not_found");
+      }
+    }, 400);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [draft.pincode]);
 
   async function submit() {
     const next: Record<string, string> = {};
@@ -48,6 +66,7 @@ export function SellerApplyForm() {
     }
     if (!draft.line1.trim()) next.line1 = "Required";
     if (!draft.city.trim()) next.city = "Required";
+    if (!draft.district.trim()) next.district = "Required";
     if (!draft.state.trim()) next.state = "Required";
     if (!/^\d{6}$/.test(draft.pincode)) next.pincode = "6-digit pincode";
     if (Object.keys(next).length > 0) {
@@ -67,25 +86,18 @@ export function SellerApplyForm() {
         pickup_address: {
           line1: draft.line1,
           city: draft.city,
+          district: draft.district,
           state: draft.state,
           pincode: draft.pincode
         },
-        reason: draft.reason || undefined,
-        referral_code: draft.referral_code.trim() || undefined
+        reason: draft.reason || undefined
       })
     });
     const data = await res.json();
     setPending(false);
     if (!data.ok) {
-      // Referral-code problems point at that field so the seller can fix or
-      // clear the code without re-checking the rest of the form.
-      const referralMsg: Record<string, string> = {
-        referral_code_not_found: "We don't recognise this referral code. Check it with your agent, or clear it to continue.",
-        referral_self_referral: "You can't use your own referral code.",
-        referral_already_referred: "Your account is already linked to an agent — clear this code to continue."
-      };
-      if (data.reason in referralMsg) {
-        setErrors(e => ({ ...e, referral_code: referralMsg[data.reason] }));
+      if (data.reason === "not_authenticated") {
+        router.push("/login?next=/seller/apply");
         return;
       }
       if (data.reason === "invalid_email") {
@@ -99,8 +111,6 @@ export function SellerApplyForm() {
       setServerError(data.reason === "already_pending" ? "You already have a pending application." : "Couldn't submit.");
       return;
     }
-    // Consumed — don't let a stashed code attach to a later, unrelated application.
-    try { window.localStorage.removeItem("tk_ref"); } catch { /* ignore */ }
     router.push("/seller/apply/pending");
   }
 
@@ -132,25 +142,30 @@ export function SellerApplyForm() {
       <Field label="Pickup address" error={errors.line1} span={2}>
         <input value={draft.line1} onChange={e => set("line1", e.target.value)} className={input(!!errors.line1)} placeholder="Address line 1" />
       </Field>
+      <Field
+        label="Pincode"
+        error={errors.pincode}
+        hint={pincodeLookup === "loading" ? "Looking up city, district & state…" : pincodeLookup === "not_found" ? "Couldn't auto-detect — enter city/district/state manually" : undefined}
+      >
+        <input
+          value={draft.pincode}
+          onChange={e => set("pincode", e.target.value.replace(/\D/g, ""))}
+          maxLength={6}
+          inputMode="numeric"
+          className={input(!!errors.pincode)}
+        />
+      </Field>
       <Field label="City" error={errors.city}>
-        <input value={draft.city} onChange={e => set("city", e.target.value)} className={input(!!errors.city)} />
+        <input value={draft.city} onChange={e => set("city", e.target.value)} className={input(!!errors.city)} placeholder={pincodeLookup === "loading" ? "Auto-filling…" : undefined} />
+      </Field>
+      <Field label="District" error={errors.district}>
+        <input value={draft.district} onChange={e => set("district", e.target.value)} className={input(!!errors.district)} placeholder={pincodeLookup === "loading" ? "Auto-filling…" : undefined} />
       </Field>
       <Field label="State" error={errors.state}>
-        <input value={draft.state} onChange={e => set("state", e.target.value)} className={input(!!errors.state)} />
-      </Field>
-      <Field label="Pincode" error={errors.pincode}>
-        <input value={draft.pincode} onChange={e => set("pincode", e.target.value)} maxLength={6} inputMode="numeric" className={input(!!errors.pincode)} />
+        <input value={draft.state} onChange={e => set("state", e.target.value)} className={input(!!errors.state)} placeholder={pincodeLookup === "loading" ? "Auto-filling…" : undefined} />
       </Field>
       <Field label="What will you sell? (optional)" span={2}>
         <textarea value={draft.reason} onChange={e => set("reason", e.target.value)} rows={3} className={`${input(false)} h-auto py-2`} />
-      </Field>
-      <Field label="Agent referral code (optional)" error={errors.referral_code} span={2}>
-        <input
-          value={draft.referral_code}
-          onChange={e => set("referral_code", e.target.value.toUpperCase())}
-          placeholder="e.g. TK-XXXX"
-          className={input(!!errors.referral_code)}
-        />
       </Field>
       {serverError && <p className="col-span-2 text-danger-700 text-sm font-semibold">{serverError}</p>}
       <button
@@ -165,12 +180,25 @@ export function SellerApplyForm() {
   );
 }
 
-function Field({ label, error, span = 1, children }: { label: string; error?: string; span?: 1 | 2; children: React.ReactNode }) {
+function Field({
+  label,
+  error,
+  hint,
+  span = 1,
+  children
+}: {
+  label: string;
+  error?: string;
+  hint?: string;
+  span?: 1 | 2;
+  children: React.ReactNode;
+}) {
   return (
     <div className={span === 2 ? "col-span-2" : undefined}>
       <label className="text-[11px] font-bold text-ink-600 uppercase tracking-wider">{label}</label>
       <div className="mt-1">{children}</div>
       {error && <p className="text-danger-700 text-xs mt-1 font-semibold">{error}</p>}
+      {!error && hint && <p className="text-ink-500 text-xs mt-1">{hint}</p>}
     </div>
   );
 }
