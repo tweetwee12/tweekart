@@ -6,6 +6,7 @@ import { Upload, X, Plus, Video as VideoIcon } from "lucide-react";
 import type { ProductDraft, ProductVariantDraft, SellerProduct, CatalogTemplate } from "../types";
 import { validateProductDraft } from "../types";
 import { VariantBuilder } from "./VariantBuilder";
+import { SearchableSelect } from "./SearchableSelect";
 import { imageUploadError } from "@/lib/upload-image-error";
 import { HsnCodeField } from "@/components/HsnCodeField";
 import type { MainCategory } from "@/features/categories/taxonomy";
@@ -378,17 +379,15 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
           )}
         </Field>
         <Field label="Brand (optional)" error={errors.brand_slug}>
-          <select
+          <SearchableSelect
+            options={brands.map(b => ({ value: b.slug, label: b.name }))}
             value={brandChoice}
-            onChange={e => { setBrandChoice(e.target.value); setErrors(er => ({ ...er, brand_slug: "" })); }}
-            className={input(!!errors.brand_slug)}
-          >
-            <option value="">No brand</option>
-            {brands.map(b => (
-              <option key={b.slug} value={b.slug}>{b.name}</option>
-            ))}
-            {allowNewBrand && <option value={NEW_BRAND}>+ Add new brand…</option>}
-          </select>
+            onChange={v => { setBrandChoice(v); setErrors(er => ({ ...er, brand_slug: "" })); }}
+            placeholder="Search brands…"
+            emptyLabel="No brand"
+            hasError={!!errors.brand_slug}
+            extraOption={allowNewBrand ? { value: NEW_BRAND, label: "+ Add new brand…" } : undefined}
+          />
           {allowNewBrand && brandChoice === NEW_BRAND && (
             <input
               value={newBrandName}
