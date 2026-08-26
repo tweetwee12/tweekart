@@ -12,6 +12,24 @@ export async function getAuthUserId(): Promise<string | null> {
   return data.user?.id ?? null;
 }
 
+// Bearer-token variant for native clients (no cookies available): checks
+// `Authorization: Bearer <supabase-jwt>` first, validating it against Auth
+// directly, and falls back to the cookie-based path so web behavior (and
+// every existing call site) is unchanged when the header is absent.
+export async function getAuthUserIdFromRequest(req: Request): Promise<string | null> {
+  const authHeader = req.headers.get("authorization");
+  if (authHeader?.startsWith("Bearer ")) {
+    const token = authHeader.slice("Bearer ".length).trim();
+    if (!token) return null;
+    const { createClient } = await import("@supabase/supabase-js");
+    const sb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
+    const { data, error } = await sb.auth.getUser(token);
+    if (error || !data.user) return null;
+    return data.user.id;
+  }
+  return getAuthUserId();
+}
+
 async function ensureCartId(userId: string): Promise<string> {
   const sb = await supabaseServer();
   const { data: existing } = await sb.from("carts").select("id").eq("user_id", userId).maybeSingle();
