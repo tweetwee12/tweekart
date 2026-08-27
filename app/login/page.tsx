@@ -82,8 +82,9 @@ function LoginForm() {
   }
 
   // Signup always requires OTP-verifying the email — creates the account with
-  // a real password, then sends a 6-digit code the popup below collects
-  // before the account is actually usable.
+  // a real password, then sends a code the popup below collects before the
+  // account is actually usable. Don't hard-code the digit count in copy —
+  // Supabase's configured OTP length isn't fixed at 6 (this project issues 8).
   async function onCreateAccount(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -113,7 +114,7 @@ function LoginForm() {
       setError(otpError.message);
       return;
     }
-    setNotice(`We sent a 6-digit code to ${email}. Check spam if you don't see it.`);
+    setNotice(`We sent a verification code to ${email}. Check spam if you don't see it.`);
     setShowOtpPopup(true);
   }
 
@@ -121,7 +122,7 @@ function LoginForm() {
     e.preventDefault();
     setError(null);
     if (otp.length < 6) {
-      setError("Enter the 6-digit code from the email.");
+      setError("Enter the verification code from the email.");
       return;
     }
     setPending(true);
@@ -398,7 +399,7 @@ function LoginForm() {
               <div className="bg-white rounded-xl shadow-lg w-full max-w-[380px] p-6">
                 <h2 className="font-display font-extrabold text-xl tracking-[-0.01em] mb-1">Verify your email</h2>
                 <p className="text-sm text-ink-600 mb-5">
-                  Enter the 6-digit code we sent to <b className="text-ink-900">{email}</b>.
+                  Enter the verification code we sent to <b className="text-ink-900">{email}</b>.
                 </p>
                 {error && (
                   <div className="bg-danger-50 border border-danger-100 text-danger-700 text-[13px] font-semibold rounded-md px-3 py-2 mb-4">
