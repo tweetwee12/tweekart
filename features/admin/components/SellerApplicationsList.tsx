@@ -52,7 +52,7 @@ export function SellerApplicationsList({ applications }: { applications: App[] }
               {a.gst_number ? ` · GST ${a.gst_number}` : ""}
             </div>
             <div className="text-[12px] text-ink-500 mt-1">
-              {a.pickup_address?.line1}, {a.pickup_address?.city}, {a.pickup_address?.state} {a.pickup_address?.pincode}
+              {a.pickup_address?.line1}, {a.pickup_address?.city}, {a.pickup_address?.district}, {a.pickup_address?.state} {a.pickup_address?.pincode}
             </div>
             {a.reason && (
               <p className="text-[13px] text-ink-700 mt-2 bg-ink-100 rounded-md p-2">

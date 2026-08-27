@@ -61,7 +61,10 @@ export function SellerApplyForm() {
     if (!draft.business_name.trim()) next.business_name = "Required";
     if (!draft.contact_phone.trim()) next.contact_phone = "Required";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.contact_email.trim())) next.contact_email = "Enter a valid email";
-    if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(draft.gst_number.trim().toUpperCase())) {
+    if (
+      draft.gst_number.trim() &&
+      !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(draft.gst_number.trim().toUpperCase())
+    ) {
       next.gst_number = "Enter a valid 15-character GSTIN";
     }
     if (!draft.line1.trim()) next.line1 = "Required";
@@ -82,7 +85,7 @@ export function SellerApplyForm() {
         business_name: draft.business_name,
         contact_phone: draft.contact_phone,
         contact_email: draft.contact_email.trim(),
-        gst_number: draft.gst_number.trim().toUpperCase(),
+        gst_number: draft.gst_number.trim() ? draft.gst_number.trim().toUpperCase() : undefined,
         pickup_address: {
           line1: draft.line1,
           city: draft.city,
@@ -130,7 +133,7 @@ export function SellerApplyForm() {
           className={input(!!errors.contact_email)}
         />
       </Field>
-      <Field label="GST number" error={errors.gst_number}>
+      <Field label="GST number (optional)" error={errors.gst_number}>
         <input
           value={draft.gst_number}
           onChange={e => set("gst_number", e.target.value.toUpperCase())}
