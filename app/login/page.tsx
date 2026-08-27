@@ -9,22 +9,18 @@ import { resolvePostLoginDest } from "@/lib/auth-redirect";
 import { readGuestLines, clearGuestLines } from "@/features/cart/guestStore";
 
 type Mode = "signin" | "signup";
-type Method = "password" | "otp";
 
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const next = searchParams.get("next") || "/";
   const initialMode: Mode = searchParams.get("mode") === "signup" ? "signup" : "signin";
-  const initialMethod: Method = searchParams.get("method") === "otp" ? "otp" : "password";
 
-  const [method, setMethod] = useState<Method>(initialMethod);
   const [mode, setMode] = useState<Mode>(initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [otp, setOtp] = useState("");
-  const [otpSent, setOtpSent] = useState(false);
   const [showOtpPopup, setShowOtpPopup] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(
@@ -87,8 +83,7 @@ function LoginForm() {
 
   // Signup always requires OTP-verifying the email — creates the account with
   // a real password, then sends a 6-digit code the popup below collects
-  // before the account is actually usable. Reuses the same OTP send/verify
-  // primitives as the sign-in "Email code" tab.
+  // before the account is actually usable.
   async function onCreateAccount(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -156,77 +151,10 @@ function LoginForm() {
     setNotice(`Sent a new code to ${email}.`);
   }
 
-  async function sendOtp() {
-    setError(null);
-    setNotice(null);
-    if (!email) {
-      setError("Enter your email first.");
-      return;
-    }
-    setPending(true);
-    const sb = supabaseBrowser();
-    const { error } = await sb.auth.signInWithOtp({
-      email,
-      // Allow OTP to create a new account on first verify — single flow for
-      // both signup and signin.
-      options: { shouldCreateUser: true }
-    });
-    setPending(false);
-    if (error) {
-      setError(error.message);
-      return;
-    }
-    setOtpSent(true);
-    setNotice(`We sent a 6-digit code to ${email}. Check spam if you don't see it.`);
-  }
-
-  async function verifyOtp(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    if (otp.length < 6) {
-      setError("Enter the 6-digit code from the email.");
-      return;
-    }
-    setPending(true);
-    const sb = supabaseBrowser();
-    const { error, data } = await sb.auth.verifyOtp({
-      email,
-      token: otp,
-      type: "email"
-    });
-    setPending(false);
-    if (error || !data.session) {
-      setError(error?.message ?? "Couldn't verify that code. Try again or send a new one.");
-      return;
-    }
-    await mergeGuestCart();
-    router.replace(await resolvePostLoginDest(next));
-    router.refresh();
-  }
-
-  function resetMethodSwitch(nextMethod: Method) {
-    setMethod(nextMethod);
-    setError(null);
-    setNotice(null);
-    setOtp("");
-    setOtpSent(false);
-  }
-
-  const heading =
-    mode === "signup"
-      ? "Create your account"
-      : method === "otp"
-      ? otpSent
-        ? "Enter your code"
-        : "Sign in with email"
-      : "Sign in";
+  const heading = mode === "signup" ? "Create your account" : "Sign in";
 
   const subheading =
-    mode === "signup"
-      ? "Join Tweekart to check out and track orders."
-      : method === "otp"
-      ? "Passwordless — we'll email you a 6-digit code."
-      : "Welcome back to Tweekart.";
+    mode === "signup" ? "Join Tweekart to check out and track orders." : "Welcome back to Tweekart.";
 
   const inputClass =
     "w-full h-11 px-3.5 rounded-md border border-ink-300 text-sm text-navy-800 outline-none focus:border-orange-500 transition-colors placeholder:text-ink-400";
@@ -330,26 +258,6 @@ function LoginForm() {
               <div className="h-px flex-1 bg-ink-200" />
             </div>
 
-            {/* Method toggle — sign-in only; signup is always password + OTP verification, no tabs */}
-            {mode === "signin" && (
-              <div className="flex gap-1 p-1 bg-ink-100 rounded-md mb-5 text-[12px] font-bold">
-                <button
-                  type="button"
-                  onClick={() => resetMethodSwitch("password")}
-                  className={`flex-1 h-8 rounded transition-colors ${method === "password" ? "bg-white text-navy-800 shadow-sm" : "text-ink-600"}`}
-                >
-                  Password
-                </button>
-                <button
-                  type="button"
-                  onClick={() => resetMethodSwitch("otp")}
-                  className={`flex-1 h-8 rounded transition-colors ${method === "otp" ? "bg-white text-navy-800 shadow-sm" : "text-ink-600"}`}
-                >
-                  Email code
-                </button>
-              </div>
-            )}
-
             {error && (
               <div className="bg-danger-50 border border-danger-100 text-danger-700 text-[13px] font-semibold rounded-md px-3 py-2 mb-4">
                 {error}
@@ -361,7 +269,7 @@ function LoginForm() {
               </div>
             )}
 
-            {mode === "signin" && method === "password" && (
+            {mode === "signin" && (
               <form onSubmit={onPasswordSubmit} className="space-y-3.5">
                 <div>
                   <label className="text-[13px] font-semibold text-ink-700 block mb-1">Email</label>
@@ -450,100 +358,39 @@ function LoginForm() {
               </form>
             )}
 
-            {mode === "signin" && method === "otp" && !otpSent && (
-              <form onSubmit={(e) => { e.preventDefault(); void sendOtp(); }} className="space-y-3.5">
-                <div>
-                  <label className="text-[13px] font-semibold text-ink-700 block mb-1">Email</label>
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    autoComplete="email"
-                    className={inputClass}
-                    placeholder="you@example.com"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={pending}
-                  className="w-full h-12 rounded-md bg-orange-500 text-white font-semibold shadow-orange hover:bg-orange-600 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed transition-[background-color,transform] duration-150"
-                >
-                  {pending ? "Sending…" : "Send 6-digit code"}
-                </button>
-              </form>
-            )}
-
-            {mode === "signin" && method === "otp" && otpSent && (
-              <form onSubmit={verifyOtp} className="space-y-3.5">
-                <div>
-                  <label className="text-[13px] font-semibold text-ink-700 block mb-1">6-digit code</label>
-                  <input
-                    type="text"
-                    required
-                    inputMode="numeric"
-                    maxLength={6}
-                    pattern="[0-9]{6}"
-                    value={otp}
-                    onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                    autoComplete="one-time-code"
-                    className="w-full h-12 px-3.5 rounded-md border border-ink-300 text-center text-2xl tracking-[0.4em] font-mono text-navy-800 outline-none focus:border-orange-500 transition-colors"
-                    placeholder="••••••"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={pending || otp.length < 6}
-                  className="w-full h-12 rounded-md bg-orange-500 text-white font-semibold shadow-orange hover:bg-orange-600 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed transition-[background-color,transform] duration-150"
-                >
-                  {pending ? "Verifying…" : "Verify and sign in"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setOtpSent(false); setOtp(""); setNotice(null); }}
-                  className="w-full text-[13px] text-orange-600 font-bold hover:text-orange-700"
-                >
-                  Use a different email
-                </button>
-              </form>
-            )}
-
-            {(mode === "signup" || method === "password") && (
-              <div className="text-[13px] text-ink-600 mt-5 text-center">
-                {mode === "signin" ? (
-                  <>
-                    New to Tweekart?{" "}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMode("signup");
-                        setError(null);
-                        setNotice(null);
-                      }}
-                      className="text-orange-600 font-bold hover:text-orange-700"
-                    >
-                      Create an account
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    Already have an account?{" "}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMode("signin");
-                        setError(null);
-                        setNotice(null);
-                      }}
-                      className="text-orange-600 font-bold hover:text-orange-700"
-                    >
-                      Sign in
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
+            <div className="text-[13px] text-ink-600 mt-5 text-center">
+              {mode === "signin" ? (
+                <>
+                  New to Tweekart?{" "}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode("signup");
+                      setError(null);
+                      setNotice(null);
+                    }}
+                    className="text-orange-600 font-bold hover:text-orange-700"
+                  >
+                    Create an account
+                  </button>
+                </>
+              ) : (
+                <>
+                  Already have an account?{" "}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode("signin");
+                      setError(null);
+                      setNotice(null);
+                    }}
+                    className="text-orange-600 font-bold hover:text-orange-700"
+                  >
+                    Sign in
+                  </button>
+                </>
+              )}
+            </div>
           </div>
 
           {showOtpPopup && (
