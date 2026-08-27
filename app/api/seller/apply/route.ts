@@ -10,7 +10,6 @@ export async function POST(req: Request) {
     !body?.business_name ||
     !body?.contact_phone ||
     !body?.contact_email ||
-    !body?.gst_number ||
     !body?.pickup_address
   ) {
     return NextResponse.json({ ok: false, reason: "bad_request" }, { status: 400 });
