@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import Image from "next/image";
 import { Upload, X } from "lucide-react";
 import type { ProductVariantDraft } from "../types";
 import { imageUploadError } from "@/lib/upload-image-error";
+import { ProductImage } from "@/features/products/components/ProductImage";
 
 type Attribute = { name: string; values: string[] };
 
@@ -161,7 +161,7 @@ export function VariantBuilder({
                       <div className="flex items-center gap-1.5">
                         {v.images.map((url, i) => (
                           <div key={url} className="relative w-10 h-10 rounded border border-ink-200 overflow-hidden shrink-0">
-                            <Image src={url} alt="" fill className="object-cover" />
+                            <ProductImage src={url} alt="" width={40} height={40} fill className="object-cover" />
                             <button
                               type="button"
                               onClick={() => updateVariant(key, { images: v.images.filter((_, idx) => idx !== i) })}

@@ -1,10 +1,10 @@
 "use client";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import Image from "next/image";
 import { Upload, X, Plus } from "lucide-react";
 import { validateCatalogProductDraft, type CatalogProductDraft } from "@/features/admin/catalog-types";
 import { imageUploadError } from "@/lib/upload-image-error";
+import { ProductImage } from "@/features/products/components/ProductImage";
 import { HsnCodeField } from "@/components/HsnCodeField";
 import type { MainCategory } from "@/features/categories/taxonomy";
 import { ELECTRONICS_PARENT_SLUG } from "@/features/categories/taxonomy";
@@ -243,7 +243,7 @@ export function CatalogProductForm({ existing, createUrl, updateUrl, redirectTo,
           <div className="grid grid-cols-4 md:grid-cols-6 gap-3">
             {draft.images.map((url, i) => (
               <div key={url} className="relative aspect-square bg-[var(--bg-page)] rounded-md border border-ink-200 overflow-hidden">
-                <Image src={url} alt={`Image ${i + 1}`} fill className="object-contain p-2" />
+                <ProductImage src={url} alt={`Image ${i + 1}`} width={200} height={200} fill className="object-contain p-2" />
                 <button type="button" onClick={() => set("images", draft.images.filter((_, idx) => idx !== i))} className="absolute top-1 right-1 w-6 h-6 rounded-pill bg-white border border-ink-200 flex items-center justify-center text-ink-600 hover:text-danger-700" aria-label="Remove image">
                   <X size={12} strokeWidth={2} />
                 </button>

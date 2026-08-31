@@ -1,13 +1,13 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import Image from "next/image";
 import { Upload, X, Plus, Video as VideoIcon } from "lucide-react";
 import type { ProductDraft, ProductVariantDraft, SellerProduct, CatalogTemplate } from "../types";
 import { validateProductDraft } from "../types";
 import { VariantBuilder } from "./VariantBuilder";
 import { SearchableSelect } from "./SearchableSelect";
 import { imageUploadError } from "@/lib/upload-image-error";
+import { ProductImage } from "@/features/products/components/ProductImage";
 import { HsnCodeField } from "@/components/HsnCodeField";
 import type { MainCategory } from "@/features/categories/taxonomy";
 import { ELECTRONICS_PARENT_SLUG } from "@/features/categories/taxonomy";
@@ -515,7 +515,7 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
           <div className="grid grid-cols-4 md:grid-cols-6 gap-3">
             {draft.images.map((url, i) => (
               <div key={url} className="relative aspect-square bg-[var(--bg-page)] rounded-md border border-ink-200 overflow-hidden">
-                <Image src={url} alt={`Image ${i + 1}`} fill className="object-contain p-2" />
+                <ProductImage src={url} alt={`Image ${i + 1}`} width={200} height={200} fill className="object-contain p-2" />
                 <button
                   type="button"
                   onClick={() => removeImage(i)}
