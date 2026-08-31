@@ -310,7 +310,7 @@ async function groupedSellerOrders(
   let query = sb
     .from("order_items")
     .select(`
-      id, qty, unit_price, line_total, name,
+      id, qty, unit_price, line_total, name, variant_attributes,
       order:orders!inner(id, order_no, status, placed_at, address_snapshot)
     `)
     .eq("seller_id", sellerId);
@@ -330,6 +330,7 @@ async function groupedSellerOrders(
     unit_price: number;
     line_total: number;
     name: string;
+    variant_attributes: Record<string, string> | null;
     order: {
       id: string;
       order_no: string;
@@ -350,7 +351,8 @@ async function groupedSellerOrders(
       product_name: r.name,
       qty: r.qty,
       unit_price: r.unit_price,
-      line_total: r.line_total
+      line_total: r.line_total,
+      variant_attributes: r.variant_attributes ?? null
     };
     if (existing) {
       existing.items.push(line);
@@ -447,7 +449,7 @@ export async function getSellerOrderDetail(sellerId: string, orderId: string): P
   const { data, error } = await sb
     .from("order_items")
     .select(`
-      id, qty, unit_price, line_total, name,
+      id, qty, unit_price, line_total, name, variant_attributes,
       order:orders!inner(id, order_no, status, placed_at, delivered_at, estimated_delivery_at, address_snapshot)
     `)
     .eq("seller_id", sellerId)
@@ -460,6 +462,7 @@ export async function getSellerOrderDetail(sellerId: string, orderId: string): P
     unit_price: number;
     line_total: number;
     name: string;
+    variant_attributes: Record<string, string> | null;
     order: {
       id: string;
       order_no: string;
@@ -479,7 +482,8 @@ export async function getSellerOrderDetail(sellerId: string, orderId: string): P
     product_name: r.name,
     qty: r.qty,
     unit_price: r.unit_price,
-    line_total: r.line_total
+    line_total: r.line_total,
+    variant_attributes: r.variant_attributes ?? null
   }));
 
   const { data: returns } = await sb
@@ -1088,15 +1092,15 @@ export async function submitSellerApplication(
     business_name: string;
     contact_phone: string;
     contact_email: string;
-    gst_number: string;
+    gst_number?: string;
     pickup_address: Record<string, string>;
     reason?: string;
     referral_code?: string;
   }
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   if (!EMAIL_RE.test(body.contact_email.trim())) return { ok: false, reason: "invalid_email" };
-  const gst = body.gst_number.trim().toUpperCase();
-  if (!GSTIN_RE.test(gst)) return { ok: false, reason: "invalid_gst" };
+  const gst = body.gst_number?.trim().toUpperCase() ?? "";
+  if (gst.length > 0 && !GSTIN_RE.test(gst)) return { ok: false, reason: "invalid_gst" };
 
   const sb = await supabaseServer();
   // Block double-submit while a pending app exists.
@@ -1124,7 +1128,7 @@ export async function submitSellerApplication(
     business_name: body.business_name,
     contact_phone: body.contact_phone,
     contact_email: body.contact_email.trim(),
-    gst_number: gst,
+    gst_number: gst.length > 0 ? gst : null,
     pickup_address: body.pickup_address,
     reason: body.reason ?? null,
     referral_code: referral && referral.length > 0 ? referral : null,

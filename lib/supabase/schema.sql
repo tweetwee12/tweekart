@@ -332,6 +332,7 @@ create table if not exists order_items (
   order_id uuid not null references orders(id) on delete cascade,
   product_id uuid references products(id),  -- nullable: marketplace v2 (019) keys lines by offer_id
   variant_id uuid references product_variants(id),  -- which variant was bought, if any (migration 046)
+  variant_attributes jsonb,                          -- e.g. {"Color":"Red"} snapshot (migration 047)
   -- Snapshot — product may change/delete later but the receipt is immutable.
   name text not null,
   brand text,

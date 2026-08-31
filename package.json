@@ -16,6 +16,7 @@
     "@aws-sdk/client-s3": "^3.730.0",
     "@aws-sdk/s3-request-presigner": "^3.730.0",
     "@next/third-parties": "^15.5.19",
+    "@serwist/next": "^9.5.12",
     "@supabase/ssr": "^0.5.2",
     "@supabase/supabase-js": "^2.45.4",
     "canvas-confetti": "^1.9.4",
@@ -24,7 +25,8 @@
     "lucide-react": "^0.456.0",
     "next": "^15.0.3",
     "react": "^19.0.0-rc-66855b96-20241106",
-    "react-dom": "^19.0.0-rc-66855b96-20241106"
+    "react-dom": "^19.0.0-rc-66855b96-20241106",
+    "serwist": "^9.5.12"
   },
   "overrides": {
     "jwks-rsa": {

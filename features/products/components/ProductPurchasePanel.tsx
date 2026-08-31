@@ -1,0 +1,108 @@
+"use client";
+import { useState, type ReactNode } from "react";
+import { BadgeCheck, ShieldCheck, RotateCcw, Truck } from "lucide-react";
+import type { Product, ProductVariant } from "@/lib/types";
+import { RETURN_WINDOW_DAYS } from "@/lib/policies";
+import { rupees, savings } from "@/lib/format";
+import { ProductGallery } from "./ProductGallery";
+import { PriceBadge } from "./PriceBadge";
+import { PincodeChecker } from "./PincodeChecker";
+import { AddToCartActions } from "./AddToCartActions";
+import { VariantPicker } from "./VariantPicker";
+
+// Matches the floor-not-round convention in features/products/queries.ts mapRow.
+function discountPct(mrp: number, price: number): number | null {
+  return mrp > price ? Math.floor(((mrp - price) / mrp) * 100) : null;
+}
+
+// First in-stock variant, or just the first one if all are sold out — never
+// land the picker on a combo the seller didn't actually list.
+function defaultVariant(variants: ProductVariant[]): ProductVariant {
+  return variants.find(v => v.stock > 0) ?? variants[0];
+}
+
+export function ProductPurchasePanel({ product: p, b2bStrip }: { product: Product; b2bStrip: ReactNode }) {
+  const hasVariants = !!p.variants && p.variants.length > 0;
+  const [selected, setSelected] = useState<ProductVariant | null>(
+    hasVariants ? defaultVariant(p.variants!) : null
+  );
+
+  const price = selected ? selected.price ?? p.price : p.price;
+  const mrp = selected ? selected.mrp ?? p.mrp : p.mrp;
+  const stock = selected ? selected.stock : p.stock;
+  const images = selected && selected.images.length > 0 ? selected.images : p.images;
+  const inStock = stock > 0;
+  const youSave = savings(mrp, price);
+
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-[1.1fr_1fr] gap-5 md:gap-8">
+      {/* key remounts the gallery (resetting its internal slide index) whenever
+          the selected variant's own images take over. */}
+      <ProductGallery key={selected?.id ?? "base"} images={images} alt={p.name} isRefurb={p.condition === "refurbished"} />
+
+      <div>
+        <div className="text-xs font-bold text-ink-500 uppercase tracking-wider">{p.brand}</div>
+        <h1 className="font-display font-extrabold text-2xl md:text-3xl leading-tight tracking-tight mt-1.5 mb-3">
+          {p.name}
+        </h1>
+        <div className="flex items-center gap-2 mb-3.5">
+          <span className="bg-success-50 text-success-700 px-2 py-0.5 rounded-sm text-xs font-bold inline-flex items-center gap-1">
+            ★ {p.rating_avg.toFixed(1)}
+          </span>
+          <span className="text-[13px] text-ink-500">
+            {p.rating_count.toLocaleString("en-IN")} ratings · {p.review_count.toLocaleString("en-IN")} reviews
+          </span>
+        </div>
+
+        <div className="bg-white border border-ink-200 rounded-lg p-5 mb-4">
+          <PriceBadge price={price} mrp={mrp} discountPct={discountPct(mrp, price)} size="xl" />
+          {youSave > 0 && (
+            <div className="flex items-center gap-1.5 mt-2 text-success-700 text-[13px] font-semibold">
+              <BadgeCheck size={16} strokeWidth={1.75} />
+              You save {rupees(youSave)}
+            </div>
+          )}
+
+          <PincodeChecker />
+
+          {hasVariants && (
+            <div className="mt-4">
+              <VariantPicker variants={p.variants!} selected={selected!} onSelect={setSelected} />
+            </div>
+          )}
+
+          {!inStock && (
+            <div className="mt-4 px-3 py-2.5 bg-danger-50 text-danger-700 text-sm font-bold rounded-sm">
+              Out of stock
+            </div>
+          )}
+          {inStock && stock <= 3 && (
+            <div className="mt-3 text-warning-700 text-[13px] font-semibold">Only {stock} left</div>
+          )}
+
+          <AddToCartActions
+            productId={p.id}
+            variantId={selected?.id ?? null}
+            inStock={inStock}
+            maxQty={stock}
+          />
+        </div>
+
+        {!hasVariants && b2bStrip}
+
+        <div className="grid grid-cols-3 gap-3">
+          {[
+            { Icon: ShieldCheck, t: "Buyer protection" },
+            { Icon: RotateCcw, t: `${RETURN_WINDOW_DAYS}-day replace` },
+            { Icon: Truck, t: "Free delivery" }
+          ].map(({ Icon, t }) => (
+            <div key={t} className="flex gap-2 items-center px-3 py-2.5 border border-ink-200 rounded-md bg-white">
+              <Icon size={18} strokeWidth={1.75} className="text-ink-600" />
+              <span className="text-xs font-semibold">{t}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

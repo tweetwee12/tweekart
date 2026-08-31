@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getAuthUserId } from "@/features/cart/server";
+import { getAuthUserIdFromRequest } from "@/features/cart/server";
 import { recordFirebaseVerifiedPhone } from "@/features/checkout/phone";
 
 // POST /api/checkout/phone/verify  { idToken, phone }
@@ -7,7 +7,7 @@ import { recordFirebaseVerifiedPhone } from "@/features/checkout/phone";
 // This route validates the resulting Firebase ID token (Admin SDK) and records
 // the verified number against the logged-in user.
 export async function POST(req: Request) {
-  const userId = await getAuthUserId();
+  const userId = await getAuthUserIdFromRequest(req);
   if (!userId) return NextResponse.json({ ok: false, reason: "unauthenticated" }, { status: 401 });
 
   const body = await req.json().catch(() => ({}));

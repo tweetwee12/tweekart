@@ -12,7 +12,7 @@ const organizationLd = {
   name: SITE_NAME,
   url: SITE_URL,
   logo: absoluteUrl("/tweekart-logo.png"),
-  description: "India's marketplace for new and refurbished electronics — tested, certified, warrantied."
+  description: "India's online shopping platform — get all your favorite products in one place, tested, certified, and warrantied."
 };
 
 const websiteLd = {

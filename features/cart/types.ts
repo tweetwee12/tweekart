@@ -7,6 +7,7 @@ export type CartIssue =
 
 export type CartLine = {
   product_id: string;
+  variant_id: string | null;
   qty: number;
   // Snapshot of product state at read time. Never trust the client for these.
   product?: {
@@ -18,6 +19,8 @@ export type CartLine = {
     price: number;
     mrp: number;
     stock: number;
+    // Present only for variant lines — e.g. { Color: "Red", Size: "M" }.
+    variant_attributes?: Record<string, string>;
   };
   line_total: number;
   issues: CartIssue[];
@@ -47,6 +50,6 @@ export type Cart = {
 };
 
 // Guest cart in localStorage stores only the minimum — never trust client prices.
-export type GuestLine = { product_id: string; qty: number };
+export type GuestLine = { product_id: string; variant_id: string | null; qty: number };
 
 export const GUEST_CART_KEY = "tweekart_cart";

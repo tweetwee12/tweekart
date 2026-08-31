@@ -15,7 +15,7 @@ const tnum = { fontVariantNumeric: "tabular-nums" as const };
 // Payouts still owed to the seller (settled by admin, not yet paid out).
 const UPCOMING_STATUSES: Payout["status"][] = ["pending", "payable", "processing"];
 
-export function PaymentsView({ commissionPct }: { commissionPct: number }) {
+export function PaymentsView() {
   const today = new Date();
   const thirtyAgo = new Date(today.getTime() - 30 * 86400 * 1000);
   const [from, setFrom] = useState(isoDate(thirtyAgo));
@@ -79,7 +79,7 @@ export function PaymentsView({ commissionPct }: { commissionPct: number }) {
         <div>
           <h1 className="font-display font-extrabold text-3xl tracking-tight">Payments</h1>
           <p className="text-sm text-ink-600 mt-1">
-            What you&apos;re owed, what&apos;s been paid, and the commission taken on each order.
+            What you&apos;re owed and what&apos;s been paid.
           </p>
         </div>
         <a
@@ -153,11 +153,6 @@ export function PaymentsView({ commissionPct }: { commissionPct: number }) {
               <table className="w-full text-sm mt-3">
                 <tbody>
                   <BreakdownRow label="Gross sales" value={rupees(latestPaid.gross)} />
-                  <BreakdownRow
-                    label={`Platform commission (${latestPaid.commission_pct}%)`}
-                    value={`−${rupees(latestPaid.commission_amount)}`}
-                    tone="warn"
-                  />
                   <tr className="border-t border-ink-200">
                     <td className="py-2 font-bold">Net paid</td>
                     <td className="py-2 text-right font-extrabold text-success-700" style={tnum}>
@@ -189,9 +184,6 @@ export function PaymentsView({ commissionPct }: { commissionPct: number }) {
         <header className="px-5 py-4 border-b border-ink-100 flex flex-col md:flex-row md:items-end gap-3 md:gap-5">
           <div>
             <h2 className="font-display font-extrabold text-base">Per-order breakdown</h2>
-            <p className="text-[13px] text-ink-500 mt-0.5">
-              Commission rate <b className="text-ink-900">{commissionPct}%</b> · set by admin
-            </p>
           </div>
           <div className="md:ml-auto flex items-end gap-3">
             <div>
@@ -217,9 +209,8 @@ export function PaymentsView({ commissionPct }: { commissionPct: number }) {
           </div>
         </header>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-5">
           <Kpi label="Gross sales" value={data ? rupees(data.total_gross) : "—"} />
-          <Kpi label="Platform commission" value={data ? `−${rupees(data.total_commission)}` : "—"} tone="warn" />
           <Kpi label="Net earnings" value={data ? rupees(data.total_net) : "—"} tone="success" />
         </div>
 
@@ -236,9 +227,6 @@ export function PaymentsView({ commissionPct }: { commissionPct: number }) {
               <DataCardRow label="Qty / Gross">
                 <span style={tnum}>× {r.qty} · {rupees(r.gross)}</span>
               </DataCardRow>
-              <DataCardRow label="Commission">
-                <span className="text-warning-700" style={tnum}>−{rupees(r.commission_amount)} ({r.commission_pct}%)</span>
-              </DataCardRow>
             </DataCard>
           ))}
         </div>
@@ -252,16 +240,15 @@ export function PaymentsView({ commissionPct }: { commissionPct: number }) {
                 <th className="text-left px-4 py-2.5">Item</th>
                 <th className="text-right px-4 py-2.5">Qty</th>
                 <th className="text-right px-4 py-2.5">Gross</th>
-                <th className="text-right px-4 py-2.5">Commission</th>
                 <th className="text-right px-4 py-2.5">Net</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-ink-100">
               {loading && (
-                <tr><td colSpan={7} className="text-center py-6 text-sm text-ink-500">Loading…</td></tr>
+                <tr><td colSpan={6} className="text-center py-6 text-sm text-ink-500">Loading…</td></tr>
               )}
               {!loading && data?.rows.length === 0 && (
-                <tr><td colSpan={7} className="text-center py-6 text-sm text-ink-500">No sales in this period.</td></tr>
+                <tr><td colSpan={6} className="text-center py-6 text-sm text-ink-500">No sales in this period.</td></tr>
               )}
               {data?.rows.map((r, i) => (
                 <tr key={`${r.order_no}-${i}`}>
@@ -270,7 +257,6 @@ export function PaymentsView({ commissionPct }: { commissionPct: number }) {
                   <td className="px-4 py-2.5 font-semibold">{r.item_name}</td>
                   <td className="px-4 py-2.5 text-right" style={tnum}>{r.qty}</td>
                   <td className="px-4 py-2.5 text-right" style={tnum}>{rupees(r.gross)}</td>
-                  <td className="px-4 py-2.5 text-right text-warning-700" style={tnum}>−{rupees(r.commission_amount)} ({r.commission_pct}%)</td>
                   <td className="px-4 py-2.5 text-right font-bold text-success-700" style={tnum}>{rupees(r.net)}</td>
                 </tr>
               ))}

@@ -147,6 +147,7 @@ export function VariantBuilder({
                 <th className="text-left px-3 py-2 w-28">Stock</th>
                 <th className="text-left px-3 py-2 w-32">SKU (optional)</th>
                 <th className="text-left px-3 py-2 w-32">Price override</th>
+                <th className="text-left px-3 py-2 w-32">MRP override</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-ink-100">
@@ -210,6 +211,16 @@ export function VariantBuilder({
                         placeholder="Same as base"
                         value={v.price ?? ""}
                         onChange={e => updateVariant(key, { price: e.target.value === "" ? null : Number(e.target.value) })}
+                        className="w-full h-9 px-2 rounded border border-ink-200 text-sm outline-none focus:border-orange-500"
+                      />
+                    </td>
+                    <td className="px-3 py-2">
+                      <input
+                        type="number"
+                        min={0}
+                        placeholder="Same as base"
+                        value={v.mrp ?? ""}
+                        onChange={e => updateVariant(key, { mrp: e.target.value === "" ? null : Number(e.target.value) })}
                         className="w-full h-9 px-2 rounded border border-ink-200 text-sm outline-none focus:border-orange-500"
                       />
                     </td>

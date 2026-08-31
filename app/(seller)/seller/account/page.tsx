@@ -28,8 +28,6 @@ export default async function SellerAccountPage() {
           <dd>{acct.email ?? "—"}</dd>
           <dt className="text-ink-500">GSTIN</dt>
           <dd className="font-mono">{acct.gst_number ?? "—"}</dd>
-          <dt className="text-ink-500">Commission</dt>
-          <dd className="font-semibold tabular-nums">{acct.commission_pct}%</dd>
           <dt className="text-ink-500">Status</dt>
           <dd>
             <span

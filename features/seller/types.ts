@@ -52,6 +52,8 @@ export type SellerOrderItemLine = {
   qty: number;
   unit_price: number;
   line_total: number;
+  // Which variant (color/size/...) was bought, if any — for fulfillment.
+  variant_attributes: Record<string, string> | null;
 };
 
 // One row per order (not per order_item). An order with N of the seller's
@@ -404,6 +406,8 @@ export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; valu
       const n = i + 1;
       if (!Array.isArray(v.images) || v.images.length === 0) errors.variants = `Variant ${n}: add at least one image`;
       if (typeof v.stock !== "number" || v.stock < 0 || !Number.isInteger(v.stock)) errors.variants = `Variant ${n}: stock must be a whole number ≥ 0`;
+      if (v.mrp != null && (typeof v.mrp !== "number" || v.mrp <= 0)) errors.variants = `Variant ${n}: MRP must be greater than 0`;
+      if (v.price != null && v.mrp != null && v.price >= v.mrp) errors.variants = `Variant ${n}: price must be less than MRP`;
       const key = Object.entries(v.attributes)
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([k, val]) => `${k}:${val}`)

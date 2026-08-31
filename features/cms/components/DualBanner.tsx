@@ -1,5 +1,3 @@
-"use client";
-
 import Link from "next/link";
 import type { DualBannerPayload } from "../types";
 import { Carousel } from "./Carousel";
@@ -7,6 +5,8 @@ import { Carousel } from "./Carousel";
 // Homepage promo-banner slider: auto-rotating 2:1 banners (same ratio on mobile
 // and desktop). Managed in the admin CMS via PromoBannerManager. Kept under the
 // legacy `dual_banner` section kind so existing rows keep working.
+// Server component — only Carousel itself (auto-rotation, touch state) needs
+// "use client"; don't add it back here, it'd opt this whole subtree out of RSC.
 export function DualBanner({ p }: { p: DualBannerPayload }) {
   const banners = (p.banners ?? []).filter(b => (b.image_url ?? "").trim());
   if (banners.length === 0) return null;

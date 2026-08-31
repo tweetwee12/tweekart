@@ -56,6 +56,8 @@ export type FlashSalePayload = {
   title: string;
   view_all_href?: string;
   end_date?: string; // ISO
+  countdown_label?: string; // e.g. "Ends in" or "Launching in"
+  countdown_done_label?: string; // e.g. "Sale ended" or "We're live!"
 };
 
 export type BrandSpotlightPayload = {

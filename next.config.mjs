@@ -19,6 +19,14 @@ const nextConfig = {
   // uses it (lazily); see features/checkout/phone.ts.
   serverExternalPackages: ["firebase-admin"],
   images: {
+    // Vercel's Image Optimization API is metered and the account has exhausted
+    // its included quota (requests now 402 "OPTIMIZED_IMAGE_REQUEST_PAYMENT_REQUIRED"),
+    // which was breaking every product image sitewide — including real seller
+    // uploads that are valid, reachable URLs. Bypassing the optimizer serves
+    // images unresized/unconverted directly from their origin (R2/Unsplash/etc)
+    // instead of failing outright. Revisit (remove this line) once the Vercel
+    // plan/quota is sorted out, to restore automatic resize + WebP/AVIF.
+    unoptimized: true,
     remotePatterns: [
       { protocol: "https", hostname: "**.r2.cloudflarestorage.com" },
       { protocol: "https", hostname: "**.r2.dev" },

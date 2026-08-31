@@ -55,6 +55,11 @@ export function CartLineItem({ line }: { line: CartLine }) {
         >
           {p.name}
         </Link>
+        {p.variant_attributes && (
+          <div className="text-[12px] text-ink-500 mt-0.5">
+            {Object.entries(p.variant_attributes).map(([k, v]) => `${k}: ${v}`).join(" · ")}
+          </div>
+        )}
         <div className="mt-1.5 flex items-baseline gap-2" style={{ fontVariantNumeric: "tabular-nums" }}>
           <span className="font-display font-extrabold text-success-600 text-sm">{rupees(p.price)}</span>
           {p.mrp > p.price && (
@@ -82,7 +87,7 @@ export function CartLineItem({ line }: { line: CartLine }) {
           <div className="flex items-center border border-ink-200 rounded overflow-hidden h-8">
             <button
               type="button"
-              onClick={() => updateQty(line.product_id, Math.max(0, line.qty - 1))}
+              onClick={() => updateQty(line.product_id, Math.max(0, line.qty - 1), line.variant_id)}
               className="w-8 h-8 text-ink-600 hover:bg-ink-100"
               aria-label="Decrease"
             >
@@ -96,7 +101,7 @@ export function CartLineItem({ line }: { line: CartLine }) {
             </div>
             <button
               type="button"
-              onClick={() => updateQty(line.product_id, line.qty + 1)}
+              onClick={() => updateQty(line.product_id, line.qty + 1, line.variant_id)}
               disabled={line.blocks_checkout || line.qty >= p.stock}
               className="w-8 h-8 text-ink-600 hover:bg-ink-100 disabled:opacity-40 disabled:cursor-not-allowed"
               aria-label="Increase"
@@ -106,7 +111,7 @@ export function CartLineItem({ line }: { line: CartLine }) {
           </div>
           <button
             type="button"
-            onClick={() => remove(line.product_id)}
+            onClick={() => remove(line.product_id, line.variant_id)}
             className="text-ink-500 hover:text-danger-700 text-[12px] font-semibold inline-flex items-center gap-1"
           >
             <Trash2 size={14} strokeWidth={1.75} />

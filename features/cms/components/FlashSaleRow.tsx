@@ -25,8 +25,10 @@ export async function FlashSaleRow({ p }: { p: FlashSalePayload }) {
               <h2 className="font-display font-extrabold text-2xl text-white tracking-tight">{p.title}</h2>
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            {p.end_date && <CountdownTimer endDate={p.end_date} />}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            {p.end_date && (
+              <CountdownTimer endDate={p.end_date} label={p.countdown_label} doneLabel={p.countdown_done_label} />
+            )}
             {p.view_all_href && (
               <Link
                 href={p.view_all_href}

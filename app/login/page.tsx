@@ -181,13 +181,13 @@ function LoginForm() {
 
         <div className="max-w-[440px]">
           <p className="text-[12px] font-bold uppercase tracking-[0.12em] text-[var(--tk-orange-300)]">
-            India&apos;s refurbished marketplace
+            India&apos;s online shopping platform
           </p>
           <h2 className="font-display font-extrabold text-[40px] leading-[1.1] tracking-[-0.02em] mt-4">
-            Refurbished electronics. Tested, certified, delivered.
+            Everything you need, all in one place.
           </h2>
           <p className="text-[15px] leading-relaxed text-white/70 mt-4">
-            Save up to 60% on phones, laptops, and audio across India.
+            Mobiles, electronics, appliances, home, fashion, groceries and more — delivered across India.
           </p>
           <div className="mt-7 h-0.5 w-12 rounded-full bg-orange-500" />
 

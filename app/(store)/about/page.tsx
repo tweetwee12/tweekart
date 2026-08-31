@@ -5,7 +5,7 @@ import { StaticPage, Section } from "@/components/StaticPage";
 
 export const metadata: Metadata = {
   title: "About",
-  description: "Tweekart is India's marketplace for new and refurbished electronics."
+  description: "Tweekart is India's online shopping platform — get all your favorite products in one place."
 };
 
 // Contact channels shown in the "Reach us" section. tel/mailto open natively;
@@ -18,7 +18,7 @@ const CONTACTS = [
 ];
 
 const ROLES = [
-  { name: "Customers", body: "Browse and buy new or certified-refurbished electronics, pay by card or cash on delivery." },
+  { name: "Customers", body: "Browse and buy all kinds of products — new or certified-refurbished — pay by card or cash on delivery." },
   { name: "B2B buyers", body: "Order in bulk with MOQ and tier pricing, settle by bank transfer." },
   { name: "Sellers", body: "List products, manage inventory, and track payouts in one dashboard." },
   { name: "Agents", body: "Refer B2B buyers and earn commission as they order." },
@@ -30,13 +30,13 @@ export default function AboutPage() {
     <StaticPage
       eyebrow="Company"
       title="About Tweekart"
-      intro="Tweekart is India's marketplace for new and refurbished electronics — built on three promises: speed, trust, and price."
+      intro="Tweekart is India's online shopping platform — built on three promises: speed, trust, and price."
     >
       <Section id="story" title="Why we exist">
         <p>
-          Good electronics shouldn&apos;t cost a fortune, and refurbished shouldn&apos;t mean risky. Tweekart
-          brings new and certified-refurbished phones, laptops, and audio onto one platform where
-          every listing is verified, every price is honest, and every order is protected.
+          Good products shouldn&apos;t cost a fortune, and shopping online shouldn&apos;t mean risky. Tweekart
+          brings mobiles, electronics, appliances, home, fashion, and everyday essentials onto one
+          platform where every listing is verified, every price is honest, and every order is protected.
         </p>
         <p>
           We&apos;re a hybrid marketplace: retail customers, bulk B2B buyers, independent sellers, and

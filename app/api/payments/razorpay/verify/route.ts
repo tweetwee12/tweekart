@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase/server";
-import { getAuthUserId, markOrderPaid, verifyRazorpaySignature } from "@/features/checkout/server";
+import { getAuthUserIdFromRequest, markOrderPaid, verifyRazorpaySignature } from "@/features/checkout/server";
 
 // POST /api/payments/razorpay/verify
 //   { order_id, razorpay_order_id, razorpay_payment_id, razorpay_signature }
 export async function POST(req: Request) {
-  const userId = await getAuthUserId();
+  const userId = await getAuthUserIdFromRequest(req);
   if (!userId) return NextResponse.json({ ok: false, reason: "not_authenticated" }, { status: 401 });
   const body = await req.json().catch(() => ({}));
   const internalOrderId = String(body?.order_id ?? "");

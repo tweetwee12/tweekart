@@ -1,9 +1,9 @@
-"use client";
-
 import Link from "next/link";
 import type { HeroSlide } from "../types";
 import { Carousel } from "./Carousel";
 
+// Server component — only Carousel itself (auto-rotation, touch state) needs
+// "use client"; don't add it back here, it'd opt this whole subtree out of RSC.
 export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
   // Phones only show slides that have a dedicated 2:1 mobile image — slides
   // without one are skipped entirely (rather than falling back to the wide

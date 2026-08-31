@@ -5,7 +5,7 @@ import type { FooterPayload } from "@/features/cms/types";
 // rendered footer stays identical whether the row exists or not.
 export const DEFAULT_FOOTER: FooterPayload = {
   tagline:
-    "India's marketplace for new and refurbished electronics. B2C, B2B, and agent-led sales — all on one platform.",
+    "India's online shopping platform — get all your favorite products in one place. B2C, B2B, and agent-led sales — all on one platform.",
   columns: [
     {
       heading: "Shop",

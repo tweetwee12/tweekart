@@ -63,7 +63,14 @@ export default async function SellerOrderDetailPage({ params }: { params: Promis
             <tbody className="divide-y divide-ink-100">
               {order.items.map(line => (
                 <tr key={line.id}>
-                  <td className="px-4 py-3 font-semibold">{line.product_name}</td>
+                  <td className="px-4 py-3 font-semibold">
+                    {line.product_name}
+                    {line.variant_attributes && (
+                      <div className="text-[12px] text-ink-500 font-normal">
+                        {Object.entries(line.variant_attributes).map(([k, v]) => `${k}: ${v}`).join(" · ")}
+                      </div>
+                    )}
+                  </td>
                   <td className="px-4 py-3 text-right text-ink-600" style={tnum}>× {line.qty}</td>
                   <td className="px-4 py-3 text-right text-ink-700" style={tnum}>{rupees(line.unit_price)}</td>
                   <td className="px-4 py-3 text-right font-semibold" style={tnum}>{rupees(line.line_total)}</td>

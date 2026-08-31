@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 import { Instagram, Youtube, Facebook, Linkedin } from "lucide-react";
 import { getFooter } from "@/features/cms/queries";
 import { PaymentMarks } from "@/components/PaymentMarks";
@@ -71,8 +72,17 @@ export async function Footer() {
           style={{ "--footer-cols": `1.4fr repeat(${colCount}, 1fr)` } as React.CSSProperties}
         >
           <div className="col-span-2 md:col-span-1">
-            <Link href="/" className="font-display font-extrabold text-xl text-white">
-              <span className="text-orange-400">tweek</span>art
+            <Link href="/" className="inline-block" aria-label="Tweekart home">
+              {/* Design system calls for the white lockup on dark backgrounds (see
+                  Tweekart Design System/preview/brand-logos.html); no dedicated white
+                  asset exists yet, so the brand PNG is inverted to white via filter. */}
+              <Image
+                src="/tweekart-logo.png"
+                alt="Tweekart"
+                width={934}
+                height={190}
+                className="h-8 w-auto brightness-0 invert"
+              />
             </Link>
             <p className="text-sm leading-relaxed text-white/60 mt-4 max-w-[280px]">
               {footer.tagline}

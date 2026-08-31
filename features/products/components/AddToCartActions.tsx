@@ -6,10 +6,13 @@ import { useCart } from "@/features/cart/CartProvider";
 
 export function AddToCartActions({
   productId,
+  variantId,
   inStock,
   maxQty
 }: {
   productId: string;
+  // Selected variant, if this product has any (features/products/components/VariantPicker).
+  variantId?: string | null;
   inStock: boolean;
   maxQty: number;
 }) {
@@ -24,7 +27,7 @@ export function AddToCartActions({
   async function addToCart() {
     setPending(true);
     try {
-      await add(productId, qty);
+      await add(productId, qty, variantId ?? null);
     } finally {
       setPending(false);
     }
@@ -33,7 +36,8 @@ export function AddToCartActions({
   // Buy now is a direct single-product purchase — it never touches the cart.
   // Guests sign in first, then land back on the buy-now checkout.
   function buyNow() {
-    const target = `/checkout?buy_now=${productId}&qty=${qty}`;
+    const variantParam = variantId ? `&variant=${variantId}` : "";
+    const target = `/checkout?buy_now=${productId}&qty=${qty}${variantParam}`;
     router.push(isAuth ? target : `/login?next=${encodeURIComponent(target)}`);
   }
 

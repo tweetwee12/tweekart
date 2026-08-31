@@ -109,7 +109,15 @@ export function OrdersTable({ items, suspended }: { items: SellerOrder[]; suspen
             <DataCardRow label="Items">
               <div className="text-right">
                 {o.items.map(line => (
-                  <div key={line.id}>{line.product_name} <span className="text-ink-500">× {line.qty}</span></div>
+                  <div key={line.id}>
+                    {line.product_name}
+                    {line.variant_attributes && (
+                      <span className="text-ink-500">
+                        {" "}({Object.values(line.variant_attributes).join(", ")})
+                      </span>
+                    )}{" "}
+                    <span className="text-ink-500">× {line.qty}</span>
+                  </div>
                 ))}
               </div>
             </DataCardRow>
@@ -173,6 +181,11 @@ export function OrdersTable({ items, suspended }: { items: SellerOrder[]; suspen
                   </td>
                   <td className="px-4 py-3 font-semibold">
                     {o.items[0].product_name}
+                    {o.items[0].variant_attributes && (
+                      <span className="text-[12px] text-ink-500 font-normal">
+                        {" "}({Object.values(o.items[0].variant_attributes).join(", ")})
+                      </span>
+                    )}
                     {o.items.length > 1 && (
                       <span className="text-[12px] text-ink-500 font-normal"> + {o.items.length - 1} more</span>
                     )}
@@ -218,7 +231,14 @@ export function OrdersTable({ items, suspended }: { items: SellerOrder[]; suspen
                         <tbody className="divide-y divide-ink-100">
                           {o.items.map(line => (
                             <tr key={line.id}>
-                              <td className="py-1.5 pr-3 text-ink-700">{line.product_name}</td>
+                              <td className="py-1.5 pr-3 text-ink-700">
+                                {line.product_name}
+                                {line.variant_attributes && (
+                                  <span className="text-ink-500">
+                                    {" "}({Object.values(line.variant_attributes).join(", ")})
+                                  </span>
+                                )}
+                              </td>
                               <td className="py-1.5 px-3 text-right text-ink-600" style={{ fontVariantNumeric: "tabular-nums" }}>
                                 × {line.qty}
                               </td>

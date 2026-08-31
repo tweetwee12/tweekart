@@ -57,6 +57,11 @@ export function CheckoutOrderSummary({
               </div>
               <div className="flex-1 min-w-0">
                 <div className="font-semibold leading-snug line-clamp-2">{it.name}</div>
+                {it.variant_attributes && (
+                  <div className="text-[12px] text-ink-500">
+                    {Object.entries(it.variant_attributes).map(([k, v]) => `${k}: ${v}`).join(" · ")}
+                  </div>
+                )}
                 <div className="text-[12px] text-ink-500 mt-0.5">
                   Qty {it.qty} · {rupees(it.unit_price)}
                 </div>

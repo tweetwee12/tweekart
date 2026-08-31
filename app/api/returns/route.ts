@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { getAuthUserId } from "@/features/cart/server";
+import { getAuthUserIdFromRequest } from "@/features/cart/server";
 import { requestReturn } from "@/features/orders/server";
 
 // POST /api/returns  { order_id, reason }
 // Customer-initiated return request. Admin reviews via /admin/returns.
 export async function POST(req: Request) {
-  const userId = await getAuthUserId();
+  const userId = await getAuthUserIdFromRequest(req);
   if (!userId) return NextResponse.json({ ok: false, reason: "not_authenticated" }, { status: 401 });
   const body = await req.json().catch(() => ({}));
   const orderId = String(body?.order_id ?? "");

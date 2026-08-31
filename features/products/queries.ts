@@ -2,7 +2,7 @@ import "server-only";
 import { unstable_cache } from "next/cache";
 import { supabaseServer } from "@/lib/supabase/server";
 import { supabasePublic } from "@/lib/supabase/public";
-import type { ListingFilters, Product } from "@/lib/types";
+import type { ListingFilters, Product, ProductVariant } from "@/lib/types";
 
 export const PAGE_SIZE = 24;
 
@@ -243,5 +243,14 @@ export async function getProductBySlug(slug: string): Promise<Product | null> {
   // Per spec: not approved + visible → 404. Out of stock is rendered, not 404.
   // B2B-only listings (b2c_available=false) are also 404 on the customer surface.
   if (row.approval_status !== "approved" || !row.visible || !row.b2c_available) return null;
-  return { ...mapRow(row), description: row.description };
+
+  const { data: variantRows, error: variantErr } = await sb
+    .from("product_variants")
+    .select("id, attributes, sku, price, mrp, stock, images")
+    .eq("product_id", row.id)
+    .order("created_at", { ascending: true });
+  if (variantErr) throw variantErr;
+  const variants = (variantRows ?? []) as ProductVariant[];
+
+  return { ...mapRow(row), description: row.description, ...(variants.length > 0 ? { variants } : {}) };
 }

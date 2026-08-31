@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { ChevronRight, ShieldCheck, RotateCcw, Truck, BadgeCheck } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { TopNav } from "@/components/TopNav";
 import { JsonLd } from "@/components/JsonLd";
 import { SITE_URL, absoluteUrl } from "@/lib/seo";
@@ -10,15 +10,10 @@ import { CartProvider } from "@/features/cart/CartProvider";
 import { CartDrawer } from "@/features/cart/components/CartDrawer";
 import { getAuthUserId } from "@/features/cart/server";
 import { getProductBySlug } from "@/features/products/queries";
-import { PriceBadge } from "@/features/products/components/PriceBadge";
-import { ProductGallery } from "@/features/products/components/ProductGallery";
-import { AddToCartActions } from "@/features/products/components/AddToCartActions";
-import { PincodeChecker } from "@/features/products/components/PincodeChecker";
 import { B2BPriceStrip } from "@/features/products/components/B2BPriceStrip";
+import { ProductPurchasePanel } from "@/features/products/components/ProductPurchasePanel";
 import { ReviewsList } from "@/features/products/components/ReviewsList";
 import { WriteReviewSection } from "@/features/products/components/WriteReviewSection";
-import { RETURN_WINDOW_DAYS } from "@/lib/policies";
-import { rupees, savings } from "@/lib/format";
 
 // Dynamic: the page renders TopNav -> useCart, which needs the per-request
 // auth state. (Was ISR `revalidate = 300` before the cart wrapper was added.)
@@ -89,8 +84,7 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
   const p = await getProductBySlug(slug);
   if (!p) notFound();
 
-  const inStock = p.stock > 0;
-  const youSave = savings(p.mrp, p.price);
+  const hasVariants = !!p.variants?.length;
   const isAuth = !!(await getAuthUserId());
 
   const breadcrumbLd = {
@@ -123,62 +117,10 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
             <span className="text-ink-900 font-semibold">{p.brand}</span>
           </nav>
 
-          <div className="grid grid-cols-1 md:grid-cols-[1.1fr_1fr] gap-5 md:gap-8">
-            <ProductGallery images={p.images} alt={p.name} isRefurb={p.condition === "refurbished"} />
-
-            <div>
-              <div className="text-xs font-bold text-ink-500 uppercase tracking-wider">{p.brand}</div>
-              <h1 className="font-display font-extrabold text-2xl md:text-3xl leading-tight tracking-tight mt-1.5 mb-3">
-                {p.name}
-              </h1>
-              <div className="flex items-center gap-2 mb-3.5">
-                <span className="bg-success-50 text-success-700 px-2 py-0.5 rounded-sm text-xs font-bold inline-flex items-center gap-1">
-                  ★ {p.rating_avg.toFixed(1)}
-                </span>
-                <span className="text-[13px] text-ink-500">
-                  {p.rating_count.toLocaleString("en-IN")} ratings · {p.review_count.toLocaleString("en-IN")} reviews
-                </span>
-              </div>
-
-              <div className="bg-white border border-ink-200 rounded-lg p-5 mb-4">
-                <PriceBadge price={p.price} mrp={p.mrp} discountPct={p.discount_pct} size="xl" />
-                {youSave > 0 && (
-                  <div className="flex items-center gap-1.5 mt-2 text-success-700 text-[13px] font-semibold">
-                    <BadgeCheck size={16} strokeWidth={1.75} />
-                    You save {rupees(youSave)}
-                  </div>
-                )}
-
-                <PincodeChecker />
-
-                {!inStock && (
-                  <div className="mt-4 px-3 py-2.5 bg-danger-50 text-danger-700 text-sm font-bold rounded-sm">
-                    Out of stock
-                  </div>
-                )}
-                {inStock && p.stock <= 3 && (
-                  <div className="mt-3 text-warning-700 text-[13px] font-semibold">Only {p.stock} left</div>
-                )}
-
-                <AddToCartActions productId={p.id} inStock={inStock} maxQty={p.stock} />
-              </div>
-
-              <B2BPriceStrip productId={p.id} productSlug={p.slug} />
-
-              <div className="grid grid-cols-3 gap-3">
-                {[
-                  { Icon: ShieldCheck, t: "Buyer protection" },
-                  { Icon: RotateCcw, t: `${RETURN_WINDOW_DAYS}-day replace` },
-                  { Icon: Truck, t: "Free delivery" }
-                ].map(({ Icon, t }) => (
-                  <div key={t} className="flex gap-2 items-center px-3 py-2.5 border border-ink-200 rounded-md bg-white">
-                    <Icon size={18} strokeWidth={1.75} className="text-ink-600" />
-                    <span className="text-xs font-semibold">{t}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
+          <ProductPurchasePanel
+            product={p}
+            b2bStrip={hasVariants ? null : <B2BPriceStrip productId={p.id} productSlug={p.slug} />}
+          />
 
           {/* Specifications */}
           <section className="mt-10">
