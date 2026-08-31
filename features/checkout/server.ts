@@ -1,10 +1,9 @@
 import "server-only";
 import crypto from "node:crypto";
 import { supabaseServer } from "@/lib/supabase/server";
-import { getAuthUserId } from "@/features/cart/server";
+import { getAuthUserId, getAuthUserIdFromRequest } from "@/features/cart/server";
 import { getAddress } from "@/features/addresses/server";
 import { resolveStoredCoupon, validateCoupon, errorCopy } from "@/features/coupons/server";
-import { isPhoneVerified } from "@/features/checkout/phone";
 import {
   COD_MAX,
   PENDING_ORDER_TTL_MIN,
@@ -21,7 +20,7 @@ import type {
   RevalidationIssue
 } from "@/features/orders/types";
 
-export { getAuthUserId };
+export { getAuthUserId, getAuthUserIdFromRequest };
 
 type ProductRow = {
   id: string;
@@ -39,7 +38,28 @@ type ProductRow = {
   brand: { name: string } | null;
 };
 
-type CartLineRow = { product_id: string; qty: number; price_at_add: number };
+type VariantRow = {
+  id: string;
+  product_id: string;
+  price: number | null;
+  mrp: number | null;
+  stock: number;
+  images: string[];
+  attributes: Record<string, string>;
+};
+
+async function fetchVariants(ids: string[]): Promise<Map<string, VariantRow>> {
+  if (ids.length === 0) return new Map();
+  const sb = await supabaseServer();
+  const { data, error } = await sb
+    .from("product_variants")
+    .select("id, product_id, price, mrp, stock, images, attributes")
+    .in("id", ids);
+  if (error) throw error;
+  return new Map(((data ?? []) as VariantRow[]).map(v => [v.id, v]));
+}
+
+type CartLineRow = { product_id: string; variant_id: string | null; qty: number; price_at_add: number };
 
 async function readUserCart(userId: string): Promise<{ cartId: string | null; lines: CartLineRow[]; couponCode: string | null }> {
   const sb = await supabaseServer();
@@ -51,7 +71,7 @@ async function readUserCart(userId: string): Promise<{ cartId: string | null; li
   if (!cart) return { cartId: null, lines: [], couponCode: null };
   const { data, error } = await sb
     .from("cart_items")
-    .select("product_id, qty, price_at_add")
+    .select("product_id, variant_id, qty, price_at_add")
     .eq("cart_id", cart.id);
   if (error) throw error;
   return {
@@ -79,10 +99,9 @@ async function fetchProducts(ids: string[]): Promise<Map<string, ProductRow>> {
 // Revalidates the cart against products at checkout time.
 // Returns the *current* server-priced totals (incl. applied coupon) plus
 // a per-line issue list. The PRD §14.2 trust boundary check.
-export type BuyNowInput = { productId: string; qty: number; couponCode?: string | null };
+export type BuyNowInput = { productId: string; variantId?: string | null; qty: number; couponCode?: string | null };
 
-export async function revalidateForCheckout(buyNow?: BuyNowInput): Promise<CheckoutRevalidation> {
-  const userId = await getAuthUserId();
+export async function revalidateForCheckout(userId: string | null, buyNow?: BuyNowInput): Promise<CheckoutRevalidation> {
   if (!userId) {
     return {
       valid: false,
@@ -105,6 +124,7 @@ export async function revalidateForCheckout(buyNow?: BuyNowInput): Promise<Check
   }
 
   const productMap = await fetchProducts(lines.map(l => l.product_id));
+  const variantMap = await fetchVariants(lines.map(l => l.variant_id).filter((v): v is string => !!v));
   const issues: RevalidationIssue[] = [];
   const items: OrderItem[] = [];
   let valid = true;
@@ -117,27 +137,40 @@ export async function revalidateForCheckout(buyNow?: BuyNowInput): Promise<Check
       valid = false;
       continue;
     }
+    // Variant, not product, is the source of truth for price/stock once set
+    // (migration 046) — a deleted/mismatched variant is treated the same as
+    // a deleted product rather than silently falling back to the parent.
+    const variant = line.variant_id ? variantMap.get(line.variant_id) : null;
+    if (line.variant_id && (!variant || variant.product_id !== line.product_id)) {
+      issues.push({ product_id: line.product_id, kind: "unavailable", reason: "deleted" });
+      valid = false;
+      continue;
+    }
     if (product.approval_status !== "approved" || !product.visible || !product.b2c_available) {
       issues.push({ product_id: line.product_id, kind: "unavailable", reason: "unpublished" });
       valid = false;
       continue;
     }
-    if (product.stock <= 0) {
+    const price = variant ? variant.price ?? product.price : product.price;
+    const stock = variant ? variant.stock : product.stock;
+    const images = variant && variant.images.length > 0 ? variant.images : product.images;
+
+    if (stock <= 0) {
       issues.push({ product_id: line.product_id, kind: "unavailable", reason: "out_of_stock" });
       valid = false;
       continue;
     }
     let qty = line.qty;
-    if (qty > product.stock) {
-      issues.push({ product_id: line.product_id, kind: "qty_capped", available: product.stock });
-      qty = product.stock;
+    if (qty > stock) {
+      issues.push({ product_id: line.product_id, kind: "qty_capped", available: stock });
+      qty = stock;
     }
-    if (line.price_at_add !== product.price) {
+    if (line.price_at_add !== price) {
       issues.push({
         product_id: line.product_id,
         kind: "price_changed",
         old_price: line.price_at_add,
-        new_price: product.price
+        new_price: price
       });
     }
     if (product.cod_available === false) allCod = false;
@@ -147,10 +180,11 @@ export async function revalidateForCheckout(buyNow?: BuyNowInput): Promise<Check
       name: product.name,
       brand: product.brand?.name ?? null,
       condition: product.condition,
-      image: product.images[0] ?? null,
-      unit_price: product.price,
+      image: images[0] ?? null,
+      unit_price: price,
       qty,
-      line_total: product.price * qty
+      line_total: price * qty,
+      variant_attributes: variant?.attributes ?? null
     });
   }
 
@@ -200,19 +234,28 @@ async function revalidateBuyNow(userId: string, input: BuyNowInput): Promise<Che
     issues.push({ product_id: input.productId, kind: "unavailable", reason: "deleted" });
     return { valid: false, totals: empty, issues, items: [], cod_eligible: false, cod_reason: "Product is no longer available" };
   }
+  const variant = input.variantId ? (await fetchVariants([input.variantId])).get(input.variantId) : null;
+  if (input.variantId && (!variant || variant.product_id !== input.productId)) {
+    issues.push({ product_id: input.productId, kind: "unavailable", reason: "deleted" });
+    return { valid: false, totals: empty, issues, items: [], cod_eligible: false, cod_reason: "Product is no longer available" };
+  }
   if (product.approval_status !== "approved" || !product.visible || !product.b2c_available) {
     issues.push({ product_id: input.productId, kind: "unavailable", reason: "unpublished" });
     return { valid: false, totals: empty, issues, items: [], cod_eligible: false, cod_reason: "Product is no longer available" };
   }
-  if (product.stock <= 0) {
+  const price = variant ? variant.price ?? product.price : product.price;
+  const stock = variant ? variant.stock : product.stock;
+  const images = variant && variant.images.length > 0 ? variant.images : product.images;
+
+  if (stock <= 0) {
     issues.push({ product_id: input.productId, kind: "unavailable", reason: "out_of_stock" });
     return { valid: false, totals: empty, issues, items: [], cod_eligible: false, cod_reason: "Out of stock" };
   }
 
   let qty = Math.max(1, Math.floor(input.qty) || 1);
-  if (qty > product.stock) {
-    issues.push({ product_id: input.productId, kind: "qty_capped", available: product.stock });
-    qty = product.stock;
+  if (qty > stock) {
+    issues.push({ product_id: input.productId, kind: "qty_capped", available: stock });
+    qty = stock;
   }
 
   const item: OrderItem = {
@@ -220,10 +263,11 @@ async function revalidateBuyNow(userId: string, input: BuyNowInput): Promise<Che
     name: product.name,
     brand: product.brand?.name ?? null,
     condition: product.condition,
-    image: product.images[0] ?? null,
-    unit_price: product.price,
+    image: images[0] ?? null,
+    unit_price: price,
     qty,
-    line_total: product.price * qty
+    line_total: price * qty,
+    variant_attributes: variant?.attributes ?? null
   };
   const subtotal = item.line_total;
 
@@ -263,24 +307,18 @@ async function revalidateBuyNow(userId: string, input: BuyNowInput): Promise<Che
 // delegates to the `place_buy_now_order` RPC (014_buy_now.sql). The cart is
 // never read or cleared.
 export async function createBuyNowOrder(
+  userId: string | null,
   productId: string,
   qty: number,
   addressId: string,
   paymentMethod: PaymentMethod,
-  couponCode?: string | null
+  couponCode?: string | null,
+  variantId?: string | null
 ): Promise<{ ok: true; order: Order } | { ok: false; reason: string }> {
-  const userId = await getAuthUserId();
   if (!userId) return { ok: false, reason: "not_authenticated" };
 
   const address = await getAddress(userId, addressId);
   if (!address) return { ok: false, reason: "address_not_found" };
-
-  // Delivery-number verification gate. Check the phone as read at placement
-  // time (not a client flag) so editing the address after verifying can't slip
-  // an unverified number through.
-  if (!(await isPhoneVerified(userId, address.phone))) {
-    return { ok: false, reason: "phone_not_verified" };
-  }
 
   const sb = await supabaseServer();
   const { data, error } = await sb.rpc("place_buy_now_order", {
@@ -299,7 +337,8 @@ export async function createBuyNowOrder(
     },
     p_payment_method: paymentMethod,
     p_coupon_code: couponCode ?? null,
-    p_expires_in_minutes: PENDING_ORDER_TTL_MIN
+    p_expires_in_minutes: PENDING_ORDER_TTL_MIN,
+    p_variant_id: variantId ?? null
   });
 
   if (error) return { ok: false, reason: normalizeRpcError(error.message) };
@@ -316,20 +355,14 @@ export async function createBuyNowOrder(
 // re-applies the coupon, recomputes totals, decrements stock, and clears the
 // cart, all in one transaction. No oversells, no client-amount trust.
 export async function createOrderFromCart(
+  userId: string | null,
   addressId: string,
   paymentMethod: PaymentMethod
 ): Promise<{ ok: true; order: Order } | { ok: false; reason: string; issues?: RevalidationIssue[] }> {
-  const userId = await getAuthUserId();
   if (!userId) return { ok: false, reason: "not_authenticated" };
 
   const address = await getAddress(userId, addressId);
   if (!address) return { ok: false, reason: "address_not_found" };
-
-  // Delivery-number verification gate (same as buy-now). The phone is read here
-  // at placement time, so it always matches what gets snapshotted into the order.
-  if (!(await isPhoneVerified(userId, address.phone))) {
-    return { ok: false, reason: "phone_not_verified" };
-  }
 
   const { couponCode } = await readUserCart(userId);
 

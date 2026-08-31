@@ -1,5 +1,6 @@
 export type HeroSlide = {
-  image_url: string;
+  image_url: string;          // wide desktop banner (~1280×360)
+  mobile_image_url?: string;  // optional phone banner shown at 2:1; falls back to image_url
   href: string;
   alt?: string;
 };
@@ -38,12 +39,15 @@ export type ProductRowPayload = {
   tag: "refurbished" | "new-arrivals";
 };
 
-// A horizontal rail of products from a single category (Amazon/Flipkart style).
-// Self-hides when the category has no live products.
+// A horizontal rail of products (Amazon/Flipkart style), admin-configured from
+// the CMS. `category_slug` empty/omitted = all categories (e.g. a homepage
+// "New Arrivals" rail); `sort: "newest"` orders by listing date instead of
+// relevance. Self-hides when the resulting query has no live products.
 export type CategoryProductsPayload = {
   eyebrow?: string;
   title: string;
-  category_slug: string;
+  category_slug?: string;
+  sort?: "relevance" | "newest";
   view_all_href?: string;
 };
 
@@ -52,6 +56,8 @@ export type FlashSalePayload = {
   title: string;
   view_all_href?: string;
   end_date?: string; // ISO
+  countdown_label?: string; // e.g. "Ends in" or "Launching in"
+  countdown_done_label?: string; // e.g. "Sale ended" or "We're live!"
 };
 
 export type BrandSpotlightPayload = {

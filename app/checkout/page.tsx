@@ -18,12 +18,23 @@ import type {
 } from "@/features/orders/types";
 import { rupees } from "@/lib/format";
 
-type CartLineLite = { product_id: string; name: string; brand: string; condition: "new" | "refurbished"; image: string | null; unit_price: number; qty: number; line_total: number };
+type CartLineLite = {
+  product_id: string;
+  name: string;
+  brand: string;
+  condition: "new" | "refurbished";
+  image: string | null;
+  unit_price: number;
+  qty: number;
+  line_total: number;
+  variant_attributes?: Record<string, string> | null;
+};
 
 function CheckoutInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const buyNowId = searchParams.get("buy_now");
+  const buyNowVariantId = searchParams.get("variant");
   const buyNowQty = Math.max(1, Number(searchParams.get("qty")) || 1);
   const isBuyNow = !!buyNowId;
 
@@ -44,7 +55,7 @@ function CheckoutInner() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          buy_now: { product_id: buyNowId, qty: buyNowQty },
+          buy_now: { product_id: buyNowId, variant_id: buyNowVariantId, qty: buyNowQty },
           coupon_code: couponCode || null
         })
       }).then(r => r.json() as Promise<CheckoutRevalidation>);
@@ -58,7 +69,8 @@ function CheckoutInner() {
           image: i.image,
           unit_price: i.unit_price,
           qty: i.qty,
-          line_total: i.line_total
+          line_total: i.line_total,
+          variant_attributes: i.variant_attributes ?? null
         }))
       );
       if (!revalRes.cod_eligible && payment === "cod") setPayment("razorpay");
@@ -74,7 +86,7 @@ function CheckoutInner() {
     setItems(
       (cartRes.lines ?? [])
         .filter((l: { product?: unknown }) => !!l.product)
-        .map((l: { product_id: string; qty: number; line_total: number; product: { name: string; brand: string; condition: "new" | "refurbished"; image: string | null; price: number } }) => ({
+        .map((l: { product_id: string; qty: number; line_total: number; product: { name: string; brand: string; condition: "new" | "refurbished"; image: string | null; price: number; variant_attributes?: Record<string, string> | null } }) => ({
           product_id: l.product_id,
           name: l.product.name,
           brand: l.product.brand,
@@ -82,11 +94,12 @@ function CheckoutInner() {
           image: l.product.image,
           unit_price: l.product.price,
           qty: l.qty,
-          line_total: l.line_total
+          line_total: l.line_total,
+          variant_attributes: l.product.variant_attributes ?? null
         }))
     );
     if (!revalRes.cod_eligible && payment === "cod") setPayment("razorpay");
-  }, [isBuyNow, buyNowId, buyNowQty, couponCode, payment]);
+  }, [isBuyNow, buyNowId, buyNowVariantId, buyNowQty, couponCode, payment]);
 
   useEffect(() => {
     void refreshReval();
@@ -107,7 +120,8 @@ function CheckoutInner() {
         image: i.image,
         unit_price: i.unit_price,
         qty: i.qty,
-        line_total: i.line_total
+        line_total: i.line_total,
+        variant_attributes: i.variant_attributes
       })),
     [items]
   );
@@ -128,7 +142,9 @@ function CheckoutInner() {
       body: JSON.stringify({
         address_id: addressId,
         payment_method: payment,
-        ...(isBuyNow ? { buy_now: { product_id: buyNowId, qty: buyNowQty }, coupon_code: couponCode || null } : {})
+        ...(isBuyNow
+          ? { buy_now: { product_id: buyNowId, variant_id: buyNowVariantId, qty: buyNowQty }, coupon_code: couponCode || null }
+          : {})
       })
     });
     const orderData = (await orderRes.json()) as
@@ -137,11 +153,6 @@ function CheckoutInner() {
 
     if (!orderData.ok) {
       setPending(false);
-      if (orderData.reason === "phone_not_verified") {
-        setStep(2);
-        setServerError("Please verify your delivery number to place the order.");
-        return;
-      }
       if (orderData.reason === "cart_invalid" || orderData.reason === "cod_ineligible") {
         await refreshReval();
         setServerError("Some items changed — review the issues above and try again.");
@@ -252,7 +263,14 @@ function CheckoutInner() {
                   <ul className="divide-y divide-ink-100">
                     {items.map(i => (
                       <li key={i.product_id} className="flex justify-between py-2.5 text-sm">
-                        <span className="font-semibold pr-3">{i.name}</span>
+                        <span className="pr-3">
+                          <span className="font-semibold">{i.name}</span>
+                          {i.variant_attributes && (
+                            <span className="block text-[12px] text-ink-500">
+                              {Object.entries(i.variant_attributes).map(([k, v]) => `${k}: ${v}`).join(" · ")}
+                            </span>
+                          )}
+                        </span>
                         <span className="text-ink-600 shrink-0" style={{ fontVariantNumeric: "tabular-nums" }}>
                           Qty {i.qty} · {rupees(i.line_total)}
                         </span>

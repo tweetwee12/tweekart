@@ -16,8 +16,10 @@ export async function loginAs(page: Page, role: RoleKey) {
   await page.locator('input[type="email"]').fill(user.email);
   await page.locator('input[type="password"]').fill(user.password);
   await page.getByRole("button", { name: /^sign in$/i }).click();
-  // Successful sign-in routes away from /login.
-  await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 });
+  // Successful sign-in routes away from /login. Sign-in itself resolves in ~1s;
+  // the wait is the App Router RSC navigation to the role home, which only
+  // commits the URL once the destination has rendered (~20s on a slow dev box).
+  await expect(page).not.toHaveURL(/\/login/, { timeout: 45_000 });
 }
 
 export const storageStatePath = (role: RoleKey) =>

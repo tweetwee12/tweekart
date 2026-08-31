@@ -1,8 +1,9 @@
 import { CatalogProductForm } from "@/features/admin/components/CatalogProductForm";
 import { getCatalogFormOptions } from "@/features/admin/catalog";
+import { getCategoryTaxonomy } from "@/features/categories/server";
 
 export default async function NewCatalogProductPage() {
-  const { brands, categories } = await getCatalogFormOptions();
+  const [{ brands, categories }, taxonomy] = await Promise.all([getCatalogFormOptions(), getCategoryTaxonomy()]);
   return (
     <div className="space-y-5">
       <header>
@@ -11,7 +12,7 @@ export default async function NewCatalogProductPage() {
           Admin-owned. Goes live as approved &amp; active; sellers attach offers (price &amp; stock) to it.
         </p>
       </header>
-      <CatalogProductForm createUrl="/api/admin/catalog" redirectTo="/admin/catalog" brands={brands} categories={categories} />
+      <CatalogProductForm createUrl="/api/admin/catalog" redirectTo="/admin/catalog" brands={brands} categories={categories} taxonomy={taxonomy} />
     </div>
   );
 }

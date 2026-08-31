@@ -1,5 +1,17 @@
 export type Condition = "new" | "refurbished";
 
+// One attribute combination (e.g. Color=Red, Size=M) a seller listed for a
+// product — migration 046. price/mrp null means "inherit the parent product's".
+export type ProductVariant = {
+  id: string;
+  attributes: Record<string, string>;
+  sku: string | null;
+  price: number | null;
+  mrp: number | null;
+  stock: number;
+  images: string[];
+};
+
 export type Product = {
   id: string;
   slug: string;
@@ -27,6 +39,9 @@ export type Product = {
   // Only populated on the product detail fetch (getProductBySlug); listing
   // queries omit it to keep rows lean.
   description?: string | null;
+  // Same — only the detail fetch joins product_variants. Empty/absent means
+  // this product has no variants (stock/price live on the product itself).
+  variants?: ProductVariant[];
 };
 
 export type ListingFilters = {

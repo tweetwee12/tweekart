@@ -16,3 +16,7 @@ export * from "./returns";
 export * from "./reviews";
 export * from "./b2b-applications";
 export * from "./audit";
+export * from "./behavior";
+export * from "./customerMasterSheet";
+export * from "./gstRates";
+export * from "./productMasterSheet";

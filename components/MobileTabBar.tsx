@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Home, LayoutGrid, PlayCircle, User, ClipboardList, type LucideIcon } from "lucide-react";
+import { Home, LayoutGrid, Store, User, ClipboardList, type LucideIcon } from "lucide-react";
 
 // Bottom tab bar for the customer storefront on mobile only (md:hidden). Hidden
 // on the role panels and focused flows, which have their own chrome.
@@ -22,7 +22,7 @@ const TABS: Tab[] = [
     Icon: LayoutGrid,
     active: p => p.startsWith("/categories") || p.startsWith("/category")
   },
-  { href: "/videos", label: "Video", Icon: PlayCircle, active: p => p.startsWith("/videos") },
+  { href: "/sell", label: "Seller", Icon: Store, active: p => p === "/sell" },
   {
     href: "/account",
     label: "Account",

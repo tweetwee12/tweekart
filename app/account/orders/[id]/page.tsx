@@ -93,6 +93,11 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               )}
               <div className="min-w-0 flex-1">
                 <div className="font-semibold truncate">{it.name}</div>
+                {it.variant_attributes && (
+                  <div className="text-[12px] text-ink-500">
+                    {Object.entries(it.variant_attributes).map(([k, v]) => `${k}: ${v}`).join(" · ")}
+                  </div>
+                )}
                 <div className="text-[12px] text-ink-500">
                   {it.brand ? `${it.brand} · ` : ""}
                   {it.condition === "refurbished" ? "Refurbished" : "New"} · Qty {it.qty}

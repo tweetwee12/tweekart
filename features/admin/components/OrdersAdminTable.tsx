@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { rupees } from "@/lib/format";
 import { RejectionDialog } from "./RejectionDialog";
 import { DataCard, DataCardList, DataCardHeader, DataCardRow, DataCardActions } from "@/components/DataCard";
@@ -15,6 +16,7 @@ type Row = {
   placed_at: string | null;
   created_at: string;
   order_type: "b2c" | "b2b";
+  sellers: string[];
 };
 
 const B2C_STATUSES = ["placed", "confirmed", "packed", "shipped", "delivered", "cancelled"] as const;
@@ -36,6 +38,16 @@ export function OrdersAdminTable({ rows }: { rows: Row[] }) {
     setOverrideTarget(null);
     router.refresh();
   }
+
+  const sellerCell = (r: Row) => {
+    if (r.sellers.length === 0) return <span className="text-ink-400">—</span>;
+    if (r.sellers.length === 1) return <span>{r.sellers[0]}</span>;
+    return (
+      <span title={r.sellers.join(", ")}>
+        {r.sellers[0]} <span className="text-ink-500">+{r.sellers.length - 1} more</span>
+      </span>
+    );
+  };
 
   const typeBadge = (r: Row) => (
     <span className={`text-[11px] font-bold px-2 py-0.5 rounded-pill ${
@@ -77,9 +89,12 @@ export function OrdersAdminTable({ rows }: { rows: Row[] }) {
         {rows.map(r => (
           <DataCard key={`m-${r.order_type}-${r.id}`}>
             <DataCardHeader trailing={typeBadge(r)}>
-              <div className="font-mono text-[13px] text-ink-800">{r.order_no}</div>
+              <Link href={`/admin/orders/${r.id}?type=${r.order_type}`} className="font-mono text-[13px] text-orange-600 font-bold hover:text-orange-700">
+                {r.order_no}
+              </Link>
             </DataCardHeader>
             <DataCardRow label="Status"><span className="font-semibold capitalize">{r.status.replace(/_/g, " ")}</span></DataCardRow>
+            <DataCardRow label="Seller">{sellerCell(r)}</DataCardRow>
             <DataCardRow label="Payment">{r.payment_status ? `${r.payment_status} · ${r.payment_method}` : r.payment_method}</DataCardRow>
             <DataCardRow label="Total"><span className="font-bold" style={{ fontVariantNumeric: "tabular-nums" }}>{rupees(r.total)}</span></DataCardRow>
             <DataCardRow label="Placed">{r.placed_at ? new Date(r.placed_at).toLocaleDateString("en-IN") : "—"}</DataCardRow>
@@ -90,11 +105,12 @@ export function OrdersAdminTable({ rows }: { rows: Row[] }) {
 
       {/* Desktop: table */}
       <div className="hidden md:block bg-white border border-ink-200 rounded-xl overflow-x-auto">
-      <table className="w-full min-w-[640px] text-sm">
+      <table className="w-full min-w-[820px] text-sm">
         <thead className="bg-ink-100 text-[12px] uppercase tracking-wider text-ink-600">
           <tr>
             <th className="text-left px-4 py-2.5">Order</th>
             <th className="text-left px-4 py-2.5">Type</th>
+            <th className="text-left px-4 py-2.5">Seller</th>
             <th className="text-left px-4 py-2.5">Status</th>
             <th className="text-left px-4 py-2.5">Payment</th>
             <th className="text-right px-4 py-2.5">Total</th>
@@ -105,13 +121,18 @@ export function OrdersAdminTable({ rows }: { rows: Row[] }) {
         <tbody className="divide-y divide-ink-100">
           {rows.length === 0 && (
             <tr>
-              <td colSpan={7} className="text-center py-6 text-sm text-ink-500">No orders.</td>
+              <td colSpan={8} className="text-center py-6 text-sm text-ink-500">No orders.</td>
             </tr>
           )}
           {rows.map(r => (
               <tr key={`${r.order_type}-${r.id}`}>
-                <td className="px-4 py-3 font-mono text-[12px]">{r.order_no}</td>
+                <td className="px-4 py-3 font-mono text-[12px]">
+                  <Link href={`/admin/orders/${r.id}?type=${r.order_type}`} className="text-orange-600 font-bold hover:text-orange-700">
+                    {r.order_no}
+                  </Link>
+                </td>
                 <td className="px-4 py-3">{typeBadge(r)}</td>
+                <td className="px-4 py-3 text-[13px]">{sellerCell(r)}</td>
                 <td className="px-4 py-3 text-[13px] font-semibold capitalize">{r.status.replace(/_/g, " ")}</td>
                 <td className="px-4 py-3 text-[13px]">{r.payment_status ? `${r.payment_status} · ${r.payment_method}` : r.payment_method}</td>
                 <td className="px-4 py-3 text-right font-bold" style={{ fontVariantNumeric: "tabular-nums" }}>

@@ -20,6 +20,9 @@ export type OrderItem = {
   unit_price: number;
   qty: number;
   line_total: number;
+  // Which variant (color/size/...) was bought, if any — migration 047.
+  variant_id?: string | null;
+  variant_attributes?: Record<string, string> | null;
 };
 
 export type OrderTotals = {

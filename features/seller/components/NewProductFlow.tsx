@@ -2,18 +2,19 @@
 import { useState } from "react";
 import { LayoutGrid, FilePlus2 } from "lucide-react";
 import type { CatalogTemplate } from "../types";
+import type { MainCategory } from "@/features/categories/taxonomy";
 import { ProductForm } from "./ProductForm";
 import { TemplatePicker } from "./TemplatePicker";
 
 type Step = "choose" | "pick" | "form";
 type RefOption = { slug: string; name: string };
 
-export function NewProductFlow({ brands, categories }: { brands: RefOption[]; categories: RefOption[] }) {
+export function NewProductFlow({ brands, categories, taxonomy }: { brands: RefOption[]; categories: RefOption[]; taxonomy: MainCategory[] }) {
   const [step, setStep] = useState<Step>("choose");
   const [template, setTemplate] = useState<CatalogTemplate | undefined>(undefined);
 
   if (step === "form") {
-    return <ProductForm template={template} brands={brands} categories={categories} />;
+    return <ProductForm template={template} brands={brands} categories={categories} taxonomy={taxonomy} />;
   }
 
   if (step === "pick") {

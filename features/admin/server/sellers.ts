@@ -30,11 +30,25 @@ export async function listAdminSellers() {
   }));
 }
 
+// Next sequential seller_code ('TK001', 'TK002', …), used when a seller
+// application is approved (see the applications decide route). Scans all
+// existing codes rather than ordering by seller_code text — text order
+// breaks once codes cross a digit boundary (e.g. 'TK1000' < 'TK999').
+export async function generateNextSellerCode(): Promise<string> {
+  const sb = await supabaseServer();
+  const { data } = await sb.from("sellers").select("seller_code").not("seller_code", "is", null);
+  const max = (data ?? []).reduce((m, r) => {
+    const match = /^TK(\d+)$/.exec(r.seller_code as string);
+    return match ? Math.max(m, parseInt(match[1], 10)) : m;
+  }, 0);
+  return `TK${String(max + 1).padStart(3, "0")}`;
+}
+
 export async function listSellerApplications(status: "pending" | "approved" | "rejected" | "all") {
   const sb = await supabaseServer();
   let q = sb
     .from("seller_applications")
-    .select("id, user_id, business_name, contact_phone, gst_number, pickup_address, reason, status, rejection_reason, reviewed_at, created_at")
+    .select("id, user_id, business_name, contact_phone, contact_email, gst_number, pickup_address, reason, status, rejection_reason, reviewed_at, created_at")
     .order("created_at", { ascending: false });
   if (status !== "all") q = q.eq("status", status);
   const { data, error } = await q;

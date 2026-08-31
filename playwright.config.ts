@@ -2,7 +2,8 @@ import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./tests/e2e",
-  timeout: 30_000,
+  // Must exceed the sign-in helper's 45s navigation wait (see helpers/auth.ts).
+  timeout: 90_000,
   fullyParallel: true,
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? "github" : "list",
@@ -14,7 +15,10 @@ export default defineConfig({
   projects: [
     {
       name: "setup",
-      testMatch: /auth\.setup\.ts/
+      testMatch: /auth\.setup\.ts/,
+      // Serial: five parallel logins each trigger an RSC render of a different
+      // role home, and the contention pushes the slowest past its nav timeout.
+      fullyParallel: false
     },
     {
       name: "chromium",
@@ -31,6 +35,8 @@ export default defineConfig({
     command: "npm run dev",
     url: "http://localhost:3000",
     reuseExistingServer: true,
-    timeout: 120_000
+    // The probe hits "/", so this must cover a cold Turbopack compile of the
+    // homepage (~200s on a slow machine), not just dev-server boot (~25s).
+    timeout: 300_000
   }
 });

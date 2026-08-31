@@ -4,12 +4,13 @@ import { CmsSectionManager } from "@/features/admin/components/CmsSectionManager
 import { CategoryRailsManager } from "@/features/admin/components/CategoryRailsManager";
 import { CategoryStripManager } from "@/features/admin/components/CategoryStripManager";
 import { HeroSlidesManager } from "@/features/admin/components/HeroSlidesManager";
+import { PromoBannerManager } from "@/features/admin/components/PromoBannerManager";
 import { B2BPromoManager } from "@/features/admin/components/B2BPromoManager";
 import { CategoryTaxonomyManager } from "@/features/admin/components/CategoryTaxonomyManager";
 import { B2B_PROMO_KIND } from "@/features/b2b/promo";
 import { CATEGORY_SURFACE, CATEGORY_TAXONOMY_KIND } from "@/features/categories/taxonomy";
 import type { CategoryTaxonomyPayload } from "@/features/categories/taxonomy";
-import type { HeroPayload, CategoryCardsPayload, B2BPromoPayload } from "@/features/cms/types";
+import type { HeroPayload, CategoryCardsPayload, B2BPromoPayload, DualBannerPayload } from "@/features/cms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +33,10 @@ export default async function AdminCmsPage() {
   const strip = homeSections.find(s => s.kind === "category_strip") as
     | { id: string; payload: CategoryCardsPayload }
     | undefined;
+  const promos = homeSections.filter(s => s.kind === "dual_banner") as {
+    id: string;
+    payload: DualBannerPayload;
+  }[];
   const rails = homeSections.filter(s => s.kind === "category_products") as Parameters<
     typeof CategoryRailsManager
   >[0]["initial"];
@@ -45,7 +50,19 @@ export default async function AdminCmsPage() {
         </p>
       </header>
       <HeroSlidesManager sectionId={hero?.id ?? null} payload={hero?.payload ?? {}} />
-      <CategoryStripManager sectionId={strip?.id ?? null} payload={strip?.payload ?? { cards: [] }} />
+      {promos.length === 0 ? (
+        <PromoBannerManager sectionId={null} payload={{ banners: [] }} />
+      ) : (
+        promos.map((p, i) => (
+          <PromoBannerManager
+            key={p.id}
+            sectionId={p.id}
+            payload={p.payload}
+            label={promos.length > 1 ? `Promo banner slider #${i + 1}` : undefined}
+          />
+        ))
+      )}
+      <CategoryStripManager sectionId={strip?.id ?? null} payload={strip?.payload ?? { cards: [] }} categories={categories} />
       <CategoryRailsManager initial={rails} categories={categories} />
       <CmsSectionManager
         surface="home"

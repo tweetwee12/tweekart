@@ -159,14 +159,14 @@ function B2BAuthPanel() {
       return;
     }
     setOtpSent(true);
-    setNotice(`We sent a 6-digit code to ${email}. Check spam if you don't see it.`);
+    setNotice(`We sent a verification code to ${email}. Check spam if you don't see it.`);
   }
 
   async function verifyOtp(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     if (otp.length < 6) {
-      setError("Enter the 6-digit code from the email.");
+      setError("Enter the verification code from the email.");
       return;
     }
     setPending(true);
@@ -370,7 +370,7 @@ function B2BAuthPanel() {
                   disabled={pending}
                   className="w-full h-12 rounded-md bg-orange-500 text-white font-semibold shadow-orange hover:bg-orange-600 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed transition-[background-color,transform] duration-150"
                 >
-                  {pending ? "Sending…" : "Send 6-digit code"}
+                  {pending ? "Sending…" : "Send verification code"}
                 </button>
               </form>
             )}
@@ -378,18 +378,17 @@ function B2BAuthPanel() {
             {method === "otp" && otpSent && (
               <form onSubmit={verifyOtp} className="space-y-3.5">
                 <div>
-                  <label className="text-[13px] font-semibold text-ink-700 block mb-1">6-digit code</label>
+                  <label className="text-[13px] font-semibold text-ink-700 block mb-1">Verification code</label>
                   <input
                     type="text"
                     required
                     inputMode="numeric"
-                    maxLength={6}
-                    pattern="[0-9]{6}"
+                    maxLength={10}
                     value={otp}
-                    onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 10))}
                     autoComplete="one-time-code"
                     className="w-full h-12 px-3.5 rounded-md border border-ink-300 text-center text-2xl tracking-[0.4em] font-mono text-navy-800 outline-none focus:border-orange-500 transition-colors"
-                    placeholder="••••••"
+                    placeholder="Code from email"
                   />
                 </div>
                 <button

@@ -1,22 +1,22 @@
 import { NextResponse } from "next/server";
-import { supabaseServer } from "@/lib/supabase/server";
+import { supabaseAdmin } from "@/lib/supabase/admin";
+import { getAuthUserIdFromRequest } from "@/features/cart/server";
 
-export async function GET() {
-  const sb = await supabaseServer();
-  const { data: { user } } = await sb.auth.getUser();
-  if (!user) return NextResponse.json({ isAuth: false, role: null, b2b_verified: false });
+export async function GET(req: Request) {
+  const userId = await getAuthUserIdFromRequest(req);
+  if (!userId) return NextResponse.json({ isAuth: false, role: null, b2b_verified: false });
 
-  const { data: profile } = await sb
-    .from("user_profiles")
-    .select("role, status, b2b_verified")
-    .eq("user_id", user.id)
-    .maybeSingle();
+  const sb = supabaseAdmin();
+  const [{ data: profile }, { data: userRes }] = await Promise.all([
+    sb.from("user_profiles").select("role, status, b2b_verified").eq("user_id", userId).maybeSingle(),
+    sb.auth.admin.getUserById(userId)
+  ]);
 
   return NextResponse.json({
     isAuth: true,
     role: profile?.role ?? "customer",
     status: profile?.status ?? "active",
     b2b_verified: !!profile?.b2b_verified,
-    email: user.email ?? null
+    email: userRes?.user?.email ?? null
   });
 }

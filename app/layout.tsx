@@ -1,5 +1,5 @@
 import "./globals.css";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { GoogleAnalytics } from "@next/third-parties/google";
 import { PageTracker } from "@/features/analytics/PageTracker";
 import { MobileTabBar } from "@/components/MobileTabBar";
@@ -14,11 +14,11 @@ const GA_ID = process.env.NEXT_PUBLIC_GA_ID;
 const GOOGLE_SITE_VERIFICATION = process.env.GOOGLE_SITE_VERIFICATION;
 
 const DESCRIPTION =
-  "India's marketplace for new and refurbished electronics — laptops, phones, and audio. Tested, certified, warrantied, with easy returns and cash on delivery.";
+  "India's online shopping platform — get all your favorite products in one place: mobiles, electronics, appliances, home, fashion, groceries and more. Certified quality, easy returns, and cash on delivery.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: { default: "Tweekart — Refurbished electronics, certified", template: "%s · Tweekart" },
+  title: { default: "Tweekart — Online Shopping Platform For You And Your Family", template: "%s · Tweekart" },
   description: DESCRIPTION,
   applicationName: SITE_NAME,
   alternates: { canonical: "/" },
@@ -33,10 +33,17 @@ export const metadata: Metadata = {
     siteName: SITE_NAME,
     locale: "en_IN",
     url: SITE_URL,
-    title: "Tweekart — Refurbished electronics, certified",
+    title: "Tweekart — Online Shopping Platform For You And Your Family",
     description: DESCRIPTION
   },
-  twitter: { card: "summary_large_image", title: "Tweekart — Refurbished electronics, certified", description: DESCRIPTION }
+  twitter: { card: "summary_large_image", title: "Tweekart — Online Shopping Platform For You And Your Family", description: DESCRIPTION },
+  appleWebApp: { capable: true, statusBarStyle: "default", title: SITE_NAME },
+  icons: { apple: "/icons/apple-touch-icon.png" }
+};
+
+export const viewport: Viewport = {
+  themeColor: "#0E2131",
+  viewportFit: "cover"
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

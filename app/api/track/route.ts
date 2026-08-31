@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { getAuthUserId } from "@/features/cart/server";
+import { getAuthUserIdFromRequest } from "@/features/cart/server";
 
 // POST /api/track  { event_type, path, session_id?, referrer? }
 // Public, fire-and-forget traffic beacon (page_view / product_view / checkout /
@@ -19,7 +19,7 @@ export async function POST(req: Request) {
 
   const sessionId = body?.session_id ? String(body.session_id).slice(0, 64) : null;
   const referrer = body?.referrer ? String(body.referrer).slice(0, 512) : null;
-  const userId = await getAuthUserId().catch(() => null);
+  const userId = await getAuthUserIdFromRequest(req).catch(() => null);
 
   try {
     await supabaseAdmin().from("analytics_events").insert({

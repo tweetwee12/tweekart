@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase/server";
-import { confirmCodOrder, getAuthUserId } from "@/features/checkout/server";
+import { confirmCodOrder, getAuthUserIdFromRequest } from "@/features/checkout/server";
 import { COD_MAX } from "@/lib/pricing";
 
 // POST /api/payments/cod/confirm { order_id }
@@ -8,7 +8,7 @@ import { COD_MAX } from "@/lib/pricing";
 // has already been cleared by place_order) and idempotently marks the order
 // as placed.
 export async function POST(req: Request) {
-  const userId = await getAuthUserId();
+  const userId = await getAuthUserIdFromRequest(req);
   if (!userId) return NextResponse.json({ ok: false, reason: "not_authenticated" }, { status: 401 });
   const body = await req.json().catch(() => ({}));
   const orderId = String(body?.order_id ?? "");

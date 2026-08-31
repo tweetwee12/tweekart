@@ -106,7 +106,7 @@ export function CartDrawer() {
             ) : (
               <>
                 {cart.lines.map(l => (
-                  <CartLineItem key={l.product_id} line={l} />
+                  <CartLineItem key={`${l.product_id}:${l.variant_id ?? ""}`} line={l} />
                 ))}
                 <CouponInput />
               </>

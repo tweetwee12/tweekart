@@ -1,8 +1,9 @@
 import { ProductForm } from "@/features/seller/components/ProductForm";
 import { getBrandAndCategoryOptions } from "@/features/admin/reference-data";
+import { getCategoryTaxonomy } from "@/features/categories/server";
 
 export default async function NewAdminProductPage() {
-  const { brands, categories } = await getBrandAndCategoryOptions();
+  const [{ brands, categories }, taxonomy] = await Promise.all([getBrandAndCategoryOptions(), getCategoryTaxonomy()]);
   return (
     <div className="space-y-5">
       <header>
@@ -19,6 +20,7 @@ export default async function NewAdminProductPage() {
         helperText="Listed under the Tweekart Platform seller. Audit-logged on creation."
         brands={brands}
         categories={categories}
+        taxonomy={taxonomy}
         allowNewBrand
       />
     </div>

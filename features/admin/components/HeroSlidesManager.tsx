@@ -6,12 +6,17 @@ import type { HeroPayload, HeroSlide } from "@/features/cms/types";
 
 type Props = { sectionId: string | null; payload: HeroPayload };
 
+// The two uploadable image fields on a slide.
+type ImageField = "image_url" | "mobile_image_url";
+
 export function HeroSlidesManager({ sectionId, payload }: Props) {
   const router = useRouter();
   const [slides, setSlides] = useState<HeroSlide[]>(() => payload.slides ?? []);
   const [pending, setPending] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [uploadingIdx, setUploadingIdx] = useState<number | null>(null);
+  // Which image is uploading, keyed `${idx}:${field}` so the desktop and mobile
+  // uploaders on the same slide spin independently.
+  const [uploadingKey, setUploadingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   if (!sectionId) {
@@ -29,7 +34,7 @@ export function HeroSlidesManager({ sectionId, payload }: Props) {
     setSlides(prev => prev.map((s, i) => (i === idx ? { ...s, ...patch } : s)));
   }
   function add() {
-    setSlides(prev => [...prev, { image_url: "", href: "", alt: "" }]);
+    setSlides(prev => [...prev, { image_url: "", mobile_image_url: "", href: "", alt: "" }]);
   }
   function remove(idx: number) {
     setSlides(prev => prev.filter((_, i) => i !== idx));
@@ -44,9 +49,9 @@ export function HeroSlidesManager({ sectionId, payload }: Props) {
     });
   }
 
-  async function uploadImage(idx: number, file: File) {
+  async function uploadImage(idx: number, file: File, field: ImageField) {
     setError(null);
-    setUploadingIdx(idx);
+    setUploadingKey(`${idx}:${field}`);
     try {
       const presign = await fetch("/api/admin/cms/upload-url", {
         method: "POST",
@@ -66,11 +71,11 @@ export function HeroSlidesManager({ sectionId, payload }: Props) {
         setError("Upload failed. Please try again.");
         return;
       }
-      update(idx, { image_url: presign.public_url });
+      update(idx, { [field]: presign.public_url });
     } catch {
       setError("Upload failed. Please try again.");
     } finally {
-      setUploadingIdx(null);
+      setUploadingKey(null);
     }
   }
 
@@ -81,6 +86,7 @@ export function HeroSlidesManager({ sectionId, payload }: Props) {
       .filter(s => s.image_url.trim())
       .map(s => ({
         image_url: s.image_url.trim(),
+        mobile_image_url: s.mobile_image_url?.trim() || undefined,
         href: s.href.trim() || "#",
         alt: s.alt?.trim() || undefined
       }));
@@ -140,10 +146,16 @@ export function HeroSlidesManager({ sectionId, payload }: Props) {
               </button>
             </div>
 
-            <SlidePreview slide={s} idx={idx} uploading={uploadingIdx === idx} onPick={uploadImage} />
+            <ImageUploader
+              value={s.image_url}
+              alt={s.alt}
+              aspectClass="aspect-[1280/360]"
+              uploading={uploadingKey === `${idx}:image_url`}
+              onPick={file => uploadImage(idx, file, "image_url")}
+            />
 
             <div className="flex-1 min-w-0 grid gap-3">
-              <Field label="Image URL">
+              <Field label="Desktop image URL">
                 <input
                   value={s.image_url}
                   onChange={e => update(idx, { image_url: e.target.value })}
@@ -151,6 +163,31 @@ export function HeroSlidesManager({ sectionId, payload }: Props) {
                   className={input()}
                 />
               </Field>
+
+              {/* Mobile banner (2:1) — optional; falls back to the desktop image. */}
+              <div className="rounded-md border border-ink-200 bg-[var(--bg-page)] p-3">
+                <label className="text-[11px] font-bold text-ink-600 uppercase tracking-wider">Mobile banner (2:1) — optional</label>
+                <p className="text-[11px] text-ink-500 mt-0.5 mb-2">
+                  Shown on phones at a 2:1 ratio. If empty, the desktop image is used (cropped).
+                </p>
+                <div className="flex gap-3">
+                  <ImageUploader
+                    value={s.mobile_image_url ?? ""}
+                    alt={s.alt}
+                    aspectClass="aspect-[2/1]"
+                    width="w-28"
+                    uploading={uploadingKey === `${idx}:mobile_image_url`}
+                    onPick={file => uploadImage(idx, file, "mobile_image_url")}
+                  />
+                  <input
+                    value={s.mobile_image_url ?? ""}
+                    onChange={e => update(idx, { mobile_image_url: e.target.value })}
+                    placeholder="https://… or upload a phone image"
+                    className={`${input()} flex-1 self-start`}
+                  />
+                </div>
+              </div>
+
               <Field label="Links to (on click)">
                 <input
                   value={s.href}
@@ -189,24 +226,28 @@ export function HeroSlidesManager({ sectionId, payload }: Props) {
   );
 }
 
-function SlidePreview({
-  slide,
-  idx,
+function ImageUploader({
+  value,
+  alt,
+  aspectClass,
+  width = "w-44",
   uploading,
   onPick
 }: {
-  slide: HeroSlide;
-  idx: number;
+  value: string;
+  alt?: string;
+  aspectClass: string;
+  width?: string;
   uploading: boolean;
-  onPick: (idx: number, file: File) => void;
+  onPick: (file: File) => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   return (
-    <div className="shrink-0 w-44">
-      <div className="aspect-[1280/360] w-full bg-[var(--bg-page)] rounded-md overflow-hidden border border-ink-200 flex items-center justify-center">
-        {slide.image_url ? (
+    <div className={`shrink-0 ${width}`}>
+      <div className={`${aspectClass} w-full bg-white rounded-md overflow-hidden border border-ink-200 flex items-center justify-center`}>
+        {value ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={slide.image_url} alt={slide.alt ?? ""} className="w-full h-full object-cover" />
+          <img src={value} alt={alt ?? ""} className="w-full h-full object-cover" />
         ) : (
           <ImageOff size={20} strokeWidth={1.5} className="text-ink-400" />
         )}
@@ -218,7 +259,7 @@ function SlidePreview({
         className="hidden"
         onChange={e => {
           const f = e.target.files?.[0];
-          if (f) onPick(idx, f);
+          if (f) onPick(f);
           e.target.value = "";
         }}
       />

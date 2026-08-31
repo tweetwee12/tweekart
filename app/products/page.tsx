@@ -51,9 +51,9 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
     return { title: `Search results for "${q}"`, robots: { index: false, follow: true } };
   }
   const faceted = ["brand", "processor", "condition", "priceMin", "priceMax", "sort", "page"].some(k => sp[k] != null);
-  const title = "All products — laptops, phones & audio";
+  const title = "All products";
   const description =
-    "Browse all new and refurbished electronics on Tweekart — laptops, phones, and audio. Certified, warrantied, with easy returns and cash on delivery across India.";
+    "Browse all products on Tweekart — mobiles, electronics, appliances, home, fashion, groceries and more. Certified, warrantied, with easy returns and cash on delivery across India.";
   if (faceted) return { title, description, robots: { index: false, follow: true } };
   return { title, description, alternates: { canonical: "/products" } };
 }

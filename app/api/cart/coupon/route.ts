@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase/server";
-import { getAuthUserId } from "@/features/cart/server";
+import { getAuthUserIdFromRequest } from "@/features/cart/server";
 import { errorCopy, validateCoupon } from "@/features/coupons/server";
 import { buildCart } from "@/features/cart/compute";
 
@@ -14,8 +14,8 @@ async function getUserCartSubtotal(userId: string): Promise<number> {
   const sb = await supabaseServer();
   const cartId = await getUserCart(userId);
   if (!cartId) return 0;
-  const { data } = await sb.from("cart_items").select("product_id, qty, price_at_add").eq("cart_id", cartId);
-  const cart = await buildCart((data ?? []) as { product_id: string; qty: number; price_at_add: number }[]);
+  const { data } = await sb.from("cart_items").select("product_id, variant_id, qty, price_at_add").eq("cart_id", cartId);
+  const cart = await buildCart((data ?? []) as { product_id: string; variant_id: string | null; qty: number; price_at_add: number }[]);
   return cart.summary.subtotal;
 }
 
@@ -26,7 +26,7 @@ export async function POST(req: Request) {
   const code = String(body?.code ?? "");
   if (!code) return NextResponse.json({ ok: false, reason: "bad_request" }, { status: 400 });
 
-  const userId = await getAuthUserId();
+  const userId = await getAuthUserIdFromRequest(req);
   let subtotal = 0;
   let cartId: string | null = null;
 
@@ -52,8 +52,8 @@ export async function POST(req: Request) {
 }
 
 // DELETE /api/cart/coupon  — removes the stored coupon (auth) or no-op (guest).
-export async function DELETE() {
-  const userId = await getAuthUserId();
+export async function DELETE(req: Request) {
+  const userId = await getAuthUserIdFromRequest(req);
   if (userId) {
     const sb = await supabaseServer();
     const cartId = await getUserCart(userId);

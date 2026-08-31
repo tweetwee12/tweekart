@@ -3,7 +3,7 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { requireAdmin } from "@/features/admin/auth";
 import { writeAuditLog } from "@/features/admin/audit";
 
-// POST /api/admin/sellers/[id]/commission  { pct: number }
+// POST /api/admin/categories/[id]/commission  { pct: number }
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireAdmin();
   if (!auth.ok) return NextResponse.json({ ok: false }, { status: 403 });
@@ -15,16 +15,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
 
   const sb = await supabaseServer();
-  const { data: before } = await sb.from("sellers").select("commission_pct").eq("user_id", id).maybeSingle();
-  const { error } = await sb.from("sellers").update({ commission_pct: pct }).eq("user_id", id);
+  const { data: before } = await sb.from("categories").select("name, commission_pct").eq("id", id).maybeSingle();
+  if (!before) return NextResponse.json({ ok: false, reason: "not_found" }, { status: 404 });
+
+  const { error } = await sb.from("categories").update({ commission_pct: pct }).eq("id", id);
   if (error) return NextResponse.json({ ok: false, reason: error.message }, { status: 500 });
 
   await writeAuditLog({
     actor_user_id: auth.userId,
-    entity_type: "seller",
+    entity_type: "category",
     entity_id: id,
     action: "commission_set",
-    payload: { from: before?.commission_pct ?? null, to: pct }
+    payload: { category: before.name, from: before.commission_pct, to: pct }
   });
   return NextResponse.json({ ok: true });
 }

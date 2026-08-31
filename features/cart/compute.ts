@@ -3,7 +3,7 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { FREE_DELIVERY_THRESHOLD, DELIVERY_FEE } from "@/lib/pricing";
 import type { Cart, CartIssue, CartLine, Coupon, GuestLine } from "./types";
 
-type RawLine = { product_id: string; qty: number; price_at_add?: number | null };
+type RawLine = { product_id: string; variant_id?: string | null; qty: number; price_at_add?: number | null };
 
 const PRODUCT_SELECT = `
   id, slug, name, condition, price, mrp, stock,
@@ -23,6 +23,16 @@ type ProductRow = {
   approval_status: "approved" | "pending" | "rejected";
   visible: boolean;
   brand: { name: string } | null;
+};
+
+type VariantRow = {
+  id: string;
+  product_id: string;
+  attributes: Record<string, string>;
+  price: number | null;
+  mrp: number | null;
+  stock: number;
+  images: string[];
 };
 
 type BuildCartOptions = {
@@ -46,51 +56,79 @@ export async function buildCart(rawLines: RawLine[], options: BuildCartOptions =
   }
 
   const ids = Array.from(new Set(rawLines.map(l => l.product_id)));
+  const variantIds = Array.from(new Set(rawLines.map(l => l.variant_id).filter((v): v is string => !!v)));
   const sb = await supabaseServer();
-  const { data, error } = await sb.from("products").select(PRODUCT_SELECT).in("id", ids);
+  const [{ data, error }, variantRes] = await Promise.all([
+    sb.from("products").select(PRODUCT_SELECT).in("id", ids),
+    variantIds.length > 0
+      ? sb.from("product_variants").select("id, product_id, attributes, price, mrp, stock, images").in("id", variantIds)
+      : Promise.resolve({ data: [] as VariantRow[], error: null })
+  ]);
   if (error) throw error;
+  if (variantRes.error) throw variantRes.error;
   const byId = new Map<string, ProductRow>(
     ((data ?? []) as unknown as ProductRow[]).map(p => [p.id, p])
   );
+  const variantById = new Map<string, VariantRow>(
+    ((variantRes.data ?? []) as unknown as VariantRow[]).map(v => [v.id, v])
+  );
 
   const lines: CartLine[] = rawLines.map(raw => {
+    const variantId = raw.variant_id ?? null;
     const product = byId.get(raw.product_id);
     const issues: CartIssue[] = [];
     let qty = raw.qty;
 
     if (!product) {
-      return { product_id: raw.product_id, qty, line_total: 0, issues: [{ kind: "deleted" }], blocks_checkout: true };
+      return { product_id: raw.product_id, variant_id: variantId, qty, line_total: 0, issues: [{ kind: "deleted" }], blocks_checkout: true };
     }
+
+    // Variant lines: the variant (not the product) is the source of truth for
+    // price/mrp/stock/images — products.stock is just the sum of all variants
+    // once any exist (migration 046), so it's meaningless per-line here.
+    const variant = variantId ? variantById.get(variantId) : null;
+    if (variantId && (!variant || variant.product_id !== raw.product_id)) {
+      return { product_id: raw.product_id, variant_id: variantId, qty, line_total: 0, issues: [{ kind: "deleted" }], blocks_checkout: true };
+    }
+
+    const price = variant ? variant.price ?? product.price : product.price;
+    const mrp = variant ? variant.mrp ?? product.mrp : product.mrp;
+    const stock = variant ? variant.stock : product.stock;
+    const images = variant && variant.images.length > 0 ? variant.images : product.images;
+
     if (product.approval_status !== "approved" || !product.visible) {
       issues.push({ kind: "unpublished" });
     }
-    if (product.stock <= 0) {
+    if (stock <= 0) {
       issues.push({ kind: "out_of_stock" });
-    } else if (qty > product.stock) {
-      issues.push({ kind: "qty_capped", available: product.stock });
-      qty = product.stock;
+    } else if (qty > stock) {
+      issues.push({ kind: "qty_capped", available: stock });
+      qty = stock;
     }
-    if (raw.price_at_add != null && raw.price_at_add !== product.price) {
-      issues.push({ kind: "price_changed", oldPrice: raw.price_at_add, newPrice: product.price });
+    if (raw.price_at_add != null && raw.price_at_add !== price) {
+      issues.push({ kind: "price_changed", oldPrice: raw.price_at_add, newPrice: price });
     }
 
-    const blocks_checkout =
-      issues.some(i => i.kind === "deleted" || i.kind === "unpublished" || i.kind === "out_of_stock");
+    const blocks_checkout = issues.some(
+      i => i.kind === "deleted" || i.kind === "unpublished" || i.kind === "out_of_stock"
+    );
 
     return {
       product_id: raw.product_id,
+      variant_id: variantId,
       qty,
       product: {
         slug: product.slug,
         name: product.name,
         brand: product.brand?.name ?? "",
         condition: product.condition,
-        image: product.images[0] ?? null,
-        price: product.price,
-        mrp: product.mrp,
-        stock: product.stock
+        image: images[0] ?? null,
+        price,
+        mrp,
+        stock,
+        ...(variant ? { variant_attributes: variant.attributes } : {})
       },
-      line_total: blocks_checkout ? 0 : product.price * qty,
+      line_total: blocks_checkout ? 0 : price * qty,
       issues,
       blocks_checkout
     };
@@ -123,10 +161,16 @@ export async function buildCart(rawLines: RawLine[], options: BuildCartOptions =
 }
 
 export function normalizeGuestLines(lines: GuestLine[]): GuestLine[] {
-  const map = new Map<string, number>();
+  const map = new Map<string, { product_id: string; variant_id: string | null; qty: number }>();
   for (const l of lines) {
     if (!l.product_id || l.qty <= 0) continue;
-    map.set(l.product_id, (map.get(l.product_id) ?? 0) + Math.floor(l.qty));
+    const key = `${l.product_id}:${l.variant_id ?? ""}`;
+    const existing = map.get(key);
+    map.set(key, {
+      product_id: l.product_id,
+      variant_id: l.variant_id ?? null,
+      qty: (existing?.qty ?? 0) + Math.floor(l.qty)
+    });
   }
-  return Array.from(map, ([product_id, qty]) => ({ product_id, qty }));
+  return Array.from(map.values());
 }

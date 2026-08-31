@@ -12,6 +12,24 @@ export async function getAuthUserId(): Promise<string | null> {
   return data.user?.id ?? null;
 }
 
+// Bearer-token variant for native clients (no cookies available): checks
+// `Authorization: Bearer <supabase-jwt>` first, validating it against Auth
+// directly, and falls back to the cookie-based path so web behavior (and
+// every existing call site) is unchanged when the header is absent.
+export async function getAuthUserIdFromRequest(req: Request): Promise<string | null> {
+  const authHeader = req.headers.get("authorization");
+  if (authHeader?.startsWith("Bearer ")) {
+    const token = authHeader.slice("Bearer ".length).trim();
+    if (!token) return null;
+    const { createClient } = await import("@supabase/supabase-js");
+    const sb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
+    const { data, error } = await sb.auth.getUser(token);
+    if (error || !data.user) return null;
+    return data.user.id;
+  }
+  return getAuthUserId();
+}
+
 async function ensureCartId(userId: string): Promise<string> {
   const sb = await supabaseServer();
   const { data: existing } = await sb.from("carts").select("id").eq("user_id", userId).maybeSingle();
@@ -33,11 +51,11 @@ export async function readDbCart(userId: string): Promise<Cart> {
   const cartId = await ensureCartId(userId);
   const { data, error } = await sb
     .from("cart_items")
-    .select("product_id, qty, price_at_add")
+    .select("product_id, variant_id, qty, price_at_add")
     .eq("cart_id", cartId);
   if (error) throw error;
   return buildCart(
-    (data ?? []) as { product_id: string; qty: number; price_at_add: number }[],
+    (data ?? []) as { product_id: string; variant_id: string | null; qty: number; price_at_add: number }[],
     { resolveCoupon: subtotal => resolveStoredCoupon(userId, cartId, subtotal) }
   );
 }
@@ -54,41 +72,81 @@ async function fetchProductForWrite(productId: string) {
   return data;
 }
 
+// Variant-specific price/stock — the variant, not the parent product, is the
+// source of truth once a product has any (migration 046).
+async function fetchVariantForWrite(variantId: string, productId: string) {
+  const sb = await supabaseServer();
+  const { data, error } = await sb
+    .from("product_variants")
+    .select("id, product_id, price, mrp, stock")
+    .eq("id", variantId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data || data.product_id !== productId) return null;
+  return data;
+}
+
+async function productHasVariants(productId: string): Promise<boolean> {
+  const sb = await supabaseServer();
+  const { count } = await sb
+    .from("product_variants")
+    .select("id", { count: "exact", head: true })
+    .eq("product_id", productId);
+  return (count ?? 0) > 0;
+}
+
 export type AddResult =
   | { ok: true; cart: Cart }
-  | { ok: false; reason: "not_found" | "unavailable" | "out_of_stock" | "qty_capped"; available?: number };
+  | { ok: false; reason: "not_found" | "unavailable" | "out_of_stock" | "qty_capped" | "variant_required"; available?: number };
 
-export async function addToDbCart(userId: string, productId: string, qty: number): Promise<AddResult> {
+export async function addToDbCart(
+  userId: string,
+  productId: string,
+  qty: number,
+  variantId: string | null = null
+): Promise<AddResult> {
   if (qty <= 0) return { ok: false, reason: "qty_capped", available: 0 };
   const product = await fetchProductForWrite(productId);
   if (!product) return { ok: false, reason: "not_found" };
   if (product.approval_status !== "approved" || !product.visible || !product.b2c_available) {
     return { ok: false, reason: "unavailable" };
   }
-  if (product.stock <= 0) return { ok: false, reason: "out_of_stock" };
+
+  let price = product.price;
+  let stock = product.stock;
+  if (variantId) {
+    const variant = await fetchVariantForWrite(variantId, productId);
+    if (!variant) return { ok: false, reason: "not_found" };
+    price = variant.price ?? product.price;
+    stock = variant.stock;
+  } else if (await productHasVariants(productId)) {
+    return { ok: false, reason: "variant_required" };
+  }
+  if (stock <= 0) return { ok: false, reason: "out_of_stock" };
 
   const sb = await supabaseServer();
   const cartId = await ensureCartId(userId);
-  const { data: existing } = await sb
-    .from("cart_items")
-    .select("id, qty")
-    .eq("cart_id", cartId)
-    .eq("product_id", productId)
-    .maybeSingle();
+  // cart_items.variant_id has two partial unique indexes, one for null and one
+  // for not-null (migration 046) — PostgREST's .eq() never matches NULL, so
+  // the no-variant case needs .is() instead.
+  const existingQuery = sb.from("cart_items").select("id, qty").eq("cart_id", cartId).eq("product_id", productId);
+  const { data: existing } = variantId
+    ? await existingQuery.eq("variant_id", variantId).maybeSingle()
+    : await existingQuery.is("variant_id", null).maybeSingle();
 
   const desired = (existing?.qty ?? 0) + qty;
-  const finalQty = Math.min(desired, product.stock);
+  const finalQty = Math.min(desired, stock);
 
   if (existing) {
     const { error } = await sb
       .from("cart_items")
-      .update({ qty: finalQty, price_at_add: product.price })
+      .update({ qty: finalQty, price_at_add: price })
       .eq("id", existing.id);
     if (error) throw error;
   } else {
     const { error } = await sb
       .from("cart_items")
-      .insert({ cart_id: cartId, product_id: productId, qty: finalQty, price_at_add: product.price });
+      .insert({ cart_id: cartId, product_id: productId, variant_id: variantId, qty: finalQty, price_at_add: price });
     if (error) throw error;
   }
 
@@ -100,33 +158,46 @@ export async function addToDbCart(userId: string, productId: string, qty: number
   return { ok: true, cart };
 }
 
-export async function updateDbCartQty(userId: string, productId: string, qty: number): Promise<AddResult> {
+export async function updateDbCartQty(
+  userId: string,
+  productId: string,
+  qty: number,
+  variantId: string | null = null
+): Promise<AddResult> {
   const sb = await supabaseServer();
   const cartId = await ensureCartId(userId);
 
   if (qty <= 0) {
-    await sb.from("cart_items").delete().eq("cart_id", cartId).eq("product_id", productId);
+    const delQuery = sb.from("cart_items").delete().eq("cart_id", cartId).eq("product_id", productId);
+    if (variantId) await delQuery.eq("variant_id", variantId);
+    else await delQuery.is("variant_id", null);
     return { ok: true, cart: await readDbCart(userId) };
   }
 
   const product = await fetchProductForWrite(productId);
   if (!product) return { ok: false, reason: "not_found" };
-  if (qty > product.stock) return { ok: false, reason: "qty_capped", available: product.stock };
 
-  const { error } = await sb
-    .from("cart_items")
-    .update({ qty })
-    .eq("cart_id", cartId)
-    .eq("product_id", productId);
+  let stock = product.stock;
+  if (variantId) {
+    const variant = await fetchVariantForWrite(variantId, productId);
+    if (!variant) return { ok: false, reason: "not_found" };
+    stock = variant.stock;
+  }
+  if (qty > stock) return { ok: false, reason: "qty_capped", available: stock };
+
+  const updateQuery = sb.from("cart_items").update({ qty }).eq("cart_id", cartId).eq("product_id", productId);
+  const { error } = variantId ? await updateQuery.eq("variant_id", variantId) : await updateQuery.is("variant_id", null);
   if (error) throw error;
 
   return { ok: true, cart: await readDbCart(userId) };
 }
 
-export async function removeFromDbCart(userId: string, productId: string): Promise<Cart> {
+export async function removeFromDbCart(userId: string, productId: string, variantId: string | null = null): Promise<Cart> {
   const sb = await supabaseServer();
   const cartId = await ensureCartId(userId);
-  await sb.from("cart_items").delete().eq("cart_id", cartId).eq("product_id", productId);
+  const delQuery = sb.from("cart_items").delete().eq("cart_id", cartId).eq("product_id", productId);
+  if (variantId) await delQuery.eq("variant_id", variantId);
+  else await delQuery.is("variant_id", null);
   return readDbCart(userId);
 }
 
@@ -141,33 +212,45 @@ export async function clearDbCart(userId: string): Promise<Cart> {
 // Conflict policy: max(existing_qty, guest_qty), then cap by stock.
 export async function mergeGuestCart(
   userId: string,
-  guestLines: { product_id: string; qty: number }[]
+  guestLines: { product_id: string; variant_id?: string | null; qty: number }[]
 ): Promise<Cart> {
   for (const g of guestLines) {
     if (!g.product_id || g.qty <= 0) continue;
+    const variantId = g.variant_id ?? null;
     const product = await fetchProductForWrite(g.product_id);
-    if (!product || product.approval_status !== "approved" || !product.visible || !product.b2c_available || product.stock <= 0) continue;
+    if (!product || product.approval_status !== "approved" || !product.visible || !product.b2c_available) continue;
+
+    let price = product.price;
+    let stock = product.stock;
+    if (variantId) {
+      const variant = await fetchVariantForWrite(variantId, g.product_id);
+      if (!variant) continue;
+      price = variant.price ?? product.price;
+      stock = variant.stock;
+    } else if (await productHasVariants(g.product_id)) {
+      continue; // guest picked a variant product before variants existed on this device — drop the stale line
+    }
+    if (stock <= 0) continue;
 
     const sb = await supabaseServer();
     const cartId = await ensureCartId(userId);
-    const { data: existing } = await sb
-      .from("cart_items")
-      .select("id, qty")
-      .eq("cart_id", cartId)
-      .eq("product_id", g.product_id)
-      .maybeSingle();
+    const existingQuery = sb.from("cart_items").select("id, qty").eq("cart_id", cartId).eq("product_id", g.product_id);
+    const { data: existing } = variantId
+      ? await existingQuery.eq("variant_id", variantId).maybeSingle()
+      : await existingQuery.is("variant_id", null).maybeSingle();
 
     const desired = Math.max(existing?.qty ?? 0, g.qty);
-    const finalQty = Math.min(desired, product.stock);
+    const finalQty = Math.min(desired, stock);
 
     if (existing) {
-      await sb.from("cart_items").update({ qty: finalQty, price_at_add: product.price }).eq("id", existing.id);
+      await sb.from("cart_items").update({ qty: finalQty, price_at_add: price }).eq("id", existing.id);
     } else {
       await sb.from("cart_items").insert({
         cart_id: cartId,
         product_id: g.product_id,
+        variant_id: variantId,
         qty: finalQty,
-        price_at_add: product.price
+        price_at_add: price
       });
     }
   }
@@ -177,7 +260,7 @@ export async function mergeGuestCart(
 // Guest cart validation — body { lines: GuestLine[], applied_code? } returns a fully hydrated Cart.
 // Guest coupons aren't persisted server-side; the client passes the code on every call.
 export async function validateGuestCart(
-  lines: { product_id: string; qty: number }[],
+  lines: { product_id: string; variant_id?: string | null; qty: number }[],
   appliedCode?: string | null
 ): Promise<Cart> {
   if (!appliedCode) return buildCart(lines);

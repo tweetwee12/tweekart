@@ -2,13 +2,14 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Upload, ImageOff, X } from "lucide-react";
+import { Upload, ImageOff, X, Plus, ChevronLeft, ChevronRight } from "lucide-react";
 import type { CategoryCardsPayload } from "@/features/cms/types";
 
 type Card = CategoryCardsPayload["cards"][0];
-type Props = { sectionId: string | null; payload: CategoryCardsPayload };
+type CategoryOption = { slug: string; name: string };
+type Props = { sectionId: string | null; payload: CategoryCardsPayload; categories: CategoryOption[] };
 
-export function CategoryStripManager({ sectionId, payload }: Props) {
+export function CategoryStripManager({ sectionId, payload, categories }: Props) {
   const router = useRouter();
   const [cards, setCards] = useState<Card[]>(() => payload.cards ?? []);
   const [pending, setPending] = useState(false);
@@ -29,6 +30,24 @@ export function CategoryStripManager({ sectionId, payload }: Props) {
 
   function update(idx: number, patch: Partial<Card>) {
     setCards(prev => prev.map((c, i) => (i === idx ? { ...c, ...patch } : c)));
+  }
+
+  function addCard(cat: CategoryOption) {
+    setCards(prev => [...prev, { slug: cat.slug, name: cat.name, icon: "Package", href: `/category/${cat.slug}` }]);
+  }
+
+  function remove(idx: number) {
+    setCards(prev => prev.filter((_, i) => i !== idx));
+  }
+
+  function move(idx: number, dir: -1 | 1) {
+    setCards(prev => {
+      const next = [...prev];
+      const t = idx + dir;
+      if (t < 0 || t >= next.length) return prev;
+      [next[idx], next[t]] = [next[t], next[idx]];
+      return next;
+    });
   }
 
   async function uploadImage(idx: number, file: File) {
@@ -83,10 +102,10 @@ export function CategoryStripManager({ sectionId, payload }: Props) {
     <section className="bg-white border border-ink-200 rounded-xl overflow-hidden">
       <header className="px-5 py-3 border-b border-ink-100 flex items-center justify-between">
         <div>
-          <h2 className="font-display font-extrabold text-base">Category strip images</h2>
+          <h2 className="font-display font-extrabold text-base">Homepage category strip</h2>
           <p className="text-[12px] text-ink-500 mt-0.5">
-            Upload a photo for each category. If no image is set, the category icon shows instead.
-            Accepts JPEG, PNG, WebP, AVIF — max 8 MB.
+            Pick which categories show on the homepage, in this order. Upload a photo for each — if none
+            is set, the category icon shows instead. Accepts JPEG, PNG, WebP, AVIF — max 8 MB.
           </p>
         </div>
         <button
@@ -113,10 +132,122 @@ export function CategoryStripManager({ sectionId, payload }: Props) {
             uploading={uploadingIdx === idx}
             onUpload={file => uploadImage(idx, file)}
             onClear={() => update(idx, { image_url: undefined })}
+            onRemove={() => remove(idx)}
+            onMoveLeft={idx > 0 ? () => move(idx, -1) : undefined}
+            onMoveRight={idx < cards.length - 1 ? () => move(idx, 1) : undefined}
           />
         ))}
+        <AddCategoryTile categories={categories} added={cards.map(c => c.slug)} onAdd={addCard} />
       </div>
     </section>
+  );
+}
+
+function AddCategoryTile({
+  categories,
+  added,
+  onAdd
+}: {
+  categories: CategoryOption[];
+  added: string[];
+  onAdd: (cat: CategoryOption) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const available = categories.filter(c => !added.includes(c.slug));
+
+  async function createAndAdd() {
+    const name = newName.trim();
+    if (name.length < 2) {
+      setErr("Enter a category name.");
+      return;
+    }
+    setCreating(true);
+    setErr(null);
+    try {
+      const res = await fetch("/api/admin/categories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name })
+      });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok || !out.ok) {
+        setErr("Couldn't create that category. Try a different name.");
+        return;
+      }
+      onAdd(out.category);
+      setNewName("");
+      setOpen(false);
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="flex flex-col items-center justify-center gap-1.5 aspect-[4/5] rounded-xl border-2 border-dashed border-ink-200 text-ink-500 hover:border-orange-400 hover:text-orange-600"
+      >
+        <Plus size={22} strokeWidth={1.75} />
+        <span className="text-[12px] font-bold">Add category</span>
+      </button>
+    );
+  }
+
+  return (
+    <div className="aspect-[4/5] rounded-xl border border-ink-200 p-3 flex flex-col gap-2">
+      <p className="text-[11px] font-bold uppercase tracking-wider text-ink-500">Add category</p>
+      {available.length > 0 && (
+        <select
+          onChange={e => {
+            const cat = available.find(c => c.slug === e.target.value);
+            if (cat) onAdd(cat);
+            e.target.value = "";
+          }}
+          defaultValue=""
+          className="h-8 px-1.5 rounded border border-ink-200 text-[12px]"
+        >
+          <option value="" disabled>
+            Pick existing…
+          </option>
+          {available.map(c => (
+            <option key={c.slug} value={c.slug}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      )}
+      <div className="flex-1 flex flex-col justify-end gap-1.5">
+        <input
+          value={newName}
+          onChange={e => setNewName(e.target.value)}
+          placeholder="New category name"
+          className="h-8 px-2 rounded border border-ink-200 text-[12px]"
+        />
+        {err && <p className="text-[10.5px] text-danger-700">{err}</p>}
+        <div className="flex gap-1.5">
+          <button
+            type="button"
+            onClick={createAndAdd}
+            disabled={creating}
+            className="flex-1 h-8 rounded-md bg-navy-800 text-white text-[11px] font-bold disabled:opacity-50"
+          >
+            {creating ? "Adding…" : "Create + add"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="h-8 px-2 rounded-md border border-ink-200 text-[11px] font-bold text-ink-600"
+          >
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -125,11 +256,17 @@ function CardTile({
   uploading,
   onUpload,
   onClear,
+  onRemove,
+  onMoveLeft,
+  onMoveRight,
 }: {
   card: Card;
   uploading: boolean;
   onUpload: (file: File) => void;
   onClear: () => void;
+  onRemove: () => void;
+  onMoveLeft?: () => void;
+  onMoveRight?: () => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -140,6 +277,14 @@ function CardTile({
         className="relative w-full aspect-[4/5] overflow-hidden border border-ink-200 bg-orange-50 flex items-center justify-center"
         style={{ borderRadius: "9999px 9999px 14px 14px" }}
       >
+        <button
+          type="button"
+          onClick={onRemove}
+          title="Remove from homepage"
+          className="absolute top-2 left-2 z-10 w-6 h-6 rounded-full bg-white/90 border border-ink-200 flex items-center justify-center text-ink-500 hover:text-danger-700 shadow-sm"
+        >
+          <X size={12} strokeWidth={2.5} />
+        </button>
         {card.image_url ? (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -186,6 +331,27 @@ function CardTile({
       </button>
 
       <p className="text-[11px] font-semibold text-center text-ink-600 truncate px-1">{card.name}</p>
+
+      <div className="flex gap-1">
+        <button
+          type="button"
+          onClick={onMoveLeft}
+          disabled={!onMoveLeft}
+          title="Move left"
+          className="flex-1 h-6 rounded border border-ink-200 text-ink-500 hover:text-orange-600 disabled:opacity-30 flex items-center justify-center"
+        >
+          <ChevronLeft size={13} strokeWidth={2} />
+        </button>
+        <button
+          type="button"
+          onClick={onMoveRight}
+          disabled={!onMoveRight}
+          title="Move right"
+          className="flex-1 h-6 rounded border border-ink-200 text-ink-500 hover:text-orange-600 disabled:opacity-30 flex items-center justify-center"
+        >
+          <ChevronRight size={13} strokeWidth={2} />
+        </button>
+      </div>
     </div>
   );
 }

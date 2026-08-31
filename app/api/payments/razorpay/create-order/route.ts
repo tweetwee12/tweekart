@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase/server";
-import { getAuthUserId, attachRazorpayOrderId } from "@/features/checkout/server";
+import { getAuthUserIdFromRequest, attachRazorpayOrderId } from "@/features/checkout/server";
 import { createRazorpayOrder } from "@/lib/razorpay";
 
 // POST /api/payments/razorpay/create-order { order_id }
@@ -9,7 +9,7 @@ import { createRazorpayOrder } from "@/lib/razorpay";
 // order and it's still unpaid, return the existing one instead of minting a new
 // one (which would orphan the first and break in-flight signature checks).
 export async function POST(req: Request) {
-  const userId = await getAuthUserId();
+  const userId = await getAuthUserIdFromRequest(req);
   if (!userId) return NextResponse.json({ ok: false, reason: "not_authenticated" }, { status: 401 });
   const body = await req.json().catch(() => ({}));
   const orderId = String(body?.order_id ?? "");

@@ -13,7 +13,15 @@ function diff(endIso: string) {
   };
 }
 
-export function CountdownTimer({ endDate }: { endDate: string }) {
+export function CountdownTimer({
+  endDate,
+  label = "Ends in",
+  doneLabel = "Sale ended"
+}: {
+  endDate: string;
+  label?: string;
+  doneLabel?: string;
+}) {
   const [t, setT] = useState(() => diff(endDate));
 
   useEffect(() => {
@@ -21,7 +29,7 @@ export function CountdownTimer({ endDate }: { endDate: string }) {
     return () => clearInterval(id);
   }, [endDate]);
 
-  if (t.done) return <span className="text-sm text-ink-500 font-semibold">Sale ended</span>;
+  if (t.done) return <span className="text-sm text-ink-500 font-semibold">{doneLabel}</span>;
 
   const cell = (n: number, l: string) => (
     <span className="inline-flex flex-col items-center px-2.5 py-1 bg-navy-800 text-white rounded-md min-w-[44px]">
@@ -34,7 +42,7 @@ export function CountdownTimer({ endDate }: { endDate: string }) {
 
   return (
     <div className="inline-flex items-center gap-1.5" aria-live="polite">
-      <span className="text-[11px] font-extrabold uppercase tracking-wider text-danger-500 mr-1">Ends in</span>
+      <span className="text-[11px] font-extrabold uppercase tracking-wider text-danger-500 mr-1">{label}</span>
       {t.d > 0 && cell(t.d, "days")}
       {cell(t.h, "hrs")}
       {cell(t.m, "min")}

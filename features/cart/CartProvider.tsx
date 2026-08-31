@@ -26,9 +26,9 @@ type CartContextValue = {
   drawerOpen: boolean;
   openDrawer: () => void;
   closeDrawer: () => void;
-  add: (productId: string, qty?: number) => Promise<void>;
-  updateQty: (productId: string, qty: number) => Promise<void>;
-  remove: (productId: string) => Promise<void>;
+  add: (productId: string, qty?: number, variantId?: string | null) => Promise<void>;
+  updateQty: (productId: string, qty: number, variantId?: string | null) => Promise<void>;
+  remove: (productId: string, variantId?: string | null) => Promise<void>;
   clear: () => Promise<void>;
   refresh: () => Promise<void>;
   applyCoupon: (code: string) => Promise<{ ok: boolean; message?: string }>;
@@ -47,7 +47,7 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
   return res.json();
 }
 
-async function validateGuestCart(lines: { product_id: string; qty: number }[]): Promise<Cart> {
+async function validateGuestCart(lines: { product_id: string; variant_id: string | null; qty: number }[]): Promise<Cart> {
   return postJson<Cart>("/api/cart/validate", { lines, applied_code: readGuestCoupon() });
 }
 
@@ -91,7 +91,7 @@ export function CartProvider({ children, isAuth: isAuthProp }: { children: React
       if (!isAuth) {
         const remaining = next.lines
           .filter(l => !l.issues.some(i => i.kind === "deleted"))
-          .map(l => ({ product_id: l.product_id, qty: l.qty }));
+          .map(l => ({ product_id: l.product_id, variant_id: l.variant_id, qty: l.qty }));
         writeGuestLines(remaining);
       }
       return { ...next, lines: next.lines.filter(l => !l.issues.some(i => i.kind === "deleted")) };
@@ -133,16 +133,16 @@ export function CartProvider({ children, isAuth: isAuthProp }: { children: React
   }, [isAuth, refresh]);
 
   const add = useCallback(
-    async (productId: string, qty = 1) => {
+    async (productId: string, qty = 1, variantId: string | null = null) => {
       if (!isAuth) {
-        addGuestQty(productId, qty);
+        addGuestQty(productId, qty, variantId);
         const lines = readGuestLines();
         const data = await validateGuestCart(lines);
         setCart(reconcileDeleted(data));
         setDrawerOpen(true);
         return;
       }
-      const res = await postJson<ApiResponse>("/api/cart/add", { product_id: productId, qty });
+      const res = await postJson<ApiResponse>("/api/cart/add", { product_id: productId, variant_id: variantId, qty });
       if (res.ok) {
         setCart(reconcileDeleted(res.cart));
         setDrawerOpen(true);
@@ -161,15 +161,15 @@ export function CartProvider({ children, isAuth: isAuthProp }: { children: React
   );
 
   const updateQty = useCallback(
-    async (productId: string, qty: number) => {
+    async (productId: string, qty: number, variantId: string | null = null) => {
       if (!isAuth) {
-        setGuestQty(productId, qty);
+        setGuestQty(productId, qty, variantId);
         const lines = readGuestLines();
         const data = await validateGuestCart(lines);
         setCart(reconcileDeleted(data));
         return;
       }
-      const res = await postJson<ApiResponse>("/api/cart/update", { product_id: productId, qty });
+      const res = await postJson<ApiResponse>("/api/cart/update", { product_id: productId, variant_id: variantId, qty });
       if (res.ok) setCart(reconcileDeleted(res.cart));
       else if (res.reason === "qty_capped") {
         flash(`Only ${res.available} available`);
@@ -182,15 +182,15 @@ export function CartProvider({ children, isAuth: isAuthProp }: { children: React
   );
 
   const remove = useCallback(
-    async (productId: string) => {
+    async (productId: string, variantId: string | null = null) => {
       if (!isAuth) {
-        setGuestQty(productId, 0);
+        setGuestQty(productId, 0, variantId);
         const lines = readGuestLines();
         const data = await validateGuestCart(lines);
         setCart(reconcileDeleted(data));
         return;
       }
-      const res = await postJson<ApiResponse>("/api/cart/remove", { product_id: productId });
+      const res = await postJson<ApiResponse>("/api/cart/remove", { product_id: productId, variant_id: variantId });
       if (res.ok) setCart(reconcileDeleted(res.cart));
     },
     [isAuth, reconcileDeleted]

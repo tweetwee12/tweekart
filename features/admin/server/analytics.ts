@@ -1,11 +1,13 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
+import { getAuthEmailMap } from "./_auth-users";
 
 // ----------- Traffic analytics ------------------------------------------
 
 const EVENT_TYPES = ["page_view", "product_view", "checkout", "order_success"] as const;
-type EventType = (typeof EVENT_TYPES)[number];
+export type EventType = (typeof EVENT_TYPES)[number];
 export type TrafficCounts = Record<EventType, number>;
+export { EVENT_TYPES };
 
 export type TrafficAnalytics = {
   today: TrafficCounts;
@@ -66,4 +68,51 @@ export async function getTrafficAnalytics(): Promise<TrafficAnalytics> {
   }));
 
   return { ...out, topProducts };
+}
+
+// ----------- Raw behavior log --------------------------------------------
+
+export type AdminBehaviorEvent = {
+  id: number;
+  created_at: string;
+  event_type: EventType;
+  path: string;
+  user_id: string | null;
+  user_email: string | null; // null when user_id is null (guest) OR the auth-users cache missed
+};
+
+// Most-recent tracked events, one row per event — the raw counterpart to the
+// aggregated counts above. Emails come from the same cached auth.users
+// snapshot the Users/Returns/Audit admin pages already share.
+export async function listBehaviorEvents(opts: {
+  eventType?: EventType | "all";
+  limit?: number;
+} = {}): Promise<AdminBehaviorEvent[]> {
+  const sb = await supabaseServer();
+  let q = sb
+    .from("analytics_events")
+    .select("id, event_type, path, user_id, created_at")
+    .order("created_at", { ascending: false })
+    .limit(Math.min(opts.limit ?? 200, 500));
+  if (opts.eventType && opts.eventType !== "all") q = q.eq("event_type", opts.eventType);
+  const { data, error } = await q;
+  if (error) throw error;
+
+  const rows = (data ?? []) as Array<{
+    id: number;
+    event_type: EventType;
+    path: string;
+    user_id: string | null;
+    created_at: string;
+  }>;
+  const emailById = await getAuthEmailMap();
+
+  return rows.map(r => ({
+    id: r.id,
+    created_at: r.created_at,
+    event_type: r.event_type,
+    path: r.path,
+    user_id: r.user_id,
+    user_email: r.user_id ? emailById.get(r.user_id) ?? null : null
+  }));
 }

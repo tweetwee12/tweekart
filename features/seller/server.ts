@@ -1,19 +1,35 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
-import { resolveBrandIdBySlug } from "@/features/admin/reference-data";
+import { supabaseAdmin } from "@/lib/supabase/admin";
+import { resolveBrandIdBySlug, generateProductCode, saveProductVariants } from "@/features/admin/reference-data";
+import { validateSellerReferralCode } from "@/features/agent/server";
 import { getSellerProfile } from "./auth";
+import { LOW_STOCK_THRESHOLD, SELLER_PAGE_SIZE, validateTierLadder, listingStatusOf } from "./types";
+import { sortTiers } from "@/features/b2b/pricing";
+import type { PriceTier } from "@/features/b2b/types";
 import type {
   CatalogTemplate,
   DashboardSummary,
   EarningsRow,
+  OrderFilter,
+  Paged,
   Payout,
   ProductDraft,
+  ProductFilter,
+  SellerB2BProduct,
+  SellerInventoryFilter,
+  SellerInventoryRow,
+  SellerInventoryView,
   SellerOrder,
+  SellerOrderDetail,
   SellerOrderItem,
   SellerOrderItemLine,
   SellerOrderStatus,
+  SellerReturn,
   SellerReturnStatus,
-  SellerProduct
+  SellerProduct,
+  SellerGrowthPoint,
+  SellerGrowthReport
 } from "./types";
 
 // ----------- Dashboard ---------------------------------------------------
@@ -45,7 +61,7 @@ export async function getDashboardSummary(sellerId: string): Promise<DashboardSu
       .select("id, name, slug, stock")
       .eq("seller_id", sellerId)
       .eq("approval_status", "approved")
-      .lt("stock", 5)
+      .lt("stock", LOW_STOCK_THRESHOLD)
       .order("stock", { ascending: true })
       .limit(10),
     sb
@@ -89,22 +105,54 @@ export async function getDashboardSummary(sellerId: string): Promise<DashboardSu
 
 // ----------- Products ----------------------------------------------------
 
+const SELLER_PRODUCT_SELECT = `
+  id, slug, name, condition, price, mrp, stock, images, videos, sku, hsn_code,
+  approval_status, visible, rejection_reason, submitted_at, rejected_at,
+  category:categories(name)
+`;
+
+type ProductRow = SellerProduct & { category: { name: string } | null };
+const mapProduct = (p: ProductRow): SellerProduct => ({ ...p, category: p.category?.name ?? "" });
+
+// Full list (no pagination) — used by the /api/seller/products endpoint.
 export async function listSellerProducts(sellerId: string): Promise<SellerProduct[]> {
   const sb = await supabaseServer();
   const { data, error } = await sb
     .from("products")
-    .select(`
-      id, slug, name, condition, price, mrp, stock, images, sku, hsn_code,
-      approval_status, visible, rejection_reason, submitted_at, rejected_at,
-      category:categories(name)
-    `)
+    .select(SELLER_PRODUCT_SELECT)
     .eq("seller_id", sellerId)
     .order("created_at", { ascending: false });
   if (error) throw error;
-  return ((data ?? []) as unknown as Array<SellerProduct & { category: { name: string } | null }>).map(p => ({
-    ...p,
-    category: p.category?.name ?? ""
-  }));
+  return ((data ?? []) as unknown as ProductRow[]).map(mapProduct);
+}
+
+// Paginated + filtered list for the seller Products page. Search, status filter,
+// and paging are all pushed into the DB (no grouping to complicate it).
+export async function listSellerProductsPage(
+  sellerId: string,
+  filter: ProductFilter = {}
+): Promise<Paged<SellerProduct>> {
+  const sb = await supabaseServer();
+  const page = Math.max(1, Math.floor(filter.page ?? 1));
+  const pageSize = SELLER_PAGE_SIZE;
+  const from = (page - 1) * pageSize;
+
+  let query = sb
+    .from("products")
+    .select(SELLER_PRODUCT_SELECT, { count: "exact" })
+    .eq("seller_id", sellerId);
+
+  if (filter.status && filter.status !== "all") query = query.eq("approval_status", filter.status);
+  const term = filter.q?.trim();
+  if (term) query = query.ilike("name", `%${term}%`);
+
+  const { data, error, count } = await query
+    .order("created_at", { ascending: false })
+    .range(from, from + pageSize - 1);
+  if (error) throw error;
+
+  const rows = ((data ?? []) as unknown as ProductRow[]).map(mapProduct);
+  return { rows, total: count ?? rows.length, page, pageSize };
 }
 
 export async function getSellerProduct(sellerId: string, id: string): Promise<SellerProduct | null> {
@@ -112,7 +160,7 @@ export async function getSellerProduct(sellerId: string, id: string): Promise<Se
   const { data } = await sb
     .from("products")
     .select(`
-      id, slug, name, condition, price, mrp, stock, images, sku, hsn_code,
+      id, slug, name, condition, price, mrp, stock, images, videos, sku, hsn_code,
       approval_status, visible, rejection_reason, submitted_at, rejected_at,
       category:categories(name)
     `)
@@ -170,6 +218,7 @@ export async function createSellerProduct(sellerId: string, draft: ProductDraft)
   const price = draft.discount_price ?? draft.base_price;
   const slug = `${slugify(draft.name)}-${Math.random().toString(36).slice(2, 8)}`;
   const isB2B = draft.channel === "b2b";
+  const product_code = await generateProductCode(sellerId, cat?.id ?? null);
   const { data, error } = await sb
     .from("products")
     .insert({
@@ -179,11 +228,13 @@ export async function createSellerProduct(sellerId: string, draft: ProductDraft)
       description: draft.description,
       category_id: cat?.id ?? null,
       brand_id,
+      product_code,
       condition: draft.condition,
       price,
       mrp: draft.base_price,
       stock: draft.stock,
       images: draft.images,
+      videos: draft.videos,
       specs: draft.specs,
       sku: draft.sku ?? null,
       hsn_code: draft.hsn_code ?? null,
@@ -197,6 +248,7 @@ export async function createSellerProduct(sellerId: string, draft: ProductDraft)
     .select("id")
     .single();
   if (error || !data) throw error;
+  await saveProductVariants(data.id, draft.variants);
   return { id: data.id };
 }
 
@@ -220,6 +272,7 @@ export async function resubmitSellerProduct(sellerId: string, id: string, draft:
       mrp: draft.base_price,
       stock: draft.stock,
       images: draft.images,
+      videos: draft.videos,
       specs: draft.specs,
       sku: draft.sku ?? null,
       hsn_code: draft.hsn_code ?? null,
@@ -234,28 +287,50 @@ export async function resubmitSellerProduct(sellerId: string, id: string, draft:
     })
     .eq("id", id)
     .eq("seller_id", sellerId);
+  await saveProductVariants(id, draft.variants);
 }
 
 // ----------- Orders ------------------------------------------------------
 
-export async function listSellerOrders(sellerId: string): Promise<SellerOrder[]> {
+// Most-recent order_items scanned per seller for the order views. Orders group
+// items in-app, so pagination/search run over this window rather than the whole
+// table — see Paged.windowed. Generous enough that real sellers page freely.
+const SELLER_ORDER_WINDOW = 500;
+
+// Fetch this seller's order_items (optionally filtered by order status/date),
+// group them into per-order rows, and annotate each with buyer-return status.
+// Shared by the array, paged, and returns views. Search is applied by callers
+// on the grouped rows (it spans order_no + item names, awkward to express in
+// one PostgREST filter).
+async function groupedSellerOrders(
+  sellerId: string,
+  filter: Pick<OrderFilter, "status" | "from" | "to"> = {}
+): Promise<SellerOrder[]> {
   const sb = await supabaseServer();
-  const { data, error } = await sb
+  let query = sb
     .from("order_items")
     .select(`
-      id, qty, unit_price, line_total, name,
+      id, qty, unit_price, line_total, name, variant_attributes,
       order:orders!inner(id, order_no, status, placed_at, address_snapshot)
     `)
-    .eq("seller_id", sellerId)
+    .eq("seller_id", sellerId);
+
+  if (filter.status && filter.status !== "all") query = query.eq("orders.status", filter.status);
+  if (filter.from) query = query.gte("orders.placed_at", `${filter.from}T00:00:00`);
+  if (filter.to) query = query.lte("orders.placed_at", `${filter.to}T23:59:59.999`);
+
+  const { data, error } = await query
     .order("placed_at", { referencedTable: "orders", ascending: false })
-    .limit(200);
+    .limit(SELLER_ORDER_WINDOW);
   if (error) throw error;
+
   type Row = {
     id: string;
     qty: number;
     unit_price: number;
     line_total: number;
     name: string;
+    variant_attributes: Record<string, string> | null;
     order: {
       id: string;
       order_no: string;
@@ -276,7 +351,8 @@ export async function listSellerOrders(sellerId: string): Promise<SellerOrder[]>
       product_name: r.name,
       qty: r.qty,
       unit_price: r.unit_price,
-      line_total: r.line_total
+      line_total: r.line_total,
+      variant_attributes: r.variant_attributes ?? null
     };
     if (existing) {
       existing.items.push(line);
@@ -322,6 +398,121 @@ export async function listSellerOrders(sellerId: string): Promise<SellerOrder[]>
   );
 }
 
+// Search across order number + item names on the grouped rows.
+function applyOrderSearch(orders: SellerOrder[], q?: string): SellerOrder[] {
+  const term = q?.trim().toLowerCase();
+  if (!term) return orders;
+  return orders.filter(
+    o => o.order_no.toLowerCase().includes(term) || o.items.some(i => i.product_name.toLowerCase().includes(term))
+  );
+}
+
+// Full list (no pagination) — used by the /api/seller/orders endpoint.
+export async function listSellerOrders(sellerId: string): Promise<SellerOrder[]> {
+  return groupedSellerOrders(sellerId);
+}
+
+// Full filtered list (no pagination) — for the CSV export, which downloads every
+// matching order in the scan window, not just the current page.
+export async function listSellerOrdersFiltered(
+  sellerId: string,
+  filter: Omit<OrderFilter, "page"> = {}
+): Promise<SellerOrder[]> {
+  return applyOrderSearch(await groupedSellerOrders(sellerId, filter), filter.q);
+}
+
+// Paginated + filtered list for the seller Orders page. Status/date filters run
+// in the DB; search (order_no or item name) runs on the grouped rows.
+export async function listSellerOrdersPage(
+  sellerId: string,
+  filter: OrderFilter = {}
+): Promise<Paged<SellerOrder>> {
+  const all = await groupedSellerOrders(sellerId, filter);
+  const filtered = applyOrderSearch(all, filter.q);
+
+  const page = Math.max(1, Math.floor(filter.page ?? 1));
+  const pageSize = SELLER_PAGE_SIZE;
+  const start = (page - 1) * pageSize;
+  return {
+    rows: filtered.slice(start, start + pageSize),
+    total: filtered.length,
+    page,
+    pageSize,
+    windowed: all.length >= SELLER_ORDER_WINDOW
+  };
+}
+
+// One order's detail, scoped to the seller: null unless the order contains at
+// least one of this seller's items. Shows only this seller's lines.
+export async function getSellerOrderDetail(sellerId: string, orderId: string): Promise<SellerOrderDetail | null> {
+  const sb = await supabaseServer();
+  const { data, error } = await sb
+    .from("order_items")
+    .select(`
+      id, qty, unit_price, line_total, name, variant_attributes,
+      order:orders!inner(id, order_no, status, placed_at, delivered_at, estimated_delivery_at, address_snapshot)
+    `)
+    .eq("seller_id", sellerId)
+    .eq("order_id", orderId);
+  if (error) throw error;
+
+  type Row = {
+    id: string;
+    qty: number;
+    unit_price: number;
+    line_total: number;
+    name: string;
+    variant_attributes: Record<string, string> | null;
+    order: {
+      id: string;
+      order_no: string;
+      status: SellerOrderStatus;
+      placed_at: string;
+      delivered_at: string | null;
+      estimated_delivery_at: string | null;
+      address_snapshot: { city: string };
+    };
+  };
+  const rows = (data ?? []) as unknown as Row[];
+  if (rows.length === 0) return null;
+
+  const order = rows[0].order;
+  const items: SellerOrderItemLine[] = rows.map(r => ({
+    id: r.id,
+    product_name: r.name,
+    qty: r.qty,
+    unit_price: r.unit_price,
+    line_total: r.line_total,
+    variant_attributes: r.variant_attributes ?? null
+  }));
+
+  const { data: returns } = await sb
+    .from("returns")
+    .select("status")
+    .eq("order_id", orderId)
+    .order("created_at", { ascending: false });
+  const ret = (returns ?? []) as Array<{ status: string }>;
+  // Prefer the first non-rejected status if several exist.
+  const rstatus = ret.find(r => r.status !== "rejected")?.status ?? ret[0]?.status;
+  const return_status: SellerReturnStatus =
+    rstatus && ["requested", "approved", "received", "refunded", "rejected"].includes(rstatus)
+      ? (rstatus as SellerReturnStatus)
+      : "none";
+
+  return {
+    order_id: order.id,
+    order_no: order.order_no,
+    status: order.status,
+    buyer_city: order.address_snapshot?.city ?? "—",
+    placed_at: order.placed_at,
+    delivered_at: order.delivered_at,
+    estimated_delivery_at: order.estimated_delivery_at,
+    items,
+    total_for_seller: items.reduce((s, i) => s + i.line_total, 0),
+    return_status
+  };
+}
+
 const ALLOWED_TRANSITIONS: Record<SellerOrderItem["status"], SellerOrderItem["status"][]> = {
   placed: ["confirmed"],
   confirmed: ["packed"],
@@ -355,6 +546,261 @@ export async function transitionOrderStatus(
   return { ok: true };
 }
 
+// ----------- Returns -----------------------------------------------------
+
+// Returns raised by buyers on orders containing this seller's items. `returns`
+// has no seller_id, so scoping reuses groupedSellerOrders — which already
+// resolves "orders that are mine" and carries each order's return_status. That
+// inherits the same scan window as the Orders page.
+export async function listSellerReturns(sellerId: string): Promise<SellerReturn[]> {
+  const orders = await groupedSellerOrders(sellerId);
+  const withReturns = orders.filter(o => o.return_status !== "none");
+  if (withReturns.length === 0) return [];
+
+  const byOrderId = new Map(withReturns.map(o => [o.order_id, o]));
+  const sb = await supabaseServer();
+  const { data, error } = await sb
+    .from("returns")
+    .select("id, order_id, status, reason, refund_amount, created_at, decided_at")
+    .in("order_id", Array.from(byOrderId.keys()))
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+
+  type Row = {
+    id: string;
+    order_id: string;
+    status: Exclude<SellerReturnStatus, "none">;
+    reason: string;
+    refund_amount: number | null;
+    created_at: string;
+    decided_at: string | null;
+  };
+
+  return ((data ?? []) as Row[]).flatMap(r => {
+    const order = byOrderId.get(r.order_id);
+    if (!order) return [];
+    return [{
+      id: r.id,
+      order_id: r.order_id,
+      order_no: order.order_no,
+      status: r.status,
+      reason: r.reason,
+      refund_amount: r.refund_amount,
+      created_at: r.created_at,
+      decided_at: r.decided_at,
+      items: order.items,
+      total_for_seller: order.total_for_seller
+    }];
+  });
+}
+
+// ----------- Inventory ---------------------------------------------------
+
+// Stock-status view of the seller's catalogue, filtered/sorted for the Inventory
+// page. Tab counts (all/low/out) are computed over the category+search scope so
+// switching stock tabs doesn't change them, while category/search does. The
+// whole catalogue is fetched (inventory isn't paged); fine for a seller's set.
+export async function listSellerInventory(
+  sellerId: string,
+  filter: SellerInventoryFilter = {}
+): Promise<SellerInventoryView> {
+  const sb = await supabaseServer();
+  const { data, error } = await sb
+    .from("products")
+    .select("id, name, slug, sku, stock, price, approval_status, visible, category:categories(name)")
+    .eq("seller_id", sellerId);
+  if (error) throw error;
+
+  const all = ((data ?? []) as unknown as Array<SellerInventoryRow & { category: { name: string } | null }>).map(p => ({
+    ...p,
+    category: p.category?.name ?? ""
+  }));
+
+  const categories = Array.from(new Set(all.map(p => p.category).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+
+  // Base scope: category + search. Both count sets are computed within it.
+  const q = filter.q?.trim().toLowerCase();
+  const base = all.filter(p => {
+    if (filter.category && p.category !== filter.category) return false;
+    if (q && !(p.name.toLowerCase().includes(q) || (p.sku ?? "").toLowerCase().includes(q))) return false;
+    return true;
+  });
+
+  // Listing-status counts (primary tab row) — independent of the stock/listing tab.
+  const listingCounts = {
+    all: base.length,
+    active: base.filter(p => listingStatusOf(p) === "active").length,
+    pending: base.filter(p => listingStatusOf(p) === "pending").length,
+    rejected: base.filter(p => listingStatusOf(p) === "rejected").length,
+    hidden: base.filter(p => listingStatusOf(p) === "hidden").length
+  };
+
+  // The stock tabs nest inside the selected listing status.
+  const listing = filter.listing ?? "all";
+  const scoped = listing === "all" ? base : base.filter(p => listingStatusOf(p) === listing);
+
+  const isOut = (p: SellerInventoryRow) => p.stock === 0;
+  const isLow = (p: SellerInventoryRow) => p.stock > 0 && p.stock < LOW_STOCK_THRESHOLD;
+  const counts = {
+    all: scoped.length,
+    low: scoped.filter(isLow).length,
+    out: scoped.filter(isOut).length
+  };
+
+  const stock = filter.stock ?? "all";
+  const filtered = scoped.filter(p => (stock === "low" ? isLow(p) : stock === "out" ? isOut(p) : true));
+
+  const sort = filter.sort ?? "stock_asc";
+  const byName = (a: SellerInventoryRow, b: SellerInventoryRow) => a.name.localeCompare(b.name);
+  const rows = [...filtered].sort((a, b) => {
+    switch (sort) {
+      case "stock_desc":
+        return b.stock - a.stock || byName(a, b);
+      case "name":
+        return byName(a, b);
+      case "price_desc":
+        return b.price - a.price || byName(a, b);
+      case "stock_asc":
+      default:
+        return a.stock - b.stock || byName(a, b);
+    }
+  });
+
+  return { rows, counts, listingCounts, categories };
+}
+
+// Stock-only write. Unlike resubmitSellerProduct — which resets approval_status
+// to 'pending' and hides the listing because it changes reviewable content —
+// restocking is not a content change, so an approved product stays approved and
+// live. Checkout still re-derives stock in Postgres (place_order), so this is a
+// convenience write, never the purchasability decision.
+export async function updateSellerStock(
+  sellerId: string,
+  productId: string,
+  stock: unknown
+): Promise<{ ok: true; stock: number } | { ok: false; reason: string }> {
+  // Same rule as validateProductDraft's stock field: whole number, zero or more.
+  if (typeof stock !== "number" || !Number.isInteger(stock) || stock < 0) {
+    return { ok: false, reason: "invalid_stock" };
+  }
+  const sb = await supabaseServer();
+  // Ownership is re-checked server-side rather than trusted from the client.
+  const { data: product } = await sb
+    .from("products")
+    .select("id")
+    .eq("id", productId)
+    .eq("seller_id", sellerId)
+    .maybeSingle();
+  if (!product) return { ok: false, reason: "not_found" };
+
+  const { error } = await sb
+    .from("products")
+    .update({ stock })
+    .eq("id", productId)
+    .eq("seller_id", sellerId);
+  if (error) return { ok: false, reason: error.message };
+  return { ok: true, stock };
+}
+
+// ----------- B2B pricing tiers -------------------------------------------
+
+// The seller's B2B-available, approved products with their active tier ladders,
+// for the Pricing page.
+export async function listSellerB2BPricing(sellerId: string): Promise<SellerB2BProduct[]> {
+  const sb = await supabaseServer();
+  const { data: prods, error } = await sb
+    .from("products")
+    .select("id, name, slug, price, b2b_moq")
+    .eq("seller_id", sellerId)
+    .eq("b2b_available", true)
+    .eq("approval_status", "approved")
+    .order("name", { ascending: true });
+  if (error) throw error;
+
+  const products = (prods ?? []) as Array<{
+    id: string;
+    name: string;
+    slug: string;
+    price: number;
+    b2b_moq: number | null;
+  }>;
+  if (products.length === 0) return [];
+
+  const { data: tiersData } = await sb
+    .from("b2b_price_tiers")
+    .select("id, product_id, label, min_qty, max_qty, unit_price")
+    .in("product_id", products.map(p => p.id))
+    .eq("active", true);
+
+  const byProduct = new Map<string, Array<PriceTier & { id: string }>>();
+  for (const row of (tiersData ?? []) as Array<PriceTier & { product_id: string }>) {
+    const list = byProduct.get(row.product_id) ?? [];
+    list.push({ id: row.id, label: row.label, min_qty: row.min_qty, max_qty: row.max_qty, unit_price: row.unit_price });
+    byProduct.set(row.product_id, sortTiers(list) as Array<PriceTier & { id: string }>);
+  }
+
+  return products.map(p => ({
+    id: p.id,
+    name: p.name,
+    slug: p.slug,
+    retail_price: p.price,
+    moq: p.b2b_moq ?? 1,
+    tiers: byProduct.get(p.id) ?? []
+  }));
+}
+
+// Replace a product's entire active tier ladder in one call. Validates the whole
+// set first (see validateTierLadder), then deletes and re-inserts. Not wrapped
+// in a transaction (no RPC): a mid-write failure leaves the product with no
+// tiers, which safely blocks B2B checkout (no_matching_tier) until re-saved,
+// rather than corrupting prices. Scoped to the seller's own B2B products.
+export async function replaceSellerProductTiers(
+  sellerId: string,
+  productId: string,
+  tiers: unknown
+): Promise<{ ok: true } | { ok: false; reason: string; errors?: string[] }> {
+  const input = Array.isArray(tiers) ? tiers : [];
+  const check = validateTierLadder(input);
+  if (!check.ok) return { ok: false, reason: "invalid", errors: check.errors };
+
+  // Ownership guard on the RLS-respecting user client: the seller can only see
+  // their own product here.
+  const sb = await supabaseServer();
+  const { data: product } = await sb
+    .from("products")
+    .select("id, b2b_available")
+    .eq("id", productId)
+    .eq("seller_id", sellerId)
+    .maybeSingle();
+  if (!product) return { ok: false, reason: "not_found" };
+  if (!product.b2b_available) return { ok: false, reason: "not_b2b" };
+
+  // The tier rewrite is a privileged write (b2b_price_tiers RLS does not grant
+  // sellers insert), so run it on the service-role client — but only now that
+  // ownership + b2b eligibility are confirmed. Not transactional: validated
+  // above so the insert can't fail on our rules; a mid-write DB failure leaves
+  // the product with no tiers (blocks B2B checkout) rather than bad prices.
+  const admin = supabaseAdmin();
+  const { error: delErr } = await admin.from("b2b_price_tiers").delete().eq("product_id", productId);
+  if (delErr) return { ok: false, reason: delErr.message };
+
+  if (check.value.length > 0) {
+    const { error: insErr } = await admin.from("b2b_price_tiers").insert(
+      check.value.map(t => ({
+        product_id: productId,
+        label: t.label,
+        min_qty: t.min_qty,
+        max_qty: t.max_qty,
+        unit_price: t.unit_price,
+        active: true
+      }))
+    );
+    if (insErr) return { ok: false, reason: insErr.message };
+  }
+
+  return { ok: true };
+}
+
 // ----------- Earnings + payouts ------------------------------------------
 
 export async function getEarnings(
@@ -375,7 +821,7 @@ export async function getEarnings(
     .eq("seller_id", sellerId)
     .gte("orders.placed_at", fromIso)
     .lte("orders.placed_at", toIso)
-    .order("orders.placed_at", { ascending: false });
+    .order("placed_at", { referencedTable: "orders", ascending: false });
   if (error) throw error;
 
   type Row = {
@@ -414,6 +860,122 @@ export async function listPayouts(sellerId: string): Promise<Payout[]> {
     .order("period_end", { ascending: false });
   if (error) throw error;
   return (data ?? []) as Payout[];
+}
+
+// ----------- Growth report (Reports page) --------------------------------
+
+function pctChange(curr: number, prev: number): number | null {
+  if (prev === 0) return null; // no baseline to compare against — UI shows "New"
+  return Math.round(((curr - prev) / prev) * 1000) / 10;
+}
+
+// Revenue/orders/units/AOV for the requested [from, to] window vs the
+// equal-length window immediately before it, a daily revenue series across
+// the window, top products by revenue, and an order-status breakdown — the
+// data behind the seller Reports page. One query over the combined
+// (previous + current) window, split and reduced in JS, matching the
+// pragmatic style of getEarnings/getDashboardSummary rather than a new RPC.
+export async function getSellerGrowthReport(
+  sellerId: string,
+  fromIso: string,
+  toIso: string
+): Promise<SellerGrowthReport> {
+  const sb = await supabaseServer();
+  const from = new Date(fromIso);
+  const to = new Date(toIso);
+  const spanMs = Math.max(to.getTime() - from.getTime(), 0);
+  const prevFrom = new Date(from.getTime() - spanMs);
+
+  const { data, error } = await sb
+    .from("order_items")
+    .select("qty, line_total, net_to_seller, name, order:orders!inner(id, placed_at, status)")
+    .eq("seller_id", sellerId)
+    .gte("orders.placed_at", prevFrom.toISOString())
+    .lte("orders.placed_at", toIso);
+  if (error) throw error;
+
+  type Row = {
+    qty: number;
+    line_total: number;
+    net_to_seller: number | null;
+    name: string;
+    order: { id: string; placed_at: string; status: SellerOrderStatus } | { id: string; placed_at: string; status: SellerOrderStatus }[];
+  };
+  const rows = ((data ?? []) as unknown as Row[]).map(r => ({
+    ...r,
+    order: Array.isArray(r.order) ? r.order[0] : r.order
+  }));
+
+  const current = rows.filter(r => new Date(r.order.placed_at) >= from && new Date(r.order.placed_at) <= to);
+  const previous = rows.filter(r => new Date(r.order.placed_at) >= prevFrom && new Date(r.order.placed_at) < from);
+
+  const totals = (set: typeof rows) => {
+    const orderIds = new Set(set.map(r => r.order.id));
+    const revenue = set.reduce((s, r) => s + (r.net_to_seller ?? 0), 0);
+    const gross = set.reduce((s, r) => s + r.line_total, 0);
+    const units = set.reduce((s, r) => s + r.qty, 0);
+    const orders = orderIds.size;
+    return { revenue, gross, units, orders, aov: orders > 0 ? Math.round(gross / orders) : 0 };
+  };
+  const cur = totals(current);
+  const prev = totals(previous);
+  const kpi = (a: number, b: number) => ({ current: a, previous: b, change_pct: pctChange(a, b) });
+
+  // Daily revenue/orders series across the current window (one point per
+  // calendar day, zero-filled where there were no sales that day).
+  const dayKey = (iso: string) => iso.slice(0, 10);
+  const byDay = new Map<string, { revenue: number; orders: Set<string> }>();
+  for (const r of current) {
+    const k = dayKey(r.order.placed_at);
+    const agg = byDay.get(k) ?? { revenue: 0, orders: new Set<string>() };
+    agg.revenue += r.net_to_seller ?? 0;
+    agg.orders.add(r.order.id);
+    byDay.set(k, agg);
+  }
+  const series: SellerGrowthPoint[] = [];
+  const dayMs = 86400 * 1000;
+  const spanDays = Math.min(Math.ceil(spanMs / dayMs) + 1, 366); // hard cap — defends against a bogus huge range
+  for (let i = 0; i < spanDays; i++) {
+    const k = dayKey(new Date(from.getTime() + i * dayMs).toISOString());
+    const agg = byDay.get(k);
+    series.push({ date: k, revenue: agg?.revenue ?? 0, orders: agg?.orders.size ?? 0 });
+  }
+
+  // Top products by revenue, current window — grouped by the order_item name
+  // snapshot (stable even if the product is edited/deleted later).
+  const byProduct = new Map<string, { qty: number; revenue: number }>();
+  for (const r of current) {
+    const agg = byProduct.get(r.name) ?? { qty: 0, revenue: 0 };
+    agg.qty += r.qty;
+    agg.revenue += r.line_total;
+    byProduct.set(r.name, agg);
+  }
+  const top_products = [...byProduct.entries()]
+    .map(([name, v]) => ({ name, ...v }))
+    .sort((a, b) => b.revenue - a.revenue)
+    .slice(0, 8);
+
+  // Order-status breakdown, current window (status is per-order — dedup by
+  // order id before counting so a multi-line order isn't counted twice).
+  const statusByOrder = new Map<string, SellerOrderStatus>();
+  for (const r of current) statusByOrder.set(r.order.id, r.order.status);
+  const statusCounts = new Map<SellerOrderStatus, number>();
+  for (const s of statusByOrder.values()) statusCounts.set(s, (statusCounts.get(s) ?? 0) + 1);
+  const status_breakdown = [...statusCounts.entries()].map(([status, count]) => ({ status, count }));
+
+  return {
+    from: fromIso,
+    to: toIso,
+    kpis: {
+      revenue: kpi(cur.revenue, prev.revenue),
+      orders: kpi(cur.orders, prev.orders),
+      units: kpi(cur.units, prev.units),
+      aov: kpi(cur.aov, prev.aov)
+    },
+    series,
+    top_products,
+    status_breakdown
+  };
 }
 
 // ----------- Account & bank ---------------------------------------------
@@ -521,17 +1083,25 @@ export async function upsertSellerBankAccount(
 
 // ----------- Seller application ------------------------------------------
 
+const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export async function submitSellerApplication(
   userId: string,
   body: {
     business_name: string;
     contact_phone: string;
+    contact_email: string;
     gst_number?: string;
     pickup_address: Record<string, string>;
     reason?: string;
     referral_code?: string;
   }
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
+  if (!EMAIL_RE.test(body.contact_email.trim())) return { ok: false, reason: "invalid_email" };
+  const gst = body.gst_number?.trim().toUpperCase() ?? "";
+  if (gst.length > 0 && !GSTIN_RE.test(gst)) return { ok: false, reason: "invalid_gst" };
+
   const sb = await supabaseServer();
   // Block double-submit while a pending app exists.
   const { data: existing } = await sb
@@ -543,12 +1113,22 @@ export async function submitSellerApplication(
     .maybeSingle();
   if (existing?.status === "pending") return { ok: false, reason: "already_pending" };
 
+  // Validate the agent referral code up front (it's optional). Blocking here
+  // gives the seller immediate feedback instead of the code silently failing
+  // to attribute at admin-approval time. Reasons are prefixed `referral_` so
+  // the form can point the error at that field.
   const referral = body.referral_code?.trim().toUpperCase();
+  if (referral && referral.length > 0) {
+    const check = await validateSellerReferralCode(userId, referral);
+    if (!check.ok) return { ok: false, reason: `referral_${check.reason}` };
+  }
+
   const { error } = await sb.from("seller_applications").insert({
     user_id: userId,
     business_name: body.business_name,
     contact_phone: body.contact_phone,
-    gst_number: body.gst_number ?? null,
+    contact_email: body.contact_email.trim(),
+    gst_number: gst.length > 0 ? gst : null,
     pickup_address: body.pickup_address,
     reason: body.reason ?? null,
     referral_code: referral && referral.length > 0 ? referral : null,

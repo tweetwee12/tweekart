@@ -68,7 +68,24 @@ create table if not exists categories (
   id uuid primary key default gen_random_uuid(),
   slug text unique not null,
   name text not null,
-  icon text
+  icon text,
+  category_tag text unique,  -- short admin-assigned tag (e.g. 'GPU') for the Product master sheet (migration 036)
+  -- Platform commission for every product in this category, regardless of
+  -- seller — there is no seller-level commission (migration 044). Admin-set
+  -- via the Category commissions dashboard (/admin/categories).
+  commission_pct numeric(5,2) not null default 12.00
+);
+
+-- Admin-configurable variant attributes per category, e.g. Garments ->
+-- Color, Size. `values` is a curated list, not free text (migration 046).
+create table if not exists category_attributes (
+  id uuid primary key default gen_random_uuid(),
+  category_id uuid not null references categories(id) on delete cascade,
+  name text not null,
+  values text[] not null default '{}',
+  position int not null default 0,
+  created_at timestamptz not null default now(),
+  unique (category_id, name)
 );
 
 create table if not exists products (
@@ -82,6 +99,7 @@ create table if not exists products (
   mrp integer not null check (mrp >= 0),
   stock integer not null default 0,
   images text[] not null default '{}',
+  videos text[] not null default '{}',
   specs jsonb not null default '{}',
   processor text,
   rating_avg numeric(2,1) not null default 0,
@@ -109,6 +127,7 @@ create table if not exists products (
   sku text,                                         -- seller-facing stock keeping unit; internal only
   is_catalog_template boolean not null default false,  -- promoted by admin as a reusable template (migration 016)
   catalog_promoted_at timestamptz,                     -- when promoted; null when not a template
+  product_code text unique,                            -- seller_code + category_tag + sequence, e.g. 'TK001-GPU-001' (migration 043)
   created_at timestamptz not null default now()
 );
 
@@ -122,6 +141,45 @@ create index if not exists idx_products_seller on products (seller_id, approval_
 create index if not exists idx_products_catalog
   on products (is_catalog_template, name)
   where is_catalog_template = true;
+
+-- One row per attribute combination a seller has listed for a product (e.g.
+-- Color=Red, Size=M), each with its own image(s) and stock. price/mrp null
+-- = inherit the parent product's. variant_key is a deterministic
+-- serialization of `attributes` (sorted by name) computed in application
+-- code — jsonb equality is order-sensitive, so it can't back a unique
+-- constraint directly (migration 046).
+create table if not exists product_variants (
+  id uuid primary key default gen_random_uuid(),
+  product_id uuid not null references products(id) on delete cascade,
+  attributes jsonb not null default '{}',
+  variant_key text not null,
+  sku text,
+  price integer,
+  mrp integer,
+  stock integer not null default 0,
+  images text[] not null default '{}',
+  created_at timestamptz not null default now(),
+  unique (product_id, variant_key)
+);
+create index if not exists idx_product_variants_product on product_variants (product_id);
+
+-- Stock movement history for products.stock, populated by a trigger
+-- (log_stock_change, migration 038) rather than application code — see that
+-- migration for why. Powers the Product master sheet's Opening/Sales/Add/
+-- Closing columns via the product_stock_movement() reporting function.
+-- variant_id (migration 046) is set when the row describes a specific
+-- variant's movement rather than a non-variant product's.
+create table if not exists stock_ledger (
+  id uuid primary key default gen_random_uuid(),
+  product_id uuid not null references products(id) on delete cascade,
+  variant_id uuid references product_variants(id) on delete cascade,
+  qty_delta integer not null,
+  balance_after integer not null,
+  change_type text not null check (change_type in ('sale', 'add', 'initial')),
+  created_at timestamptz not null default now()
+);
+create index if not exists idx_stock_ledger_product on stock_ledger (product_id, created_at desc);
+create index if not exists idx_stock_ledger_variant on stock_ledger (variant_id, created_at desc) where variant_id is not null;
 
 -- =========================================================================
 -- Marketplace Phase 1: canonical catalog products + seller offers (migration 017).
@@ -273,6 +331,8 @@ create table if not exists order_items (
   id uuid primary key default gen_random_uuid(),
   order_id uuid not null references orders(id) on delete cascade,
   product_id uuid references products(id),  -- nullable: marketplace v2 (019) keys lines by offer_id
+  variant_id uuid references product_variants(id),  -- which variant was bought, if any (migration 046)
+  variant_attributes jsonb,                          -- e.g. {"Color":"Red"} snapshot (migration 047)
   -- Snapshot — product may change/delete later but the receipt is immutable.
   name text not null,
   brand text,
@@ -363,14 +423,19 @@ create table if not exists cart_items (
   id uuid primary key default gen_random_uuid(),
   cart_id uuid not null references carts(id) on delete cascade,
   product_id uuid not null references products(id) on delete cascade,
+  variant_id uuid references product_variants(id) on delete cascade,  -- migration 046
   qty integer not null check (qty > 0),
   -- Snapshot of unit price at the time of add. Lets us flag "price changed"
   -- in the cart UI without storing the full product state.
   price_at_add integer not null,
   added_at timestamptz not null default now(),
-  catalog_product_id uuid references catalog_products(id),  -- B2C marketplace (migration 017)
-  unique (cart_id, product_id)
+  catalog_product_id uuid references catalog_products(id)  -- B2C marketplace (migration 017)
 );
+-- Two partial indexes, not one plain unique(cart_id, product_id, variant_id):
+-- SQL treats every NULL as distinct, so a plain constraint wouldn't stop two
+-- rows for the same non-variant product (migration 046).
+create unique index if not exists idx_cart_items_no_variant on cart_items (cart_id, product_id) where variant_id is null;
+create unique index if not exists idx_cart_items_variant on cart_items (cart_id, product_id, variant_id) where variant_id is not null;
 
 create index if not exists idx_cart_items_cart on cart_items (cart_id);
 
@@ -390,6 +455,16 @@ create table if not exists audit_logs (
 
 create index if not exists idx_audit_entity on audit_logs (entity_type, entity_id, created_at desc);
 create index if not exists idx_audit_actor on audit_logs (actor_user_id, created_at desc);
+
+-- Admin-editable reference for the "typical GST rate" badge on the HSN
+-- picker (migration 034) — not read by checkout/invoice math.
+create table if not exists gst_rate_reference (
+  hsn_chapter text primary key,
+  label text not null,
+  rate_pct numeric(5,2) not null,
+  updated_at timestamptz not null default now(),
+  updated_by uuid
+);
 
 create table if not exists banners (
   id uuid primary key default gen_random_uuid(),
@@ -498,7 +573,8 @@ create table if not exists seller_applications (
   user_id uuid not null unique,
   business_name text not null,
   contact_phone text not null,
-  gst_number text,
+  contact_email text,                           -- required at app layer (see submitSellerApplication)
+  gst_number text,                              -- required at app layer (see submitSellerApplication)
   pickup_address jsonb not null,
   reason text,                                  -- why they want to sell
   referral_code text,                           -- optional agent referral at signup
@@ -514,6 +590,7 @@ create table if not exists sellers (
   business_name text not null,
   commission_pct numeric(5,2) not null default 12.0,    -- platform commission, admin-set
   default_payout_account_id uuid references bank_accounts(id),
+  seller_code text unique,  -- sequential short code (e.g. 'TK001'), assigned at approval (migration 036)
   created_at timestamptz not null default now()
 );
 
@@ -564,10 +641,12 @@ create table if not exists b2b_cart_items (
   id uuid primary key default gen_random_uuid(),
   cart_id uuid not null references b2b_carts(id) on delete cascade,
   product_id uuid not null references products(id) on delete cascade,
+  variant_id uuid references product_variants(id) on delete cascade,  -- migration 046
   qty integer not null check (qty > 0),
-  added_at timestamptz not null default now(),
-  unique (cart_id, product_id)
+  added_at timestamptz not null default now()
 );
+create unique index if not exists idx_b2b_cart_items_no_variant on b2b_cart_items (cart_id, product_id) where variant_id is null;
+create unique index if not exists idx_b2b_cart_items_variant on b2b_cart_items (cart_id, product_id, variant_id) where variant_id is not null;
 
 create table if not exists b2b_orders (
   id uuid primary key default gen_random_uuid(),
@@ -593,6 +672,7 @@ create table if not exists b2b_order_items (
   id uuid primary key default gen_random_uuid(),
   order_id uuid not null references b2b_orders(id) on delete cascade,
   product_id uuid not null references products(id),
+  variant_id uuid references product_variants(id),  -- migration 046
   name text not null,
   brand text,
   condition product_condition not null,
@@ -600,7 +680,13 @@ create table if not exists b2b_order_items (
   qty integer not null check (qty > 0),
   tier_label text not null,
   unit_price integer not null,           -- locked tier price the buyer agreed to
-  line_total integer not null
+  line_total integer not null,
+  -- Per-order-item commission breakdown, same model as order_items (B2C) —
+  -- one commission_pct per seller, applied to both channels (migration 037).
+  seller_id uuid,
+  commission_pct numeric(5,2),
+  commission_amount integer not null default 0,
+  net_to_seller integer not null default 0
 );
 
 create table if not exists b2b_payment_receipts (
@@ -635,7 +721,7 @@ create table if not exists returns (
   reason text not null,
   status text not null default 'requested',
     -- 'requested' | 'approved' | 'rejected' | 'received' | 'refunded'
-  refund_amount integer,                  -- paise; locked when approved/refunded
+  refund_amount integer,                  -- whole rupees (like orders.total); locked when approved/refunded
   reviewer_note text,
   created_at timestamptz not null default now(),
   decided_at timestamptz,

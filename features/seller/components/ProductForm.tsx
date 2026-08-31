@@ -1,11 +1,22 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import Image from "next/image";
-import { Upload, X, Plus } from "lucide-react";
-import type { ProductDraft, SellerProduct, CatalogTemplate } from "../types";
+import { Upload, X, Plus, Video as VideoIcon } from "lucide-react";
+import type { ProductDraft, ProductVariantDraft, SellerProduct, CatalogTemplate } from "../types";
 import { validateProductDraft } from "../types";
+import { VariantBuilder } from "./VariantBuilder";
+import { SearchableSelect } from "./SearchableSelect";
 import { imageUploadError } from "@/lib/upload-image-error";
+import { ProductImage } from "@/features/products/components/ProductImage";
+import { HsnCodeField } from "@/components/HsnCodeField";
+import type { MainCategory } from "@/features/categories/taxonomy";
+import { ELECTRONICS_PARENT_SLUG } from "@/features/categories/taxonomy";
+import {
+  MAX_PRODUCT_IMAGES,
+  MAX_PRODUCT_VIDEOS,
+  MAX_PRODUCT_IMAGE_BYTES,
+  MAX_PRODUCT_VIDEO_BYTES
+} from "@/lib/product-media";
 
 type RefOption = { slug: string; name: string };
 
@@ -22,8 +33,10 @@ type Props = {
   };
   /** Brand options for the dropdown. */
   brands: RefOption[];
-  /** Category options for the dropdown. */
+  /** Sub-category options for the dropdown (flat `categories` table — electronics only today). */
   categories: RefOption[];
+  /** Main-category taxonomy used to drive the parent-category select. */
+  taxonomy: MainCategory[];
   /** Admin-only: allow creating a brand that doesn't exist yet. Off for seller/agent. */
   allowNewBrand?: boolean;
   /** Where to POST a brand-new draft. Defaults to seller route. */
@@ -48,7 +61,7 @@ type Props = {
   adminFlags?: { cod_available: boolean; visible: boolean };
 };
 
-export function ProductForm({ existing, template, createUrl, updateUrl, redirectTo, uploadUrl, submitLabel, helperText, adminFlags, brands, categories, allowNewBrand }: Props) {
+export function ProductForm({ existing, template, createUrl, updateUrl, redirectTo, uploadUrl, submitLabel, helperText, adminFlags, brands, categories, taxonomy, allowNewBrand }: Props) {
   const router = useRouter();
   const isResubmit = !!existing;
   const targetCreateUrl = createUrl ?? "/api/seller/products";
@@ -76,29 +89,102 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
     discount_price: existing?.price && existing.price < existing.mrp ? existing.price : ("" as number | ""),
     stock: existing?.stock ?? 0,
     images: existing?.images ?? template?.images ?? [],
+    videos: existing?.videos ?? [],
     specs: existing?.specs ?? template?.specs ?? {},
     b2b_moq: existing?.b2b_moq ?? ("" as number | ""),
     sku: existing?.sku ?? "",
     hsn_code: existing?.hsn_code ?? template?.hsn_code ?? ""
   });
+  // Variants (migration 046) — only offered when the selected category has
+  // admin-configured attributes. Existing variant data isn't pre-loaded on
+  // resubmit yet; a seller resubmitting a variant listing rebuilds them here.
+  const [variants, setVariants] = useState<ProductVariantDraft[]>([]);
+  const [categoryAttributes, setCategoryAttributes] = useState<Array<{ name: string; values: string[] }>>([]);
+  const hasVariants = categoryAttributes.length > 0 && variants.length > 0;
+  const derivedStock = hasVariants ? variants.reduce((s, v) => s + (Number(v.stock) || 0), 0) : draft.stock;
   const [specRows, setSpecRows] = useState<Array<{ k: string; v: string }>>(() => {
     const seedSpecs = existing?.specs ?? template?.specs;
     return seedSpecs && Object.keys(seedSpecs).length > 0
       ? Object.entries(seedSpecs).map(([k, v]) => ({ k, v }))
       : [{ k: "", v: "" }];
   });
+
+  // Sub slug -> parent slug, from the /categories taxonomy.
+  const parentOf = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const m of taxonomy) for (const s of m.subs) map.set(s.slug, m.slug);
+    return map;
+  }, [taxonomy]);
+  const [parentSlug, setParentSlug] = useState<string>(() => {
+    const initial = existing?.category_slug ?? template?.category_slug ?? "";
+    if (!initial) return "";
+    // Every row in the flat `categories` table is electronics/PC-hardware
+    // today, even the ones not (yet) listed under the taxonomy's Electronics
+    // subs (e.g. RAM, Motherboard) — so fall back to Electronics for those.
+    return parentOf.get(initial) ?? (categories.some(c => c.slug === initial) ? ELECTRONICS_PARENT_SLUG : "");
+  });
+  const isElectronics = parentSlug === ELECTRONICS_PARENT_SLUG;
+  // Electronics shows every real product category; other parents only show the
+  // taxonomy subs that already have a matching row in `categories` (none do
+  // yet, so those selects render empty until an admin adds one).
+  const subCategoryOptions = useMemo(() => {
+    if (isElectronics) return categories;
+    const main = taxonomy.find(m => m.slug === parentSlug);
+    if (!main) return [];
+    const dbSlugs = new Set(categories.map(c => c.slug));
+    return main.subs.filter(s => dbSlugs.has(s.slug)).map(s => ({ slug: s.slug, name: s.name }));
+  }, [isElectronics, parentSlug, taxonomy, categories]);
+
+  function handleParentChange(next: string) {
+    setParentSlug(next);
+    set("category_slug", "");
+    if (next !== ELECTRONICS_PARENT_SLUG) set("condition", "new");
+  }
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadingVideo, setUploadingVideo] = useState(false);
 
   function set<K extends keyof typeof draft>(k: K, v: (typeof draft)[K]) {
     setDraft(d => ({ ...d, [k]: v }));
     setErrors(e => ({ ...e, [k]: "" }));
   }
 
+  // Which variant attributes (Color, Size, ...) the selected category
+  // offers, if any — drives whether the variant builder shows at all.
+  useEffect(() => {
+    const slug = draft.category_slug;
+    if (!slug) {
+      setCategoryAttributes([]);
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/categories/${encodeURIComponent(slug)}/attributes`)
+      .then(r => r.json())
+      .then(res => {
+        if (!cancelled) setCategoryAttributes(res.ok ? res.attributes : []);
+      })
+      .catch(() => {
+        if (!cancelled) setCategoryAttributes([]);
+      });
+    return () => { cancelled = true; };
+  }, [draft.category_slug]);
+
+  // Dropping to a category with no configured attributes clears any
+  // in-progress variants rather than silently keeping orphaned data.
+  useEffect(() => {
+    if (categoryAttributes.length === 0 && variants.length > 0) setVariants([]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [categoryAttributes]);
+
   async function uploadImage(file: File) {
-    setUploading(true);
+    if (draft.images.length >= MAX_PRODUCT_IMAGES) return;
+    if (file.size > MAX_PRODUCT_IMAGE_BYTES) {
+      setServerError(imageUploadError(400, "too_large", "image"));
+      return;
+    }
+    setUploadingImage(true);
     setServerError(null);
     try {
       const r1 = await fetch(targetUploadUrl, {
@@ -108,7 +194,7 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
       });
       const sig = await r1.json().catch(() => ({}));
       if (!sig.ok) {
-        setServerError(imageUploadError(r1.status, sig.reason));
+        setServerError(imageUploadError(r1.status, sig.reason, "image"));
         return;
       }
       // Direct PUT to R2 — fetch only rejects on network errors, so check the
@@ -123,12 +209,49 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
       setServerError("Couldn't upload image. Check your connection and try again.");
       console.error(e);
     } finally {
-      setUploading(false);
+      setUploadingImage(false);
+    }
+  }
+
+  async function uploadVideo(file: File) {
+    if (draft.videos.length >= MAX_PRODUCT_VIDEOS) return;
+    if (file.size > MAX_PRODUCT_VIDEO_BYTES) {
+      setServerError(imageUploadError(400, "too_large", "video"));
+      return;
+    }
+    setUploadingVideo(true);
+    setServerError(null);
+    try {
+      const r1 = await fetch(targetUploadUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filename: file.name, content_type: file.type, size: file.size })
+      });
+      const sig = await r1.json().catch(() => ({}));
+      if (!sig.ok) {
+        setServerError(imageUploadError(r1.status, sig.reason, "video"));
+        return;
+      }
+      const put = await fetch(sig.upload_url, { method: "PUT", headers: { "Content-Type": sig.content_type }, body: file });
+      if (!put.ok) {
+        setServerError("Upload failed. Please try again.");
+        return;
+      }
+      set("videos", [...draft.videos, sig.public_url]);
+    } catch (e) {
+      setServerError("Couldn't upload video. Check your connection and try again.");
+      console.error(e);
+    } finally {
+      setUploadingVideo(false);
     }
   }
 
   function removeImage(idx: number) {
     set("images", draft.images.filter((_, i) => i !== idx));
+  }
+
+  function removeVideo(idx: number) {
+    set("videos", draft.videos.filter((_, i) => i !== idx));
   }
 
   function syncSpecs() {
@@ -151,6 +274,12 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
       setErrors(e => ({ ...e, brand_slug: "Enter a brand name." }));
       return;
     }
+    // With variants, stock is a derived total (sum of every variant's
+    // stock). Images stay the union of whatever's uploaded in the general
+    // Images section below PLUS every variant's own photos — variants add
+    // to the gallery, they don't replace it.
+    const derivedImages = hasVariants ? Array.from(new Set([...draft.images, ...variants.flatMap(v => v.images)])) : draft.images;
+
     const payload: Partial<ProductDraft> = {
       name: draft.name,
       description: draft.description,
@@ -161,12 +290,14 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
       channel: draft.channel,
       base_price: Number(draft.base_price),
       discount_price: draft.discount_price === "" ? null : Number(draft.discount_price),
-      stock: Number(draft.stock),
-      images: draft.images,
+      stock: derivedStock,
+      images: derivedImages,
+      videos: draft.videos,
       specs,
       b2b_moq: draft.channel === "b2b" && draft.b2b_moq !== "" ? Number(draft.b2b_moq) : null,
       sku: draft.sku.trim() || null,
-      hsn_code: draft.hsn_code.trim() || null
+      hsn_code: draft.hsn_code.trim() || null,
+      variants: hasVariants ? variants : null
     };
     const v = validateProductDraft(payload);
     if (!v.ok) {
@@ -219,26 +350,44 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
             maxLength={4000}
           />
         </Field>
-        <Field label="Category" error={errors.category_slug}>
-          <select value={draft.category_slug} onChange={e => set("category_slug", e.target.value)} className={input(!!errors.category_slug)}>
-            <option value="">Select a category…</option>
-            {categories.map(c => (
-              <option key={c.slug} value={c.slug}>{c.name}</option>
+        <Field label="Parent category" error={errors.category_slug && !parentSlug ? "Required" : undefined}>
+          <select value={parentSlug} onChange={e => handleParentChange(e.target.value)} className={input(!!errors.category_slug && !parentSlug)}>
+            <option value="">Select a parent category…</option>
+            {taxonomy.map(m => (
+              <option key={m.slug} value={m.slug}>{m.name}</option>
             ))}
           </select>
         </Field>
-        <Field label="Brand (optional)" error={errors.brand_slug}>
+        <Field label="Sub-category" error={parentSlug ? errors.category_slug : undefined}>
           <select
-            value={brandChoice}
-            onChange={e => { setBrandChoice(e.target.value); setErrors(er => ({ ...er, brand_slug: "" })); }}
-            className={input(!!errors.brand_slug)}
+            value={draft.category_slug}
+            onChange={e => set("category_slug", e.target.value)}
+            className={input(!!errors.category_slug && !!parentSlug)}
+            disabled={!parentSlug || subCategoryOptions.length === 0}
           >
-            <option value="">No brand</option>
-            {brands.map(b => (
-              <option key={b.slug} value={b.slug}>{b.name}</option>
+            <option value="">
+              {!parentSlug ? "Choose a parent category first" : subCategoryOptions.length === 0 ? "No sub-categories yet" : "Select a sub-category…"}
+            </option>
+            {subCategoryOptions.map(c => (
+              <option key={c.slug} value={c.slug}>{c.name}</option>
             ))}
-            {allowNewBrand && <option value={NEW_BRAND}>+ Add new brand…</option>}
           </select>
+          {parentSlug && !isElectronics && subCategoryOptions.length === 0 && (
+            <p className="text-[11px] text-ink-500 mt-1">
+              No sub-categories are set up under this parent yet. Add one in Category Management, or choose Electronics.
+            </p>
+          )}
+        </Field>
+        <Field label="Brand (optional)" error={errors.brand_slug}>
+          <SearchableSelect
+            options={brands.map(b => ({ value: b.slug, label: b.name }))}
+            value={brandChoice}
+            onChange={v => { setBrandChoice(v); setErrors(er => ({ ...er, brand_slug: "" })); }}
+            placeholder="Search brands…"
+            emptyLabel="No brand"
+            hasError={!!errors.brand_slug}
+            extraOption={allowNewBrand ? { value: NEW_BRAND, label: "+ Add new brand…" } : undefined}
+          />
           {allowNewBrand && brandChoice === NEW_BRAND && (
             <input
               value={newBrandName}
@@ -250,12 +399,14 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
             />
           )}
         </Field>
-        <Field label="Condition" error={errors.condition}>
-          <select value={draft.condition} onChange={e => set("condition", e.target.value as "new" | "refurbished")} className={input(false)}>
-            <option value="new">New</option>
-            <option value="refurbished">Refurbished</option>
-          </select>
-        </Field>
+        {isElectronics && (
+          <Field label="Condition" error={errors.condition}>
+            <select value={draft.condition} onChange={e => set("condition", e.target.value as "new" | "refurbished")} className={input(false)}>
+              <option value="new">New</option>
+              <option value="refurbished">Refurbished</option>
+            </select>
+          </Field>
+        )}
         <Field label="SKU (optional)" error={errors.sku}>
           <input
             value={draft.sku}
@@ -265,14 +416,8 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
             maxLength={64}
           />
         </Field>
-        <Field label="HSN code (optional)" error={errors.hsn_code}>
-          <input
-            inputMode="numeric"
-            value={draft.hsn_code}
-            onChange={e => set("hsn_code", e.target.value.replace(/\D/g, "").slice(0, 8))}
-            placeholder="e.g. 84713010"
-            className={input(!!errors.hsn_code)}
-          />
+        <Field label="HSN code" error={errors.hsn_code}>
+          <HsnCodeField value={draft.hsn_code} onChange={v => set("hsn_code", v)} hasError={!!errors.hsn_code} />
         </Field>
         <Field label="Selling channel" error={errors.channel} span={2}>
           <div className="flex gap-2">
@@ -305,6 +450,18 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
         </Field>
       </Section>
 
+      {categoryAttributes.length > 0 && (
+        <Section title="Variants">
+          <VariantBuilder
+            attributes={categoryAttributes}
+            variants={variants}
+            onChange={setVariants}
+            uploadUrl={targetUploadUrl}
+            error={errors.variants}
+          />
+        </Section>
+      )}
+
       <Section title="Pricing & stock">
         <Field label="Base price (₹)" error={errors.base_price}>
           <input
@@ -324,14 +481,18 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
             className={input(!!errors.discount_price)}
           />
         </Field>
-        <Field label="Stock quantity" error={errors.stock}>
-          <input
-            type="number"
-            min={0}
-            value={draft.stock}
-            onChange={e => set("stock", Math.max(0, Number(e.target.value) || 0))}
-            className={input(!!errors.stock)}
-          />
+        <Field label={hasVariants ? "Stock quantity (sum of variants)" : "Stock quantity"} error={errors.stock}>
+          {hasVariants ? (
+            <div className={`${input(false)} flex items-center bg-ink-100 text-ink-700 font-semibold`}>{derivedStock}</div>
+          ) : (
+            <input
+              type="number"
+              min={0}
+              value={draft.stock}
+              onChange={e => set("stock", Math.max(0, Number(e.target.value) || 0))}
+              className={input(!!errors.stock)}
+            />
+          )}
         </Field>
         {draft.channel === "b2b" && (
           <Field label="B2B MOQ" error={errors.b2b_moq}>
@@ -348,10 +509,13 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
 
       <Section title="Images">
         <div className="col-span-2">
+          <p className="text-[11px] text-ink-500 -mt-2 mb-1">
+            {draft.images.length}/{MAX_PRODUCT_IMAGES} images · JPG, PNG, or WEBP, up to 2 MB each
+          </p>
           <div className="grid grid-cols-4 md:grid-cols-6 gap-3">
             {draft.images.map((url, i) => (
               <div key={url} className="relative aspect-square bg-[var(--bg-page)] rounded-md border border-ink-200 overflow-hidden">
-                <Image src={url} alt={`Image ${i + 1}`} fill className="object-contain p-2" />
+                <ProductImage src={url} alt={`Image ${i + 1}`} width={200} height={200} fill className="object-contain p-2" />
                 <button
                   type="button"
                   onClick={() => removeImage(i)}
@@ -362,24 +526,68 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
                 </button>
               </div>
             ))}
-            <label className="aspect-square border border-dashed border-ink-300 rounded-md flex items-center justify-center cursor-pointer hover:border-orange-500 text-ink-500 hover:text-orange-600">
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                className="hidden"
-                onChange={e => {
-                  const f = e.target.files?.[0];
-                  if (f) void uploadImage(f);
-                  e.currentTarget.value = "";
-                }}
-              />
-              <div className="text-center">
-                <Upload size={20} strokeWidth={1.75} className="mx-auto" />
-                <div className="text-[11px] font-bold mt-1">{uploading ? "Uploading…" : "Add image"}</div>
-              </div>
-            </label>
+            {draft.images.length < MAX_PRODUCT_IMAGES && (
+              <label className="aspect-square border border-dashed border-ink-300 rounded-md flex items-center justify-center cursor-pointer hover:border-orange-500 text-ink-500 hover:text-orange-600">
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={e => {
+                    const f = e.target.files?.[0];
+                    if (f) void uploadImage(f);
+                    e.currentTarget.value = "";
+                  }}
+                />
+                <div className="text-center">
+                  <Upload size={20} strokeWidth={1.75} className="mx-auto" />
+                  <div className="text-[11px] font-bold mt-1">{uploadingImage ? "Uploading…" : "Add image"}</div>
+                </div>
+              </label>
+            )}
           </div>
           {errors.images && <p className="text-danger-700 text-xs mt-2 font-semibold">{errors.images}</p>}
+        </div>
+      </Section>
+
+      <Section title="Videos (optional)">
+        <div className="col-span-2">
+          <p className="text-[11px] text-ink-500 -mt-2 mb-1">
+            {draft.videos.length}/{MAX_PRODUCT_VIDEOS} videos · MP4, WEBM, or MOV, up to 5 MB each
+          </p>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            {draft.videos.map((url, i) => (
+              <div key={url} className="relative aspect-square bg-[var(--bg-page)] rounded-md border border-ink-200 overflow-hidden">
+                <video src={url} controls className="w-full h-full object-contain" />
+                <button
+                  type="button"
+                  onClick={() => removeVideo(i)}
+                  className="absolute top-1 right-1 w-6 h-6 rounded-pill bg-white border border-ink-200 flex items-center justify-center text-ink-600 hover:text-danger-700"
+                  aria-label="Remove video"
+                >
+                  <X size={12} strokeWidth={2} />
+                </button>
+              </div>
+            ))}
+            {draft.videos.length < MAX_PRODUCT_VIDEOS && (
+              <label className="aspect-square border border-dashed border-ink-300 rounded-md flex items-center justify-center cursor-pointer hover:border-orange-500 text-ink-500 hover:text-orange-600">
+                <input
+                  type="file"
+                  accept="video/mp4,video/webm,video/quicktime"
+                  className="hidden"
+                  onChange={e => {
+                    const f = e.target.files?.[0];
+                    if (f) void uploadVideo(f);
+                    e.currentTarget.value = "";
+                  }}
+                />
+                <div className="text-center">
+                  <VideoIcon size={20} strokeWidth={1.75} className="mx-auto" />
+                  <div className="text-[11px] font-bold mt-1">{uploadingVideo ? "Uploading…" : "Add video"}</div>
+                </div>
+              </label>
+            )}
+          </div>
+          {errors.videos && <p className="text-danger-700 text-xs mt-2 font-semibold">{errors.videos}</p>}
         </div>
       </Section>
 

@@ -139,6 +139,7 @@ export type UserOrderDetail = {
     unit_price: number;
     qty: number;
     line_total: number;
+    variant_attributes: Record<string, string> | null;
   }>;
   // UI-actionable flags
   can_cancel: boolean;
@@ -185,7 +186,7 @@ export async function getUserOrderDetail(
 
   const { data: items } = await sb
     .from("order_items")
-    .select("product_id, name, brand, condition, image, unit_price, qty, line_total")
+    .select("product_id, name, brand, condition, image, unit_price, qty, line_total, variant_attributes")
     .eq("order_id", orderId);
 
   // Return eligibility. A return is allowed only once per order in this build —
