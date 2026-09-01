@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Trash2, ArrowUp, ArrowDown, Upload, ImageOff } from "lucide-react";
 import type { DualBannerPayload } from "@/features/cms/types";
+import { normalizeCmsHref } from "@/lib/cms-href";
 
 type Banner = { image_url: string; href: string; alt?: string };
 type Props = { sectionId: string | null; payload: DualBannerPayload; label?: string };
@@ -83,7 +84,7 @@ export function PromoBannerManager({ sectionId, payload, label }: Props) {
       .filter(b => b.image_url.trim())
       .map(b => ({
         image_url: b.image_url.trim(),
-        href: b.href.trim() || "#",
+        href: normalizeCmsHref(b.href),
         alt: b.alt?.trim() || undefined
       }));
     const res = await fetch("/api/admin/cms/sections", {
