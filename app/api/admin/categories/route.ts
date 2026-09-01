@@ -1,29 +1,20 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/features/admin/auth";
-import { resolveOrCreateCategory } from "@/features/admin/reference-data";
+import { createCategory } from "@/features/admin/server/categories";
 
-function slugify(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "").slice(0, 80);
-}
-
-// POST /api/admin/categories  { name: string }
-// Creates a new category (or returns the existing one if the slug already
-// exists) — used by the homepage category strip editor's "add new category"
-// flow. Categories otherwise have no standalone create UI (see
-// features/admin/reference-data.ts).
+// POST /api/admin/categories  { name, parent_id?, image_url? }
+// Creates a category or sub-category (parent_id set). Used by the Category
+// management page and the homepage category strip editor's "add new" flow.
 export async function POST(req: Request) {
   const auth = await requireAdmin();
   if (!auth.ok) return NextResponse.json({ ok: false }, { status: 403 });
 
   const body = await req.json().catch(() => ({}));
   const name = String(body?.name ?? "").trim();
-  if (name.length < 2) return NextResponse.json({ ok: false, reason: "name_required" }, { status: 400 });
+  const parent_id = body?.parent_id ? String(body.parent_id) : null;
+  const image_url = body?.image_url ? String(body.image_url) : null;
 
-  const slug = slugify(name);
-  if (!slug) return NextResponse.json({ ok: false, reason: "invalid_name" }, { status: 400 });
-
-  const category = await resolveOrCreateCategory(slug, name);
-  if (!category) return NextResponse.json({ ok: false, reason: "create_failed" }, { status: 500 });
-
-  return NextResponse.json({ ok: true, category });
+  const result = await createCategory(auth.userId, { name, parent_id, image_url });
+  if (!result.ok) return NextResponse.json(result, { status: 400 });
+  return NextResponse.json({ ok: true, category: result.category });
 }
