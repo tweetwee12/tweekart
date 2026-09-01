@@ -122,6 +122,20 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
             b2bStrip={hasVariants ? null : <B2BPriceStrip productId={p.id} productSlug={p.slug} />}
           />
 
+          {/* Description — the seller-authored copy. Rendered with
+              whitespace-pre-line so the line breaks they typed in the seller
+              form survive; the field is plain text, never HTML. */}
+          {p.description?.trim() && (
+            <section className="mt-10">
+              <h2 className="font-display font-extrabold text-xl mb-3">Product description</h2>
+              <div className="bg-white border border-ink-200 rounded-lg p-6">
+                <p className="text-sm leading-relaxed text-ink-600 whitespace-pre-line">
+                  {p.description.trim()}
+                </p>
+              </div>
+            </section>
+          )}
+
           {/* Specifications */}
           <section className="mt-10">
             <h2 className="font-display font-extrabold text-xl mb-3">Specifications</h2>

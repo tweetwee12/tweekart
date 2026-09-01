@@ -72,9 +72,15 @@ create table if not exists categories (
   category_tag text unique,  -- short admin-assigned tag (e.g. 'GPU') for the Product master sheet (migration 036)
   -- Platform commission for every product in this category, regardless of
   -- seller — there is no seller-level commission (migration 044). Admin-set
-  -- via the Category commissions dashboard (/admin/categories).
-  commission_pct numeric(5,2) not null default 12.00
+  -- via the Category management dashboard (/admin/categories).
+  commission_pct numeric(5,2) not null default 12.00,
+  -- Sub-category support (migration 048): null = top-level category, one
+  -- level of nesting only (enforced by the admin UI, not this constraint).
+  parent_id uuid references categories(id) on delete restrict,
+  image_url text
 );
+
+create index if not exists idx_categories_parent on categories (parent_id);
 
 -- Admin-configurable variant attributes per category, e.g. Garments ->
 -- Color, Size. `values` is a curated list, not free text (migration 046).

@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Trash2, ArrowUp, ArrowDown, Upload, ImageOff } from "lucide-react";
 import type { HeroPayload, HeroSlide } from "@/features/cms/types";
+import { normalizeCmsHref } from "@/lib/cms-href";
 
 type Props = { sectionId: string | null; payload: HeroPayload };
 
@@ -87,7 +88,7 @@ export function HeroSlidesManager({ sectionId, payload }: Props) {
       .map(s => ({
         image_url: s.image_url.trim(),
         mobile_image_url: s.mobile_image_url?.trim() || undefined,
-        href: s.href.trim() || "#",
+        href: normalizeCmsHref(s.href),
         alt: s.alt?.trim() || undefined
       }));
     const res = await fetch("/api/admin/cms/sections", {
