@@ -139,18 +139,28 @@ export async function generateProductCode(sellerId: string, categoryId: string |
 }
 
 // Brand + category options for product/catalog form dropdowns. Read fresh (not
-// cached) so a just-added brand shows up immediately.
+// cached) so a just-added brand or category shows up immediately.
+//
+// Categories carry `parent_slug` (resolved from parent_id) so the product forms
+// can rebuild the real admin-managed category tree — see
+// features/categories/select-tree.ts.
 export async function getBrandAndCategoryOptions(): Promise<{
   brands: { slug: string; name: string }[];
-  categories: { slug: string; name: string }[];
+  categories: { slug: string; name: string; parent_slug: string | null }[];
 }> {
   const admin = supabaseAdmin();
   const [brands, categories] = await Promise.all([
     admin.from("brands").select("slug, name").order("name"),
-    admin.from("categories").select("slug, name").order("name")
+    admin.from("categories").select("id, slug, name, parent_id").order("name")
   ]);
+  const rows = (categories.data ?? []) as { id: string; slug: string; name: string; parent_id: string | null }[];
+  const slugById = new Map(rows.map(r => [r.id, r.slug]));
   return {
     brands: (brands.data ?? []) as { slug: string; name: string }[],
-    categories: (categories.data ?? []) as { slug: string; name: string }[]
+    categories: rows.map(r => ({
+      slug: r.slug,
+      name: r.name,
+      parent_slug: r.parent_id ? slugById.get(r.parent_id) ?? null : null
+    }))
   };
 }

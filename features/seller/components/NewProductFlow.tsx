@@ -3,13 +3,14 @@ import { useState } from "react";
 import { LayoutGrid, FilePlus2 } from "lucide-react";
 import type { CatalogTemplate } from "../types";
 import type { MainCategory } from "@/features/categories/taxonomy";
+import type { CategoryOption } from "@/features/categories/select-tree";
 import { ProductForm } from "./ProductForm";
 import { TemplatePicker } from "./TemplatePicker";
 
 type Step = "choose" | "pick" | "form";
 type RefOption = { slug: string; name: string };
 
-export function NewProductFlow({ brands, categories, taxonomy }: { brands: RefOption[]; categories: RefOption[]; taxonomy: MainCategory[] }) {
+export function NewProductFlow({ brands, categories, taxonomy }: { brands: RefOption[]; categories: CategoryOption[]; taxonomy: MainCategory[] }) {
   const [step, setStep] = useState<Step>("choose");
   const [template, setTemplate] = useState<CatalogTemplate | undefined>(undefined);
 

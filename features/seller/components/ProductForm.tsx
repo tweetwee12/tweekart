@@ -11,6 +11,7 @@ import { ProductImage } from "@/features/products/components/ProductImage";
 import { HsnCodeField } from "@/components/HsnCodeField";
 import type { MainCategory } from "@/features/categories/taxonomy";
 import { ELECTRONICS_PARENT_SLUG } from "@/features/categories/taxonomy";
+import { buildCategoryGroups, parentGroupOf, type CategoryOption } from "@/features/categories/select-tree";
 import {
   MAX_PRODUCT_IMAGES,
   MAX_PRODUCT_VIDEOS,
@@ -33,9 +34,9 @@ type Props = {
   };
   /** Brand options for the dropdown. */
   brands: RefOption[];
-  /** Sub-category options for the dropdown (flat `categories` table — electronics only today). */
-  categories: RefOption[];
-  /** Main-category taxonomy used to drive the parent-category select. */
+  /** Every row of the real `categories` table, with its parent (admin Category Management). */
+  categories: CategoryOption[];
+  /** CMS taxonomy — a grouping hint for the parent select, not the source of truth. */
   taxonomy: MainCategory[];
   /** Admin-only: allow creating a brand that doesn't exist yet. Off for seller/agent. */
   allowNewBrand?: boolean;
@@ -109,31 +110,19 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
       : [{ k: "", v: "" }];
   });
 
-  // Sub slug -> parent slug, from the /categories taxonomy.
-  const parentOf = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const m of taxonomy) for (const s of m.subs) map.set(s.slug, m.slug);
-    return map;
-  }, [taxonomy]);
-  const [parentSlug, setParentSlug] = useState<string>(() => {
-    const initial = existing?.category_slug ?? template?.category_slug ?? "";
-    if (!initial) return "";
-    // Every row in the flat `categories` table is electronics/PC-hardware
-    // today, even the ones not (yet) listed under the taxonomy's Electronics
-    // subs (e.g. RAM, Motherboard) — so fall back to Electronics for those.
-    return parentOf.get(initial) ?? (categories.some(c => c.slug === initial) ? ELECTRONICS_PARENT_SLUG : "");
-  });
+  // Parent/sub options come from the real `categories` table (what admin
+  // Category Management writes and products.category_id points at); the CMS
+  // taxonomy only groups the top-level rows whose slugs it recognises. Every
+  // category row is reachable — see features/categories/select-tree.ts.
+  const categoryGroups = useMemo(() => buildCategoryGroups(categories, taxonomy), [categories, taxonomy]);
+  const [parentSlug, setParentSlug] = useState<string>(() =>
+    parentGroupOf(categoryGroups, existing?.category_slug ?? template?.category_slug ?? "")
+  );
   const isElectronics = parentSlug === ELECTRONICS_PARENT_SLUG;
-  // Electronics shows every real product category; other parents only show the
-  // taxonomy subs that already have a matching row in `categories` (none do
-  // yet, so those selects render empty until an admin adds one).
-  const subCategoryOptions = useMemo(() => {
-    if (isElectronics) return categories;
-    const main = taxonomy.find(m => m.slug === parentSlug);
-    if (!main) return [];
-    const dbSlugs = new Set(categories.map(c => c.slug));
-    return main.subs.filter(s => dbSlugs.has(s.slug)).map(s => ({ slug: s.slug, name: s.name }));
-  }, [isElectronics, parentSlug, taxonomy, categories]);
+  const subCategoryOptions = useMemo(
+    () => categoryGroups.find(g => g.slug === parentSlug)?.subs ?? [],
+    [categoryGroups, parentSlug]
+  );
 
   function handleParentChange(next: string) {
     setParentSlug(next);
@@ -353,8 +342,8 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
         <Field label="Parent category" error={errors.category_slug && !parentSlug ? "Required" : undefined}>
           <select value={parentSlug} onChange={e => handleParentChange(e.target.value)} className={input(!!errors.category_slug && !parentSlug)}>
             <option value="">Select a parent category…</option>
-            {taxonomy.map(m => (
-              <option key={m.slug} value={m.slug}>{m.name}</option>
+            {categoryGroups.map(g => (
+              <option key={g.slug} value={g.slug}>{g.name}</option>
             ))}
           </select>
         </Field>
@@ -372,9 +361,9 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
               <option key={c.slug} value={c.slug}>{c.name}</option>
             ))}
           </select>
-          {parentSlug && !isElectronics && subCategoryOptions.length === 0 && (
+          {parentSlug && subCategoryOptions.length === 0 && (
             <p className="text-[11px] text-ink-500 mt-1">
-              No sub-categories are set up under this parent yet. Add one in Category Management, or choose Electronics.
+              No sub-categories are set up under this parent yet. Ask an admin to add one in Category Management.
             </p>
           )}
         </Field>
