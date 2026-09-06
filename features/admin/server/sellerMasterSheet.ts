@@ -29,6 +29,7 @@ export type SellerMasterRow = {
   email: string | null;
   phone: string | null;
   gst_number: string | null;
+  pan_number: string | null;
   address_line1: string | null;
   city: string | null;
   state: string | null;
@@ -69,7 +70,7 @@ export async function getSellerMasterSheet(opts: { q?: string } = {}): Promise<S
     sb.from("user_profiles").select("user_id, status").in("user_id", ids),
     sb
       .from("seller_applications")
-      .select("user_id, contact_phone, contact_email, gst_number, pickup_address")
+      .select("user_id, contact_phone, contact_email, gst_number, pan_number, pickup_address")
       .in("user_id", ids),
     sb.from("products").select("seller_id, approval_status, visible, stock").in("seller_id", ids),
     sb.from("payouts").select("seller_id, net, status, paid_at").in("seller_id", ids),
@@ -96,6 +97,7 @@ export async function getSellerMasterSheet(opts: { q?: string } = {}): Promise<S
     contact_phone: string | null;
     contact_email: string | null;
     gst_number: string | null;
+    pan_number: string | null;
     pickup_address: { line1?: string; city?: string; state?: string; pincode?: string } | null;
   };
   const appById = new Map((appsRes.data ?? []).map((a: App) => [a.user_id, a]));
@@ -230,6 +232,7 @@ export async function getSellerMasterSheet(opts: { q?: string } = {}): Promise<S
       email: emailById.get(s.user_id as string) ?? app?.contact_email ?? null,
       phone: app?.contact_phone ?? null,
       gst_number: app?.gst_number ?? null,
+      pan_number: app?.pan_number ?? null,
       address_line1: app?.pickup_address?.line1 ?? null,
       city: app?.pickup_address?.city ?? null,
       state: app?.pickup_address?.state ?? null,
@@ -260,7 +263,8 @@ export async function getSellerMasterSheet(opts: { q?: string } = {}): Promise<S
       r.business_name.toLowerCase().includes(term) ||
       r.email?.toLowerCase().includes(term) ||
       r.phone?.toLowerCase().includes(term) ||
-      r.gst_number?.toLowerCase().includes(term)
+      r.gst_number?.toLowerCase().includes(term) ||
+      r.pan_number?.toLowerCase().includes(term)
   );
 }
 
@@ -283,6 +287,7 @@ export type SellerMasterDetail = {
   email: string | null;
   phone: string | null;
   gst_number: string | null;
+  pan_number: string | null;
   address_line1: string | null;
   city: string | null;
   state: string | null;
@@ -317,7 +322,7 @@ export async function getSellerMasterSheetDetail(sellerId: string): Promise<Sell
     sb.from("user_profiles").select("status").eq("user_id", sellerId).maybeSingle(),
     sb
       .from("seller_applications")
-      .select("contact_phone, contact_email, gst_number, pickup_address")
+      .select("contact_phone, contact_email, gst_number, pan_number, pickup_address")
       .eq("user_id", sellerId)
       .maybeSingle(),
     getAuthEmailMap(),
@@ -405,6 +410,7 @@ export async function getSellerMasterSheetDetail(sellerId: string): Promise<Sell
     contact_phone: string | null;
     contact_email: string | null;
     gst_number: string | null;
+    pan_number: string | null;
     pickup_address: { line1?: string; city?: string; state?: string; pincode?: string } | null;
   } | null;
 
@@ -414,6 +420,7 @@ export async function getSellerMasterSheetDetail(sellerId: string): Promise<Sell
     email: emailById.get(sellerId) ?? app?.contact_email ?? null,
     phone: app?.contact_phone ?? null,
     gst_number: app?.gst_number ?? null,
+    pan_number: app?.pan_number ?? null,
     address_line1: app?.pickup_address?.line1 ?? null,
     city: app?.pickup_address?.city ?? null,
     state: app?.pickup_address?.state ?? null,

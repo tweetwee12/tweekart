@@ -10,6 +10,7 @@ export async function POST(req: Request) {
     !body?.business_name ||
     !body?.contact_phone ||
     !body?.contact_email ||
+    !body?.pan_number ||
     !body?.pickup_address
   ) {
     return NextResponse.json({ ok: false, reason: "bad_request" }, { status: 400 });
@@ -19,6 +20,7 @@ export async function POST(req: Request) {
     contact_phone: body.contact_phone,
     contact_email: body.contact_email,
     gst_number: body.gst_number,
+    pan_number: body.pan_number,
     pickup_address: body.pickup_address,
     reason: body.reason,
     referral_code: typeof body.referral_code === "string" ? body.referral_code : undefined

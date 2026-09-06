@@ -2,6 +2,11 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+// PAN: AAAAA9999A. Kept in sync with PAN_RE in features/seller/server.ts,
+// which re-validates on submit.
+const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+
 export function SellerApplyForm() {
   const router = useRouter();
   const [draft, setDraft] = useState({
@@ -9,6 +14,7 @@ export function SellerApplyForm() {
     contact_phone: "",
     contact_email: "",
     gst_number: "",
+    pan_number: "",
     line1: "",
     city: "",
     district: "",
@@ -56,16 +62,30 @@ export function SellerApplyForm() {
     };
   }, [draft.pincode]);
 
+  // A GSTIN carries its holder's PAN at characters 3-12, so a complete GSTIN
+  // fills the PAN in for the seller. Only ever fills a blank field — a PAN
+  // they typed themselves stands, and submit() flags any mismatch.
+  useEffect(() => {
+    const gst = draft.gst_number.trim().toUpperCase();
+    if (!GSTIN_RE.test(gst)) return;
+    setDraft(d => (d.pan_number.trim() ? d : { ...d, pan_number: gst.slice(2, 12) }));
+    setErrors(e => (e.pan_number ? { ...e, pan_number: "" } : e));
+  }, [draft.gst_number]);
+
   async function submit() {
     const next: Record<string, string> = {};
     if (!draft.business_name.trim()) next.business_name = "Required";
     if (!draft.contact_phone.trim()) next.contact_phone = "Required";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.contact_email.trim())) next.contact_email = "Enter a valid email";
-    if (
-      draft.gst_number.trim() &&
-      !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(draft.gst_number.trim().toUpperCase())
-    ) {
+    const gst = draft.gst_number.trim().toUpperCase();
+    const pan = draft.pan_number.trim().toUpperCase();
+    if (gst && !GSTIN_RE.test(gst)) {
       next.gst_number = "Enter a valid 15-character GSTIN";
+    }
+    if (!pan) next.pan_number = "Required";
+    else if (!PAN_RE.test(pan)) next.pan_number = "Enter a valid 10-character PAN";
+    else if (gst && GSTIN_RE.test(gst) && gst.slice(2, 12) !== pan) {
+      next.pan_number = "This PAN doesn't match the PAN inside the GSTIN";
     }
     if (!draft.line1.trim()) next.line1 = "Required";
     if (!draft.city.trim()) next.city = "Required";
@@ -85,7 +105,8 @@ export function SellerApplyForm() {
         business_name: draft.business_name,
         contact_phone: draft.contact_phone,
         contact_email: draft.contact_email.trim(),
-        gst_number: draft.gst_number.trim() ? draft.gst_number.trim().toUpperCase() : undefined,
+        gst_number: gst ? gst : undefined,
+        pan_number: pan,
         pickup_address: {
           line1: draft.line1,
           city: draft.city,
@@ -109,6 +130,14 @@ export function SellerApplyForm() {
       }
       if (data.reason === "invalid_gst") {
         setErrors(e => ({ ...e, gst_number: "Enter a valid 15-character GSTIN" }));
+        return;
+      }
+      if (data.reason === "invalid_pan") {
+        setErrors(e => ({ ...e, pan_number: "Enter a valid 10-character PAN" }));
+        return;
+      }
+      if (data.reason === "pan_gst_mismatch") {
+        setErrors(e => ({ ...e, pan_number: "This PAN doesn't match the PAN inside the GSTIN" }));
         return;
       }
       setServerError(data.reason === "already_pending" ? "You already have a pending application." : "Couldn't submit.");
@@ -140,6 +169,19 @@ export function SellerApplyForm() {
           maxLength={15}
           placeholder="22AAAAA0000A1Z5"
           className={input(!!errors.gst_number)}
+        />
+      </Field>
+      <Field
+        label="PAN number"
+        error={errors.pan_number}
+        hint="We use this for payouts and TDS. Auto-filled from the GSTIN when you enter one."
+      >
+        <input
+          value={draft.pan_number}
+          onChange={e => set("pan_number", e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
+          maxLength={10}
+          placeholder="AAAAA0000A"
+          className={`${input(!!errors.pan_number)} font-mono tracking-wider`}
         />
       </Field>
       <Field label="Pickup address" error={errors.line1} span={2}>

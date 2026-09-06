@@ -10,6 +10,7 @@ type App = {
   contact_phone: string;
   contact_email: string | null;
   gst_number: string | null;
+  pan_number: string | null;
   pickup_address: Record<string, string>;
   reason: string | null;
   created_at: string;
@@ -50,6 +51,7 @@ export function SellerApplicationsList({ applications }: { applications: App[] }
               {a.contact_phone}
               {a.contact_email ? ` · ${a.contact_email}` : ""}
               {a.gst_number ? ` · GST ${a.gst_number}` : ""}
+              {a.pan_number ? ` · PAN ${a.pan_number}` : ""}
             </div>
             <div className="text-[12px] text-ink-500 mt-1">
               {a.pickup_address?.line1}, {a.pickup_address?.city}, {a.pickup_address?.district}, {a.pickup_address?.state} {a.pickup_address?.pincode}

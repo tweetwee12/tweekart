@@ -995,6 +995,7 @@ export type SellerAccountSummary = {
   status: string;
   email: string | null;
   gst_number: string | null;
+  pan_number: string | null;
   bank_account: SellerBankAccount | null;
 };
 
@@ -1012,7 +1013,7 @@ export async function getSellerAccount(userId: string): Promise<SellerAccountSum
 
   const { data: app } = await sb
     .from("seller_applications")
-    .select("gst_number")
+    .select("gst_number, pan_number")
     .eq("user_id", userId)
     .eq("status", "approved")
     .order("reviewed_at", { ascending: false })
@@ -1041,6 +1042,7 @@ export async function getSellerAccount(userId: string): Promise<SellerAccountSum
     status: profile?.status ?? "active",
     email: authUser?.user?.email ?? null,
     gst_number: app?.gst_number ?? null,
+    pan_number: app?.pan_number ?? null,
     bank_account
   };
 }
@@ -1085,6 +1087,10 @@ export async function upsertSellerBankAccount(
 
 const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// PAN: AAAAA9999A. The 4th letter is the holder type — P individual,
+// C company, F firm/LLP, H HUF, A AOP, T trust, B body of individuals,
+// L local authority, J artificial juridical person, G government.
+const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
 
 export async function submitSellerApplication(
   userId: string,
@@ -1093,6 +1099,7 @@ export async function submitSellerApplication(
     contact_phone: string;
     contact_email: string;
     gst_number?: string;
+    pan_number: string;
     pickup_address: Record<string, string>;
     reason?: string;
     referral_code?: string;
@@ -1101,6 +1108,13 @@ export async function submitSellerApplication(
   if (!EMAIL_RE.test(body.contact_email.trim())) return { ok: false, reason: "invalid_email" };
   const gst = body.gst_number?.trim().toUpperCase() ?? "";
   if (gst.length > 0 && !GSTIN_RE.test(gst)) return { ok: false, reason: "invalid_gst" };
+
+  const pan = body.pan_number?.trim().toUpperCase() ?? "";
+  if (!PAN_RE.test(pan)) return { ok: false, reason: "invalid_pan" };
+  // A GSTIN embeds its holder's PAN at characters 3-12, so the two must
+  // describe the same entity. Catching the mismatch here beats discovering
+  // it at payout time, when TDS is already filed against the wrong PAN.
+  if (gst.length > 0 && gst.slice(2, 12) !== pan) return { ok: false, reason: "pan_gst_mismatch" };
 
   const sb = await supabaseServer();
   // Block double-submit while a pending app exists.
@@ -1129,6 +1143,7 @@ export async function submitSellerApplication(
     contact_phone: body.contact_phone,
     contact_email: body.contact_email.trim(),
     gst_number: gst.length > 0 ? gst : null,
+    pan_number: pan,
     pickup_address: body.pickup_address,
     reason: body.reason ?? null,
     referral_code: referral && referral.length > 0 ? referral : null,

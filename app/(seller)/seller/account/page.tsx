@@ -28,6 +28,8 @@ export default async function SellerAccountPage() {
           <dd>{acct.email ?? "—"}</dd>
           <dt className="text-ink-500">GSTIN</dt>
           <dd className="font-mono">{acct.gst_number ?? "—"}</dd>
+          <dt className="text-ink-500">PAN</dt>
+          <dd className="font-mono">{acct.pan_number ?? "—"}</dd>
           <dt className="text-ink-500">Status</dt>
           <dd>
             <span
@@ -42,7 +44,7 @@ export default async function SellerAccountPage() {
           </dd>
         </dl>
         <p className="text-[12px] text-ink-500 mt-4">
-          Need to update your business name, GSTIN, or pickup address? Contact{" "}
+          Need to update your business name, GSTIN, PAN, or pickup address? Contact{" "}
           <a className="text-orange-600 font-semibold hover:underline" href="mailto:sellers@tweekart.com">
             sellers@tweekart.com
           </a>.

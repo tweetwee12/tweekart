@@ -47,6 +47,8 @@ export default async function SellerMasterSheetDetailPage({ params }: { params: 
           <dd className="font-semibold">{seller.phone ?? "—"}</dd>
           <dt className="text-ink-500">GST</dt>
           <dd className="font-semibold font-mono">{seller.gst_number ?? "—"}</dd>
+          <dt className="text-ink-500">PAN</dt>
+          <dd className="font-semibold font-mono">{seller.pan_number ?? "—"}</dd>
           <dt className="text-ink-500">Address</dt>
           <dd className="font-semibold max-w-xs text-right">{address || "—"}</dd>
         </dl>

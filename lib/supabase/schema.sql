@@ -581,6 +581,7 @@ create table if not exists seller_applications (
   contact_phone text not null,
   contact_email text,                           -- required at app layer (see submitSellerApplication)
   gst_number text,                              -- required at app layer (see submitSellerApplication)
+  pan_number text,                              -- required at app layer; must match the GSTIN when one is given (migration 050)
   pickup_address jsonb not null,
   reason text,                                  -- why they want to sell
   referral_code text,                           -- optional agent referral at signup
