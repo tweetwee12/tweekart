@@ -16,6 +16,18 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
   const result = validateProductDraft(body);
   if (!result.ok) return NextResponse.json({ ok: false, errors: result.errors }, { status: 400 });
-  const created = await createSellerProduct(auth.userId, result.value);
-  return NextResponse.json({ ok: true, ...created });
+  try {
+    const created = await createSellerProduct(auth.userId, result.value);
+    return NextResponse.json({ ok: true, ...created });
+  } catch (e) {
+    // Variant-group refusals (migration 051) are the seller's problem to fix,
+    // not a server fault: the family is full, or the listing they started
+    // from isn't theirs. Anything else is a genuine error — rethrow it so it
+    // still surfaces as a 500 rather than being silently swallowed here.
+    const reason = e instanceof Error ? e.message : "";
+    if (reason === "variant_group_full" || reason === "variation_source_not_found") {
+      return NextResponse.json({ ok: false, reason }, { status: 409 });
+    }
+    throw e;
+  }
 }

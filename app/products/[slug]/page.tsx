@@ -13,6 +13,7 @@ import { getProductBySlug } from "@/features/products/queries";
 import { B2BPriceStrip } from "@/features/products/components/B2BPriceStrip";
 import { ProductPurchasePanel } from "@/features/products/components/ProductPurchasePanel";
 import { ReviewsList } from "@/features/products/components/ReviewsList";
+import { SimilarProducts } from "@/features/products/components/SimilarProducts";
 import { WriteReviewSection } from "@/features/products/components/WriteReviewSection";
 
 // Dynamic: the page renders TopNav -> useCart, which needs the per-request
@@ -121,6 +122,11 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
             product={p}
             b2bStrip={hasVariants ? null : <B2BPriceStrip productId={p.id} productSlug={p.slug} />}
           />
+
+          {/* Colour siblings (migration 051) — separate listings, so these are
+              links to other pages. Sits directly under the purchase panel:
+              it is a buying decision, not supporting detail like specs. */}
+          {p.siblings?.length ? <SimilarProducts siblings={p.siblings} /> : null}
 
           {/* Description — the seller-authored copy. Rendered with
               whitespace-pre-line so the line breaks they typed in the seller

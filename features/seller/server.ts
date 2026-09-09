@@ -1,4 +1,5 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { supabaseServer } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { resolveBrandIdBySlug, generateProductCode, saveProductVariants } from "@/features/admin/reference-data";
@@ -6,6 +7,7 @@ import { validateSellerReferralCode } from "@/features/agent/server";
 import { getSellerProfile } from "./auth";
 import { LOW_STOCK_THRESHOLD, SELLER_PAGE_SIZE, validateTierLadder, listingStatusOf } from "./types";
 import { sortTiers } from "@/features/b2b/pricing";
+import { MAX_VARIANT_GROUP_SIZE } from "@/lib/variant-group";
 import type { PriceTier } from "@/features/b2b/types";
 import type {
   CatalogTemplate,
@@ -29,7 +31,8 @@ import type {
   SellerReturnStatus,
   SellerProduct,
   SellerGrowthPoint,
-  SellerGrowthReport
+  SellerGrowthReport,
+  VariationSource
 } from "./types";
 
 // ----------- Dashboard ---------------------------------------------------
@@ -108,6 +111,7 @@ export async function getDashboardSummary(sellerId: string): Promise<DashboardSu
 const SELLER_PRODUCT_SELECT = `
   id, slug, name, condition, price, mrp, stock, images, videos, sku, hsn_code,
   approval_status, visible, rejection_reason, submitted_at, rejected_at,
+  variant_group_id, variant_label,
   category:categories(name)
 `;
 
@@ -162,6 +166,7 @@ export async function getSellerProduct(sellerId: string, id: string): Promise<Se
     .select(`
       id, slug, name, condition, price, mrp, stock, images, videos, sku, hsn_code,
       approval_status, visible, rejection_reason, submitted_at, rejected_at,
+      variant_group_id, variant_label,
       category:categories(name)
     `)
     .eq("seller_id", sellerId)
@@ -201,6 +206,113 @@ export async function listCatalogTemplates(q?: string): Promise<CatalogTemplate[
   }));
 }
 
+// ---------------------------------------------------------------------------
+// Variant groups (migration 051) — sibling listings of the same item in a
+// different colour. See lib/supabase/migrations/051 for why these are
+// separate products rather than rows in product_variants.
+// ---------------------------------------------------------------------------
+
+/**
+ * Everything the Add-variation form needs about the listing being copied:
+ * the descriptive fields to pre-fill, plus how much room the family has left.
+ *
+ * Scoped to `sellerId`, so a seller cannot seed a variation from — or attach
+ * one to — someone else's listing by guessing an id.
+ */
+export async function getVariationSource(
+  sellerId: string,
+  productId: string
+): Promise<VariationSource | null> {
+  const sb = await supabaseServer();
+  const { data } = await sb
+    .from("products")
+    .select(`
+      id, name, description, condition, hsn_code, images, videos, specs, price, mrp, stock,
+      b2b_available, b2b_moq, variant_group_id, variant_label,
+      brand:brands(slug), category:categories(slug)
+    `)
+    .eq("seller_id", sellerId)
+    .eq("id", productId)
+    .maybeSingle();
+  if (!data) return null;
+  const row = data as unknown as {
+    id: string; name: string; description: string | null; condition: "new" | "refurbished";
+    hsn_code: string | null; images: string[] | null; videos: string[] | null;
+    specs: Record<string, string> | null; price: number; mrp: number; stock: number;
+    b2b_available: boolean; b2b_moq: number | null;
+    variant_group_id: string | null; variant_label: string | null;
+    brand: { slug: string } | null; category: { slug: string } | null;
+  };
+
+  // A standalone listing is a family of one — it just hasn't been stamped
+  // with a group id yet (that happens on the first variation, below).
+  const groupSize = row.variant_group_id ? await countVariantGroup(row.variant_group_id) : 1;
+
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description ?? "",
+    category_slug: row.category?.slug ?? "",
+    brand_slug: row.brand?.slug ?? null,
+    condition: row.condition,
+    channel: row.b2b_available ? "b2b" : "b2c",
+    hsn_code: row.hsn_code,
+    images: row.images ?? [],
+    videos: row.videos ?? [],
+    specs: row.specs ?? {},
+    base_price: row.mrp,
+    discount_price: row.price < row.mrp ? row.price : null,
+    b2b_moq: row.b2b_moq,
+    variant_group_id: row.variant_group_id,
+    variant_label: row.variant_label,
+    group_size: groupSize,
+    slots_left: Math.max(0, MAX_VARIANT_GROUP_SIZE - groupSize)
+  };
+}
+
+/** How many listings currently share a group id. Counts every status. */
+async function countVariantGroup(groupId: string): Promise<number> {
+  const sb = await supabaseServer();
+  const { count, error } = await sb
+    .from("products")
+    .select("id", { count: "exact", head: true })
+    .eq("variant_group_id", groupId);
+  if (error) throw error;
+  return count ?? 0;
+}
+
+/**
+ * Resolve the group id a new variation should join, stamping one onto the
+ * source listing the first time it gains a sibling.
+ *
+ * Counts BEFORE inserting and refuses at the cap, so the seller gets a clear
+ * error instead of a sixth listing the storefront strip would then hide.
+ *
+ * `sourceLabel` names the ORIGINAL listing's swatch. It is only consulted
+ * when the source has no label yet — i.e. on the first variation, when the
+ * original is being turned from a standalone product into a family member
+ * and has nothing to show under its own thumbnail. The form collects it in
+ * the same submit, so a family is never left with an unlabelled swatch.
+ */
+async function resolveVariantGroup(sellerId: string, sourceId: string, sourceLabel: string | null): Promise<string> {
+  const source = await getVariationSource(sellerId, sourceId);
+  if (!source) throw new Error("variation_source_not_found");
+  if (source.slots_left <= 0) throw new Error("variant_group_full");
+  if (source.variant_group_id) return source.variant_group_id;
+
+  // First variation: mint a group, and backfill the original with both the
+  // group id and its own label in one write.
+  const sb = await supabaseServer();
+  const groupId = randomUUID();
+  const { error } = await sb
+    .from("products")
+    .update({ variant_group_id: groupId, variant_label: sourceLabel?.trim() || null })
+    .eq("id", sourceId)
+    .eq("seller_id", sellerId);
+  if (error) throw error;
+  return groupId;
+}
+
 function slugify(name: string): string {
   return name
     .toLowerCase()
@@ -219,6 +331,13 @@ export async function createSellerProduct(sellerId: string, draft: ProductDraft)
   const slug = `${slugify(draft.name)}-${Math.random().toString(36).slice(2, 8)}`;
   const isB2B = draft.channel === "b2b";
   const product_code = await generateProductCode(sellerId, cat?.id ?? null);
+  // Joining a colour family (migration 051). Resolved BEFORE the insert so a
+  // full group is refused without leaving a half-built listing behind. The
+  // reverse failure — group minted, insert then throws — leaves the source
+  // alone in a group of one, which every reader treats as standalone.
+  const variant_group_id = draft.variant_of
+    ? await resolveVariantGroup(sellerId, draft.variant_of, draft.source_variant_label ?? null)
+    : null;
   const { data, error } = await sb
     .from("products")
     .insert({
@@ -241,6 +360,8 @@ export async function createSellerProduct(sellerId: string, draft: ProductDraft)
       b2b_moq: isB2B ? draft.b2b_moq ?? null : null,
       b2b_available: isB2B,
       b2c_available: !isB2B,
+      variant_group_id,
+      variant_label: variant_group_id ? draft.variant_label ?? null : null,
       approval_status: "pending",
       visible: false,
       submitted_at: new Date().toISOString()

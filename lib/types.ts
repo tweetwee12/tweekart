@@ -42,6 +42,37 @@ export type Product = {
   // Same — only the detail fetch joins product_variants. Empty/absent means
   // this product has no variants (stock/price live on the product itself).
   variants?: ProductVariant[];
+  // The colour family this listing belongs to (migration 051), including
+  // this product itself. Absent for a standalone listing, and for a family
+  // whose other members are all currently unbuyable — see
+  // getVariantGroupSiblings.
+  siblings?: VariantGroupSibling[];
+};
+
+/**
+ * One swatch in the PDP "Similar Products" strip: a sibling LISTING of the
+ * same item in another colour, with its own page and its own price.
+ *
+ * Deliberately flat and pre-resolved rather than a full Product — the strip
+ * only ever renders a thumbnail, a label and a price, and one of these is
+ * built per member on every PDP render.
+ */
+export type VariantGroupSibling = {
+  id: string;
+  slug: string;
+  name: string;
+  price: number;
+  mrp: number;
+  image: string | null;
+  /** Swatch caption, e.g. 'Grey'. Falls back to the product name. */
+  label: string;
+  /**
+   * False when this colour is sold out. It stays in the strip — the buyer
+   * should know the colour exists — but renders dimmed and captioned.
+   */
+  in_stock: boolean;
+  /** True for the product whose page this is — rendered selected, not linked. */
+  is_current: boolean;
 };
 
 export type ListingFilters = {

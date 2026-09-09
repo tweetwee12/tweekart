@@ -134,6 +134,12 @@ create table if not exists products (
   is_catalog_template boolean not null default false,  -- promoted by admin as a reusable template (migration 016)
   catalog_promoted_at timestamptz,                     -- when promoted; null when not a template
   product_code text unique,                            -- seller_code + category_tag + sequence, e.g. 'TK001-GPU-001' (migration 043)
+  -- Variant groups (migration 051). Sibling LISTINGS of the same item in a
+  -- different colour/finish — each with its own slug, price, stock and
+  -- approval. Null = standalone product. Distinct from product_variants,
+  -- which swaps options inside a single listing.
+  variant_group_id uuid,                               -- shared across the family; null when standalone
+  variant_label text,                                  -- what marks this member out, e.g. 'Grey'
   created_at timestamptz not null default now()
 );
 

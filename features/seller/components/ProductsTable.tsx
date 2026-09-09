@@ -8,6 +8,34 @@ import { ProductImage } from "@/features/products/components/ProductImage";
 const meta = (p: SellerProduct) => `${p.category} · ${p.condition === "refurbished" ? "Refurbished" : "New"}`;
 const editLabel = (p: SellerProduct) => (p.approval_status === "rejected" ? "Edit & resubmit" : "Edit");
 
+// Colour variations (migration 051) are offered on everything except a
+// rejected listing — there the seller should fix the original before
+// building a family on top of it. A pending listing can still gain
+// variations; each is reviewed on its own anyway.
+const canAddVariation = (p: SellerProduct) => p.approval_status !== "rejected";
+
+/** Marks a listing that already belongs to a colour family. */
+function VariantChip({ p }: { p: SellerProduct }) {
+  if (!p.variant_group_id) return null;
+  return (
+    <span className="inline-block mt-1 text-[10px] font-bold uppercase tracking-wider text-ink-600 bg-ink-100 rounded-pill px-2 py-0.5">
+      {p.variant_label ? `Variation · ${p.variant_label}` : "In a variation group"}
+    </span>
+  );
+}
+
+function AddVariationLink({ p }: { p: SellerProduct }) {
+  if (!canAddVariation(p)) return null;
+  return (
+    <Link
+      href={`/seller/products/new?from=${p.id}`}
+      className="text-ink-600 font-semibold hover:text-orange-600"
+    >
+      Add variation
+    </Link>
+  );
+}
+
 function Codes({ p }: { p: SellerProduct }) {
   if (!p.sku && !p.hsn_code) return null;
   return (
@@ -35,6 +63,7 @@ export function ProductsTable({ products }: { products: SellerProduct[] }) {
                   <div className="font-semibold">{p.name}</div>
                   <div className="text-[12px] text-ink-500 mt-0.5">{meta(p)}</div>
                   <Codes p={p} />
+                  <VariantChip p={p} />
                   {p.approval_status === "rejected" && p.rejection_reason && (
                     <p className="mt-1 text-[12px] text-danger-700 bg-danger-50 inline-block px-2 py-0.5 rounded">
                       Reason: {p.rejection_reason}
@@ -58,6 +87,7 @@ export function ProductsTable({ products }: { products: SellerProduct[] }) {
               <Link href={`/seller/products/${p.id}`} className="text-orange-600 font-bold hover:text-orange-700">
                 {editLabel(p)}
               </Link>
+              <AddVariationLink p={p} />
             </DataCardActions>
           </DataCard>
         ))}
@@ -87,6 +117,7 @@ export function ProductsTable({ products }: { products: SellerProduct[] }) {
                       <div className="font-semibold">{p.name}</div>
                       <div className="text-[12px] text-ink-500 mt-0.5">{meta(p)}</div>
                       <Codes p={p} />
+                      <VariantChip p={p} />
                       {p.approval_status === "rejected" && p.rejection_reason && (
                         <p className="mt-1 text-[12px] text-danger-700 bg-danger-50 inline-block px-2 py-0.5 rounded">
                           Reason: {p.rejection_reason}
@@ -107,10 +138,16 @@ export function ProductsTable({ products }: { products: SellerProduct[] }) {
                 >
                   {p.stock}
                 </td>
-                <td className="px-4 py-3 text-right">
+                <td className="px-4 py-3 text-right whitespace-nowrap">
                   <Link href={`/seller/products/${p.id}`} className="text-orange-600 font-bold hover:text-orange-700">
                     {editLabel(p)}
                   </Link>
+                  {canAddVariation(p) && (
+                    <>
+                      <span className="text-ink-300 mx-2" aria-hidden>·</span>
+                      <AddVariationLink p={p} />
+                    </>
+                  )}
                 </td>
               </tr>
             ))}

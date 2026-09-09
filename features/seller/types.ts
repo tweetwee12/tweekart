@@ -1,4 +1,5 @@
 import { MAX_PRODUCT_IMAGES, MAX_PRODUCT_VIDEOS } from "@/lib/product-media";
+import { MAX_VARIANT_LABEL_LENGTH } from "@/lib/variant-group";
 
 export type SellerApprovalStatus = "pending" | "approved" | "rejected";
 
@@ -20,6 +21,10 @@ export type SellerProduct = {
   rejection_reason: string | null;
   submitted_at: string | null;
   rejected_at: string | null;
+  // Colour family (migration 051). Null when this is a standalone listing,
+  // which is most of them.
+  variant_group_id: string | null;
+  variant_label: string | null;
 };
 
 export type DashboardSummary = {
@@ -349,6 +354,53 @@ export type ProductDraft = {
   // stock, union of variant images) — computed by the form before submit —
   // not independently entered.
   variants?: ProductVariantDraft[] | null;
+  // Variant group (migration 051). Set only when this draft is being created
+  // as a colour variation OF an existing listing: `variant_of` is that
+  // listing's id, and the server joins the new product to its family. Both
+  // fields are ignored on update — a listing never changes family through
+  // the edit form.
+  variant_of?: string | null;
+  variant_label?: string | null;   // e.g. 'Grey'; required when variant_of is set
+  // The SOURCE listing's own swatch label. Only sent on the first variation,
+  // when the original is becoming a family member and has no label of its
+  // own yet; ignored once the group exists. Distinct from `variant_label`
+  // above, which names the NEW listing.
+  source_variant_label?: string | null;
+};
+
+/**
+ * The listing a colour variation is being copied from (migration 051).
+ *
+ * Unlike CatalogTemplate this DOES carry price and MOQ: a variation starts
+ * as a copy of a listing the seller already owns, so pre-filling the price
+ * they set is helpful (they then edit it — different colours often cost
+ * different amounts, which is the whole point of separate listings). Stock
+ * is deliberately NOT carried over: it is the one field that is never right
+ * to copy.
+ */
+export type VariationSource = {
+  id: string;
+  name: string;
+  description: string;
+  category_slug: string;
+  brand_slug: string | null;
+  condition: "new" | "refurbished";
+  channel: ProductChannel;
+  hsn_code: string | null;
+  images: string[];
+  videos: string[];
+  specs: Record<string, string>;
+  base_price: number;
+  discount_price: number | null;
+  b2b_moq: number | null;
+  /** Null until this listing gains its first sibling. */
+  variant_group_id: string | null;
+  /** The source's own swatch label; null means the form must ask for it. */
+  variant_label: string | null;
+  /** Listings already in the family, counting the source. 1 when standalone. */
+  group_size: number;
+  /** How many more the family can take before MAX_VARIANT_GROUP_SIZE. */
+  slots_left: number;
 };
 
 // A product offered to sellers as a starting point. Carries only the
@@ -397,6 +449,27 @@ export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; valu
   const sku = d.sku?.trim() ?? "";
   if (sku.length > 64) errors.sku = "SKU must be 64 characters or fewer";
 
+  // A variation must say what makes it different, or the storefront swatch
+  // has no label and the group reads as five identical products. Only
+  // required when this draft is actually joining a family — a standalone
+  // listing has no label and no group.
+  const variantLabel = d.variant_label?.trim() ?? "";
+  const sourceVariantLabel = d.source_variant_label?.trim() ?? "";
+  if (d.variant_of) {
+    if (variantLabel.length === 0) errors.variant_label = "Required";
+    else if (variantLabel.length > MAX_VARIANT_LABEL_LENGTH) {
+      errors.variant_label = `Use ${MAX_VARIANT_LABEL_LENGTH} characters or fewer`;
+    }
+    // Only sent when the original still needs naming; the form omits it once
+    // the group exists, so an empty value here is not an error on its own.
+    if (sourceVariantLabel.length > MAX_VARIANT_LABEL_LENGTH) {
+      errors.source_variant_label = `Use ${MAX_VARIANT_LABEL_LENGTH} characters or fewer`;
+    }
+    if (sourceVariantLabel.length > 0 && sourceVariantLabel.toLowerCase() === variantLabel.toLowerCase()) {
+      errors.variant_label = "Give this one a different name from the original";
+    }
+  }
+
   // Variants: each needs its own image and a whole-number stock ≥ 0. The
   // form computes top-level stock/images as derived totals BEFORE calling
   // this, so no special-casing of those two checks is needed here.
@@ -437,7 +510,10 @@ export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; valu
       b2b_moq: d.channel === "b2b" ? d.b2b_moq! : null,
       hsn_code: hsn.length > 0 ? hsn : null,
       sku: sku.length > 0 ? sku : null,
-      variants: Array.isArray(d.variants) && d.variants.length > 0 ? d.variants : null
+      variants: Array.isArray(d.variants) && d.variants.length > 0 ? d.variants : null,
+      variant_of: d.variant_of?.trim() || null,
+      variant_label: d.variant_of && variantLabel.length > 0 ? variantLabel : null,
+      source_variant_label: d.variant_of && sourceVariantLabel.length > 0 ? sourceVariantLabel : null
     }
   };
 }

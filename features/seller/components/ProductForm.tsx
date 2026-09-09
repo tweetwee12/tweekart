@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Upload, X, Plus, Video as VideoIcon } from "lucide-react";
-import type { ProductDraft, ProductVariantDraft, SellerProduct, CatalogTemplate } from "../types";
+import type { ProductDraft, ProductVariantDraft, SellerProduct, CatalogTemplate, VariationSource } from "../types";
 import { validateProductDraft } from "../types";
 import { VariantBuilder } from "./VariantBuilder";
 import { SearchableSelect } from "./SearchableSelect";
@@ -18,11 +18,15 @@ import {
   MAX_PRODUCT_IMAGE_BYTES,
   MAX_PRODUCT_VIDEO_BYTES
 } from "@/lib/product-media";
+import { MAX_VARIANT_GROUP_SIZE, MAX_VARIANT_LABEL_LENGTH } from "@/lib/variant-group";
 
 type RefOption = { slug: string; name: string };
 
 type Props = {
-  existing?: SellerProduct & {
+  // Variant-group fields are omitted deliberately: the edit form never reads
+  // or changes a listing's family (migration 051), so requiring them here
+  // would only force every edit surface to fetch two columns it ignores.
+  existing?: Omit<SellerProduct, "variant_group_id" | "variant_label"> & {
     description: string;
     specs: Record<string, string>;
     b2b_moq: number | null;
@@ -58,13 +62,23 @@ type Props = {
   helperText?: string;
   /** Pre-fill descriptive fields for a brand-new listing from a catalog product. Ignored when `existing` is set. */
   template?: CatalogTemplate;
+  /**
+   * Add-variation mode (migration 051): the new listing is a copy of this
+   * one in another colour, and joins its group on save. Pre-fills more than
+   * `template` does — price and MOQ too, since the seller already set those
+   * on a listing they own. Ignored when `existing` is set; a listing never
+   * changes family through the edit form.
+   */
+  variationOf?: VariationSource;
   /** When provided, renders admin-only override toggles and sends them with PATCH. */
   adminFlags?: { cod_available: boolean; visible: boolean };
 };
 
-export function ProductForm({ existing, template, createUrl, updateUrl, redirectTo, uploadUrl, submitLabel, helperText, adminFlags, brands, categories, taxonomy, allowNewBrand }: Props) {
+export function ProductForm({ existing, template, variationOf, createUrl, updateUrl, redirectTo, uploadUrl, submitLabel, helperText, adminFlags, brands, categories, taxonomy, allowNewBrand }: Props) {
   const router = useRouter();
   const isResubmit = !!existing;
+  // Add-variation mode. Only ever active for a brand-new listing.
+  const variation = isResubmit ? undefined : variationOf;
   const targetCreateUrl = createUrl ?? "/api/seller/products";
   const targetUpdateUrl = updateUrl ?? (existing ? `/api/seller/products/${existing.id}` : "");
   const targetRedirect = redirectTo ?? "/seller/products";
@@ -77,25 +91,38 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
   // Brand is chosen from a dropdown of existing brands. On admin surfaces only,
   // "__new__" reveals a text input to name a brand created on save.
   const NEW_BRAND = "__new__";
-  const [brandChoice, setBrandChoice] = useState(existing?.brand_slug ?? "");
+  const [brandChoice, setBrandChoice] = useState(existing?.brand_slug ?? variation?.brand_slug ?? "");
   const [newBrandName, setNewBrandName] = useState("");
 
   const [draft, setDraft] = useState({
-    name: existing?.name ?? template?.name ?? "",
-    description: existing?.description ?? template?.description ?? "",
-    category_slug: existing?.category_slug ?? template?.category_slug ?? "",
-    condition: (existing?.condition ?? template?.condition ?? "new") as "new" | "refurbished",
-    channel: (existing?.channel ?? "b2c") as "b2c" | "b2b",
-    base_price: existing?.mrp ?? 0,
-    discount_price: existing?.price && existing.price < existing.mrp ? existing.price : ("" as number | ""),
+    name: existing?.name ?? variation?.name ?? template?.name ?? "",
+    description: existing?.description ?? variation?.description ?? template?.description ?? "",
+    category_slug: existing?.category_slug ?? variation?.category_slug ?? template?.category_slug ?? "",
+    condition: (existing?.condition ?? variation?.condition ?? template?.condition ?? "new") as "new" | "refurbished",
+    channel: (existing?.channel ?? variation?.channel ?? "b2c") as "b2c" | "b2b",
+    base_price: existing?.mrp ?? variation?.base_price ?? 0,
+    discount_price: existing?.price && existing.price < existing.mrp
+      ? existing.price
+      : (variation?.discount_price ?? ("" as number | "")),
+    // Stock is never copied — it is the one field that is always wrong to
+    // carry over, and a variation starts with none until the seller stocks it.
     stock: existing?.stock ?? 0,
-    images: existing?.images ?? template?.images ?? [],
+    // Nor are photos: a different colour needs its own. Copying the original's
+    // would leave the seller deleting five images before uploading theirs, and
+    // a red listing showing grey photos if they forgot.
+    images: existing?.images ?? (variation ? [] : template?.images ?? []),
     videos: existing?.videos ?? [],
-    specs: existing?.specs ?? template?.specs ?? {},
-    b2b_moq: existing?.b2b_moq ?? ("" as number | ""),
+    specs: existing?.specs ?? variation?.specs ?? template?.specs ?? {},
+    b2b_moq: existing?.b2b_moq ?? variation?.b2b_moq ?? ("" as number | ""),
     sku: existing?.sku ?? "",
-    hsn_code: existing?.hsn_code ?? template?.hsn_code ?? ""
+    hsn_code: existing?.hsn_code ?? variation?.hsn_code ?? template?.hsn_code ?? ""
   });
+  // Swatch labels (migration 051). `variantLabel` names the listing being
+  // created. `sourceLabel` names the ORIGINAL, and is only collected on the
+  // first variation — after that the original already has one.
+  const [variantLabel, setVariantLabel] = useState("");
+  const needsSourceLabel = !!variation && !variation.variant_label;
+  const [sourceLabel, setSourceLabel] = useState("");
   // Variants (migration 046) — only offered when the selected category has
   // admin-configured attributes. Existing variant data isn't pre-loaded on
   // resubmit yet; a seller resubmitting a variant listing rebuilds them here.
@@ -104,7 +131,7 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
   const hasVariants = categoryAttributes.length > 0 && variants.length > 0;
   const derivedStock = hasVariants ? variants.reduce((s, v) => s + (Number(v.stock) || 0), 0) : draft.stock;
   const [specRows, setSpecRows] = useState<Array<{ k: string; v: string }>>(() => {
-    const seedSpecs = existing?.specs ?? template?.specs;
+    const seedSpecs = existing?.specs ?? variation?.specs ?? template?.specs;
     return seedSpecs && Object.keys(seedSpecs).length > 0
       ? Object.entries(seedSpecs).map(([k, v]) => ({ k, v }))
       : [{ k: "", v: "" }];
@@ -116,7 +143,7 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
   // category row is reachable — see features/categories/select-tree.ts.
   const categoryGroups = useMemo(() => buildCategoryGroups(categories, taxonomy), [categories, taxonomy]);
   const [parentSlug, setParentSlug] = useState<string>(() =>
-    parentGroupOf(categoryGroups, existing?.category_slug ?? template?.category_slug ?? "")
+    parentGroupOf(categoryGroups, existing?.category_slug ?? variation?.category_slug ?? template?.category_slug ?? "")
   );
   const isElectronics = parentSlug === ELECTRONICS_PARENT_SLUG;
   const subCategoryOptions = useMemo(
@@ -286,7 +313,10 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
       b2b_moq: draft.channel === "b2b" && draft.b2b_moq !== "" ? Number(draft.b2b_moq) : null,
       sku: draft.sku.trim() || null,
       hsn_code: draft.hsn_code.trim() || null,
-      variants: hasVariants ? variants : null
+      variants: hasVariants ? variants : null,
+      variant_of: variation?.id ?? null,
+      variant_label: variation ? variantLabel.trim() || null : null,
+      source_variant_label: needsSourceLabel ? sourceLabel.trim() || null : null
     };
     const v = validateProductDraft(payload);
     if (!v.ok) {
@@ -306,7 +336,11 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
     setPending(false);
     if (!data.ok) {
       if (data.errors) setErrors(data.errors);
-      else setServerError("Couldn't save the listing.");
+      else if (data.reason === "variant_group_full") {
+        setServerError(`This product already has ${MAX_VARIANT_GROUP_SIZE} variations — that is the limit for one group.`);
+      } else if (data.reason === "variation_source_not_found") {
+        setServerError("Couldn't find the product this variation is based on. Start again from your products list.");
+      } else setServerError("Couldn't save the listing.");
       return;
     }
     router.push(targetRedirect);
@@ -320,10 +354,63 @@ export function ProductForm({ existing, template, createUrl, updateUrl, redirect
           <b>Rejection reason:</b> {rejectedReason}
         </div>
       )}
-      {!isResubmit && template && (
+      {!isResubmit && !variation && template && (
         <div className="bg-orange-50 border border-orange-100 text-orange-700 rounded-md p-3 text-sm">
           Pre-filled from catalog: <b>{template.name}</b>. Set your own price, stock, and SKU, then submit for review.
         </div>
+      )}
+
+      {variation && (
+        <>
+          <div className="bg-orange-50 border border-orange-100 text-orange-700 rounded-md p-3 text-sm">
+            This becomes a <b>separate listing</b> with its own page and price, shown alongside{" "}
+            <b>{variation.name}</b> as a similar product. Details are copied across — add this colour&apos;s own
+            photos, price and stock. {variation.slots_left} of {MAX_VARIANT_GROUP_SIZE} slot
+            {variation.slots_left === 1 ? "" : "s"} left in this group.
+          </div>
+
+          <Section title="This variation">
+            <Field
+              label="Variation name"
+              error={errors.variant_label}
+              span={needsSourceLabel ? 1 : 2}
+            >
+              <input
+                value={variantLabel}
+                onChange={e => {
+                  setVariantLabel(e.target.value);
+                  setErrors(er => ({ ...er, variant_label: "" }));
+                }}
+                maxLength={MAX_VARIANT_LABEL_LENGTH}
+                placeholder="Red"
+                className={input(!!errors.variant_label)}
+              />
+              <p className="text-[11px] text-ink-500 mt-1">
+                The colour or finish, as buyers see it under the thumbnail.
+              </p>
+            </Field>
+
+            {/* Only on the first variation: the original has no label yet, and
+                an unlabelled swatch on the storefront is useless to a buyer. */}
+            {needsSourceLabel && (
+              <Field label={`Name for the original`} error={errors.source_variant_label}>
+                <input
+                  value={sourceLabel}
+                  onChange={e => {
+                    setSourceLabel(e.target.value);
+                    setErrors(er => ({ ...er, source_variant_label: "" }));
+                  }}
+                  maxLength={MAX_VARIANT_LABEL_LENGTH}
+                  placeholder="Grey"
+                  className={input(!!errors.source_variant_label)}
+                />
+                <p className="text-[11px] text-ink-500 mt-1">
+                  What colour is <b>{variation.name}</b>? Asked once, so both swatches are labelled.
+                </p>
+              </Field>
+            )}
+          </Section>
+        </>
       )}
 
       <Section title="Basics">

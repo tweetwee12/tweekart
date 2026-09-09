@@ -2,7 +2,8 @@ import "server-only";
 import { unstable_cache } from "next/cache";
 import { supabaseServer } from "@/lib/supabase/server";
 import { supabasePublic } from "@/lib/supabase/public";
-import type { ListingFilters, Product, ProductVariant } from "@/lib/types";
+import type { ListingFilters, Product, ProductVariant, VariantGroupSibling } from "@/lib/types";
+import { MAX_VARIANT_GROUP_SIZE } from "@/lib/variant-group";
 
 export const PAGE_SIZE = 24;
 
@@ -235,11 +236,16 @@ export const listAllProductSlugs = unstable_cache(
 export async function getProductBySlug(slug: string): Promise<Product | null> {
   const sb = await supabaseServer();
   // Detail view also pulls `description` (omitted from the lean listing SELECT)
-  // for the page body and Product structured data.
-  const { data, error } = await sb.from("products").select(`${SELECT}, description`).eq("slug", slug).maybeSingle();
+  // for the page body and Product structured data, plus `variant_group_id`
+  // to find this listing's colour siblings (migration 051).
+  const { data, error } = await sb
+    .from("products")
+    .select(`${SELECT}, description, variant_group_id`)
+    .eq("slug", slug)
+    .maybeSingle();
   if (error) throw error;
   if (!data) return null;
-  const row = data as unknown as Row & { description: string | null };
+  const row = data as unknown as Row & { description: string | null; variant_group_id: string | null };
   // Per spec: not approved + visible → 404. Out of stock is rendered, not 404.
   // B2B-only listings (b2c_available=false) are also 404 on the customer surface.
   if (row.approval_status !== "approved" || !row.visible || !row.b2c_available) return null;
@@ -252,5 +258,72 @@ export async function getProductBySlug(slug: string): Promise<Product | null> {
   if (variantErr) throw variantErr;
   const variants = (variantRows ?? []) as ProductVariant[];
 
-  return { ...mapRow(row), description: row.description, ...(variants.length > 0 ? { variants } : {}) };
+  const siblings = await getVariantGroupSiblings(row.variant_group_id, row.id);
+
+  return {
+    ...mapRow(row),
+    description: row.description,
+    ...(variants.length > 0 ? { variants } : {}),
+    ...(siblings.length > 0 ? { siblings } : {})
+  };
+}
+
+/**
+ * The other listings in this product's colour family (migration 051), for
+ * the PDP "Similar Products" strip.
+ *
+ * Deliberately applies only THREE of the four storefront visibility rules —
+ * approved, visible and B2C — and not `stock > 0`:
+ *
+ *   - The PDP renders an out-of-stock product rather than 404ing it. Filtering
+ *     on stock here would drop the CURRENT product from its own strip, so
+ *     nothing would be highlighted on exactly the pages where a buyer most
+ *     needs to see the other colours.
+ *   - An out-of-stock sibling is still worth showing: it tells the buyer the
+ *     colour exists, and its page renders honestly as unavailable.
+ *
+ * The other three rules are non-negotiable — those listings are 404s on the
+ * customer surface, so linking to them would be a dead end. Because each
+ * member is approved independently, a partially-visible group is routine and
+ * not an error.
+ *
+ * Returns [] for a standalone product and for a group reduced to a single
+ * visible member — one swatch is not a choice.
+ */
+async function getVariantGroupSiblings(
+  groupId: string | null,
+  currentId: string
+): Promise<VariantGroupSibling[]> {
+  if (!groupId) return [];
+  const sb = await supabaseServer();
+  const { data, error } = await sb
+    .from("products")
+    .select("id, slug, name, price, mrp, stock, images, variant_label")
+    .eq("variant_group_id", groupId)
+    .eq("approval_status", "approved")
+    .eq("visible", true)
+    .eq("b2c_available", true)
+    .order("created_at", { ascending: true })
+    .limit(MAX_VARIANT_GROUP_SIZE);
+  if (error) throw error;
+
+  const rows = (data ?? []) as Array<{
+    id: string; slug: string; name: string; price: number; mrp: number; stock: number;
+    images: string[] | null; variant_label: string | null;
+  }>;
+  if (rows.length < 2) return [];
+
+  return rows.map(r => ({
+    id: r.id,
+    slug: r.slug,
+    name: r.name,
+    price: r.price,
+    mrp: r.mrp,
+    image: r.images?.[0] ?? null,
+    // Falls back to the product name: a group minted before its original was
+    // labelled would otherwise render a nameless swatch.
+    label: r.variant_label?.trim() || r.name,
+    in_stock: r.stock > 0,
+    is_current: r.id === currentId
+  }));
 }
