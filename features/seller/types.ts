@@ -426,7 +426,7 @@ export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; valu
   if (d.channel !== "b2c" && d.channel !== "b2b") errors.channel = "Pick a selling channel";
   if (typeof d.base_price !== "number" || d.base_price <= 0) errors.base_price = "Enter a price greater than 0";
   if (d.discount_price != null && (typeof d.discount_price !== "number" || d.discount_price <= 0 || d.discount_price >= (d.base_price ?? 0))) {
-    errors.discount_price = "Must be less than the base price";
+    errors.discount_price = "Must be less than the MRP";
   }
   if (typeof d.stock !== "number" || d.stock < 0 || !Number.isInteger(d.stock)) errors.stock = "Enter a whole number ≥ 0";
   if (!Array.isArray(d.images) || d.images.length === 0) errors.images = "Add at least one image";

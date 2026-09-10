@@ -7,6 +7,7 @@ import { validateProductDraft } from "../types";
 import { VariantBuilder } from "./VariantBuilder";
 import { SearchableSelect } from "./SearchableSelect";
 import { imageUploadError } from "@/lib/upload-image-error";
+import { rupees } from "@/lib/format";
 import { ProductImage } from "@/features/products/components/ProductImage";
 import { HsnCodeField } from "@/components/HsnCodeField";
 import type { MainCategory } from "@/features/categories/taxonomy";
@@ -161,6 +162,12 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
   const [serverError, setServerError] = useState<string | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [uploadingVideo, setUploadingVideo] = useState(false);
+
+  // Only the errors still standing, named for a human. Recomputed on every
+  // keystroke so the summary shrinks as the seller fixes things.
+  const errorSummary = Object.entries(errors)
+    .filter(([, message]) => !!message)
+    .map(([key, message]) => ({ key, label: FIELD_LABELS[key] ?? key, message }));
 
   function set<K extends keyof typeof draft>(k: K, v: (typeof draft)[K]) {
     setDraft(d => ({ ...d, [k]: v }));
@@ -321,6 +328,7 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
     const v = validateProductDraft(payload);
     if (!v.ok) {
       setErrors(v.errors);
+      focusFirstError(v.errors);
       return;
     }
     setPending(true);
@@ -335,8 +343,10 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
     const data = await res.json();
     setPending(false);
     if (!data.ok) {
-      if (data.errors) setErrors(data.errors);
-      else if (data.reason === "variant_group_full") {
+      if (data.errors) {
+        setErrors(data.errors);
+        focusFirstError(data.errors);
+      } else if (data.reason === "variant_group_full") {
         setServerError(`This product already has ${MAX_VARIANT_GROUP_SIZE} variations — that is the limit for one group.`);
       } else if (data.reason === "variation_source_not_found") {
         setServerError("Couldn't find the product this variation is based on. Start again from your products list.");
@@ -413,11 +423,25 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
         </>
       )}
 
-      <Section title="Basics">
-        <Field label="Product name" error={errors.name} span={2}>
+      <Section step={1} title="What are you selling?" hint="How buyers find and recognise your product.">
+        <Field
+          label="Product name"
+          error={errors.name}
+          span={2}
+          required
+          name="name"
+          hint="What a buyer would search for. Include brand, model and key detail — e.g. “Cotton kurta, full sleeve, navy”."
+        >
           <input value={draft.name} onChange={e => set("name", e.target.value)} className={input(!!errors.name)} maxLength={140} />
         </Field>
-        <Field label="Description" error={errors.description} span={2}>
+        <Field
+          label="Description"
+          error={errors.description}
+          span={2}
+          required
+          name="description"
+          hint="Material, size, what's in the box, care instructions. Plain sentences — buyers read this before they buy."
+        >
           <textarea
             value={draft.description}
             onChange={e => set("description", e.target.value)}
@@ -426,7 +450,12 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
             maxLength={4000}
           />
         </Field>
-        <Field label="Parent category" error={errors.category_slug && !parentSlug ? "Required" : undefined}>
+        <Field
+          label="Parent category"
+          error={errors.category_slug && !parentSlug ? "Required" : undefined}
+          required
+          name="category_slug"
+        >
           <select value={parentSlug} onChange={e => handleParentChange(e.target.value)} className={input(!!errors.category_slug && !parentSlug)}>
             <option value="">Select a parent category…</option>
             {categoryGroups.map(g => (
@@ -434,7 +463,7 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
             ))}
           </select>
         </Field>
-        <Field label="Sub-category" error={parentSlug ? errors.category_slug : undefined}>
+        <Field label="Sub-category" error={parentSlug ? errors.category_slug : undefined} required>
           <select
             value={draft.category_slug}
             onChange={e => set("category_slug", e.target.value)}
@@ -454,7 +483,13 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
             </p>
           )}
         </Field>
-        <Field label="Brand (optional)" error={errors.brand_slug}>
+        <Field
+          label="Brand"
+          error={errors.brand_slug}
+          optional
+          name="brand_slug"
+          hint="Leave blank for unbranded or handmade goods."
+        >
           <SearchableSelect
             options={brands.map(b => ({ value: b.slug, label: b.name }))}
             value={brandChoice}
@@ -476,26 +511,27 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
           )}
         </Field>
         {isElectronics && (
-          <Field label="Condition" error={errors.condition}>
+          <Field
+            label="Condition"
+            error={errors.condition}
+            required
+            name="condition"
+            hint="Refurbished means used and restored. Say so honestly — mismatches cause returns."
+          >
             <select value={draft.condition} onChange={e => set("condition", e.target.value as "new" | "refurbished")} className={input(false)}>
               <option value="new">New</option>
               <option value="refurbished">Refurbished</option>
             </select>
           </Field>
         )}
-        <Field label="SKU (optional)" error={errors.sku}>
-          <input
-            value={draft.sku}
-            onChange={e => set("sku", e.target.value)}
-            placeholder="e.g. LAP-DELL-XPS13-16GB"
-            className={input(!!errors.sku)}
-            maxLength={64}
-          />
-        </Field>
-        <Field label="HSN code" error={errors.hsn_code}>
-          <HsnCodeField value={draft.hsn_code} onChange={v => set("hsn_code", v)} hasError={!!errors.hsn_code} />
-        </Field>
-        <Field label="Selling channel" error={errors.channel} span={2}>
+      </Section>
+
+      <Section
+        step={2}
+        title="Who are you selling to?"
+        hint="This decides where the listing appears. You cannot change it later without admin help."
+      >
+        <Field label="Selling channel" error={errors.channel} span={2} required name="channel">
           <div className="flex gap-2">
             <label className={`flex-1 cursor-pointer rounded-md border px-4 py-2.5 text-sm font-semibold ${draft.channel === "b2c" ? "border-orange-500 bg-orange-50 text-orange-700" : "border-ink-200 text-ink-700"}`}>
               <input
@@ -506,7 +542,10 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
                 onChange={() => set("channel", "b2c")}
                 className="sr-only"
               />
-              B2C — sell to customers
+              <span className="block">B2C — sell to shoppers</span>
+              <span className="block text-[11px] font-medium text-ink-500 mt-0.5">
+                People buying one or two. Shows on tweekart.com.
+              </span>
             </label>
             <label className={`flex-1 cursor-pointer rounded-md border px-4 py-2.5 text-sm font-semibold ${draft.channel === "b2b" ? "border-orange-500 bg-orange-50 text-orange-700" : "border-ink-200 text-ink-700"}`}>
               <input
@@ -517,17 +556,23 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
                 onChange={() => set("channel", "b2b")}
                 className="sr-only"
               />
-              B2B — sell to businesses
+              <span className="block">B2B — sell to businesses</span>
+              <span className="block text-[11px] font-medium text-ink-500 mt-0.5">
+                Bulk buyers with a minimum order. Shows in the B2B portal only.
+              </span>
             </label>
           </div>
           <p className="text-[11px] text-ink-500 mt-1.5">
-            B2C listings appear only on the customer storefront. B2B listings appear only in the B2B portal.
+            A listing appears in one place or the other, never both. Pick B2C if you are unsure.
           </p>
         </Field>
       </Section>
 
       {categoryAttributes.length > 0 && (
-        <Section title="Variants">
+        <Section
+          title="Options within this listing"
+          hint="Sizes or colours a buyer picks on the same page, each with its own stock. To sell a colour as its own listing instead, save this one first and use Add variation."
+        >
           <VariantBuilder
             attributes={categoryAttributes}
             variants={variants}
@@ -538,8 +583,18 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
         </Section>
       )}
 
-      <Section title="Pricing & stock">
-        <Field label="Base price (₹)" error={errors.base_price}>
+      <Section
+        step={3}
+        title="Price and stock"
+        hint="Prices include GST — the amount you enter is what the buyer pays, not a pre-tax figure."
+      >
+        <Field
+          label="MRP (₹)"
+          error={errors.base_price}
+          required
+          name="base_price"
+          hint="The full price. Shown struck through when you also set a selling price below."
+        >
           <input
             type="number"
             min={1}
@@ -548,7 +603,13 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
             className={input(!!errors.base_price)}
           />
         </Field>
-        <Field label="Discount price (optional)" error={errors.discount_price}>
+        <Field
+          label="Selling price (₹)"
+          error={errors.discount_price}
+          optional
+          name="discount_price"
+          hint="What the buyer actually pays. Leave blank to sell at MRP with no discount."
+        >
           <input
             type="number"
             min={1}
@@ -557,7 +618,16 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
             className={input(!!errors.discount_price)}
           />
         </Field>
-        <Field label={hasVariants ? "Stock quantity (sum of variants)" : "Stock quantity"} error={errors.stock}>
+
+        <PricePreview base={Number(draft.base_price) || 0} selling={draft.discount_price === "" ? null : Number(draft.discount_price)} />
+
+        <Field
+          label={hasVariants ? "Stock quantity (sum of variants)" : "Stock quantity"}
+          error={errors.stock}
+          required
+          name="stock"
+          hint={hasVariants ? "Added up from your variants below — edit it there." : "How many you have ready to ship right now."}
+        >
           {hasVariants ? (
             <div className={`${input(false)} flex items-center bg-ink-100 text-ink-700 font-semibold`}>{derivedStock}</div>
           ) : (
@@ -571,7 +641,13 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
           )}
         </Field>
         {draft.channel === "b2b" && (
-          <Field label="B2B MOQ" error={errors.b2b_moq}>
+          <Field
+            label="Minimum order quantity"
+            error={errors.b2b_moq}
+            required
+            name="b2b_moq"
+            hint="The fewest units a business may buy in one order. Often called MOQ."
+          >
             <input
               type="number"
               min={1}
@@ -583,10 +659,15 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
         )}
       </Section>
 
-      <Section title="Images">
-        <div className="col-span-2">
-          <p className="text-[11px] text-ink-500 -mt-2 mb-1">
-            {draft.images.length}/{MAX_PRODUCT_IMAGES} images · JPG, PNG, or WEBP, up to 2 MB each
+      <Section
+        step={4}
+        title="Photos"
+        hint="The first photo is the one buyers see in search results. Use daylight, a plain background, and show the product filling the frame."
+      >
+        <div className="col-span-2" data-field="images">
+          <p className="text-[11px] text-ink-500 mb-1">
+            {draft.images.length}/{MAX_PRODUCT_IMAGES} photos · JPG, PNG, or WEBP, up to 2 MB each
+            {draft.images.length === 0 && <span className="text-danger-700 font-bold"> · at least one required</span>}
           </p>
           <div className="grid grid-cols-4 md:grid-cols-6 gap-3">
             {draft.images.map((url, i) => (
@@ -625,7 +706,11 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
         </div>
       </Section>
 
-      <Section title="Videos (optional)">
+      <Section
+        step={5}
+        title="Video"
+        hint="Optional. A short clip of the product in use answers questions that photos cannot, and cuts returns."
+      >
         <div className="col-span-2">
           <p className="text-[11px] text-ink-500 -mt-2 mb-1">
             {draft.videos.length}/{MAX_PRODUCT_VIDEOS} videos · MP4, WEBM, or MOV, up to 5 MB each
@@ -667,7 +752,11 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
         </div>
       </Section>
 
-      <Section title="Specifications">
+      <Section
+        step={6}
+        title="Specifications"
+        hint="Optional. The table of facts on the product page — size, material, warranty, colour. One fact per row."
+      >
         <div className="col-span-2 space-y-2">
           {specRows.map((row, i) => (
             <div key={i} className="flex gap-2">
@@ -703,6 +792,37 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
         </div>
       </Section>
 
+      <Section
+        step={7}
+        title="Tax and stock codes"
+        hint="Buyers never see these. HSN goes on the GST invoice, so it is required by law."
+      >
+        <Field
+          label="HSN code"
+          error={errors.hsn_code}
+          required
+          name="hsn_code"
+          hint="The 4–8 digit GST code for this kind of goods. Search by product name if you don't know it."
+        >
+          <HsnCodeField value={draft.hsn_code} onChange={v => set("hsn_code", v)} hasError={!!errors.hsn_code} />
+        </Field>
+        <Field
+          label="SKU"
+          error={errors.sku}
+          optional
+          name="sku"
+          hint="Your own stock code, if you use one. For your records only."
+        >
+          <input
+            value={draft.sku}
+            onChange={e => set("sku", e.target.value)}
+            placeholder="e.g. LAP-DELL-XPS13-16GB"
+            className={input(!!errors.sku)}
+            maxLength={64}
+          />
+        </Field>
+      </Section>
+
       {adminFlags && (
         <Section title="Admin overrides">
           <div className="col-span-2 flex flex-col gap-3">
@@ -730,6 +850,24 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
 
       {serverError && <p className="text-danger-700 text-sm font-semibold">{serverError}</p>}
 
+      {/* Named list of what still needs fixing. Without it, submitting a long
+          form with one bad field far above the fold looks like the button is
+          broken — focusFirstError scrolls there, this says why. */}
+      {errorSummary.length > 0 && (
+        <div className="bg-danger-50 border border-danger-100 rounded-md p-3" role="alert">
+          <p className="text-sm font-bold text-danger-700">
+            {errorSummary.length === 1 ? "One field needs fixing" : `${errorSummary.length} fields need fixing`}
+          </p>
+          <ul className="mt-1.5 space-y-0.5">
+            {errorSummary.map(({ key, label, message }) => (
+              <li key={key} className="text-[13px] text-danger-700">
+                <b>{label}:</b> {message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div className="flex gap-2.5">
         <button
           type="button"
@@ -754,23 +892,183 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+/**
+ * A numbered step in the form. The number and the one-line `hint` exist so a
+ * seller filling this in for the first time can see how much is left and why
+ * each group of fields is being asked for — the form is long, and without
+ * them it reads as one undifferentiated wall of inputs.
+ */
+function Section({
+  step,
+  title,
+  hint,
+  children
+}: {
+  step?: number;
+  title: string;
+  hint?: string;
+  children: React.ReactNode;
+}) {
   return (
-    <fieldset className="grid grid-cols-2 gap-4">
-      <legend className="col-span-2 font-display font-extrabold text-base mb-1">{title}</legend>
+    <fieldset className="grid grid-cols-2 gap-4 pt-5 border-t border-ink-100 first:border-t-0 first:pt-0">
+      <legend className="sr-only">{title}</legend>
+      <div className="col-span-2 mb-1">
+        <div className="flex items-center gap-2.5">
+          {step != null && (
+            <span
+              className="shrink-0 w-6 h-6 rounded-pill bg-orange-50 text-orange-700 text-[12px] font-extrabold flex items-center justify-center"
+              aria-hidden
+            >
+              {step}
+            </span>
+          )}
+          <h3 className="font-display font-extrabold text-base">{title}</h3>
+        </div>
+        {hint && <p className={`text-[12px] text-ink-500 mt-1 ${step != null ? "ml-[34px]" : ""}`}>{hint}</p>}
+      </div>
       {children}
     </fieldset>
   );
 }
 
-function Field({ label, error, span = 1, children }: { label: string; error?: string; span?: 1 | 2; children: React.ReactNode }) {
+/**
+ * `name` matches the key used in the `errors` map, so the submit handler can
+ * scroll to the first field that failed — on a form this long an error above
+ * the fold is otherwise invisible and the seller just sees nothing happen.
+ *
+ * `hint` is inline rather than a hover tooltip on purpose: the terms that
+ * confuse sellers here (HSN, SKU, MOQ, MRP) need to be readable without
+ * discovering that an icon is hoverable, and on touch there is no hover.
+ */
+function Field({
+  label,
+  error,
+  span = 1,
+  required,
+  optional,
+  hint,
+  name,
+  children
+}: {
+  label: string;
+  error?: string;
+  span?: 1 | 2;
+  required?: boolean;
+  optional?: boolean;
+  hint?: string;
+  name?: string;
+  children: React.ReactNode;
+}) {
   return (
-    <div className={span === 2 ? "col-span-2" : undefined}>
-      <label className="text-[11px] font-bold text-ink-600 uppercase tracking-wider">{label}</label>
+    <div className={span === 2 ? "col-span-2" : undefined} data-field={name}>
+      <div className="flex items-baseline gap-2">
+        <label className="text-[11px] font-bold text-ink-600 uppercase tracking-wider">{label}</label>
+        {required && <span className="text-[10px] font-bold text-danger-700 uppercase tracking-wider">Required</span>}
+        {optional && <span className="text-[10px] font-semibold text-ink-400 uppercase tracking-wider">Optional</span>}
+      </div>
+      {hint && <p className="text-[11px] text-ink-500 mt-0.5 leading-snug">{hint}</p>}
       <div className="mt-1">{children}</div>
       {error && <p className="text-danger-700 text-xs mt-1 font-semibold">{error}</p>}
     </div>
   );
+}
+
+/**
+ * Shows the seller the price row a buyer will actually see, from the two
+ * numbers they just typed.
+ *
+ * This exists because MRP-vs-selling-price is the single most misread pair of
+ * fields in the form: the lower number is what the buyer pays, and entering
+ * them the wrong way round produces a listing that looks like a price rise.
+ * Restating it as rendered output — struck-through MRP, live discount
+ * percentage — catches that before submit rather than after a customer
+ * complains.
+ *
+ * Colours follow the design system: price green, discount badge red. The
+ * percentage uses the same floor() as the storefront's mapRow, so the number
+ * previewed here is the number that ships.
+ */
+function PricePreview({ base, selling }: { base: number; selling: number | null }) {
+  if (base <= 0) return null;
+  const pays = selling && selling > 0 ? selling : base;
+  const hasDiscount = pays < base;
+  const pct = hasDiscount ? Math.floor(((base - pays) / base) * 100) : 0;
+  const invalid = selling != null && selling > 0 && selling >= base;
+
+  return (
+    <div className="col-span-2 -mt-1">
+      <div className="rounded-md border border-ink-200 bg-[var(--bg-page)] px-4 py-3">
+        <div className="text-[11px] font-bold text-ink-500 uppercase tracking-wider">Buyers will see</div>
+        {invalid ? (
+          <p className="text-sm font-semibold text-danger-700 mt-1.5">
+            Your selling price is higher than the MRP. The selling price must be the lower of the two.
+          </p>
+        ) : (
+          <div className="flex items-baseline gap-2.5 mt-1.5 flex-wrap">
+            <span className="text-xl font-extrabold text-success-700" style={{ fontVariantNumeric: "tabular-nums" }}>
+              {rupees(pays)}
+            </span>
+            {hasDiscount && (
+              <>
+                <span className="text-sm text-ink-400 line-through" style={{ fontVariantNumeric: "tabular-nums" }}>
+                  {rupees(base)}
+                </span>
+                <span className="text-[12px] font-bold text-danger-700">{pct}% off</span>
+              </>
+            )}
+            <span className="text-[12px] text-ink-500">
+              {hasDiscount ? "is what the buyer pays" : "no discount shown"}
+            </span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Plain-English names for the keys `validateProductDraft` returns, so the
+ * error summary can say "Photos" rather than "images". Anything missing here
+ * falls back to the raw key — a new field shows something readable rather
+ * than nothing.
+ */
+const FIELD_LABELS: Record<string, string> = {
+  name: "Product name",
+  description: "Description",
+  category_slug: "Category",
+  brand_slug: "Brand",
+  condition: "Condition",
+  channel: "Who you are selling to",
+  base_price: "MRP",
+  discount_price: "Selling price",
+  stock: "Stock quantity",
+  images: "Photos",
+  videos: "Video",
+  b2b_moq: "Minimum order quantity",
+  hsn_code: "HSN code",
+  sku: "SKU",
+  variants: "Variants",
+  variant_label: "Variation name",
+  source_variant_label: "Name for the original"
+};
+
+/**
+ * Scroll the first failed field into view and focus its control.
+ *
+ * The form is long enough that a validation error on, say, the product name
+ * lands well above the fold when the seller submits from the bottom — without
+ * this the button appears to do nothing at all. Ordered by the DOM rather
+ * than by the errors object, so "first" means first on screen.
+ */
+function focusFirstError(errors: Record<string, string>) {
+  if (typeof document === "undefined") return;
+  const failed = Object.keys(errors).filter(k => errors[k]);
+  if (failed.length === 0) return;
+  const nodes = Array.from(document.querySelectorAll<HTMLElement>("[data-field]"));
+  const target = nodes.find(n => failed.includes(n.dataset.field ?? ""));
+  if (!target) return;
+  target.scrollIntoView({ behavior: "smooth", block: "center" });
+  target.querySelector<HTMLElement>("input, textarea, select, button")?.focus({ preventScroll: true });
 }
 
 function input(hasError: boolean) {

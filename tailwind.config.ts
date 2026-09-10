@@ -12,6 +12,10 @@ const config: Config = {
       colors: {
         orange: {
           50: "var(--tk-orange-50)",
+          // Same story as danger-100: the CSS var was already defined in
+          // globals.css, just never mapped, so `border-orange-100` and
+          // `hover:bg-orange-100` were silently no-ops.
+          100: "var(--tk-orange-100)",
           500: "var(--tk-orange-500)",
           600: "var(--tk-orange-600)",
           700: "var(--tk-orange-700)"
@@ -40,6 +44,11 @@ const config: Config = {
         },
         danger: {
           50: "var(--tk-danger-50)",
+          // 100 is the soft border that pairs with a danger-50 fill. It was
+          // in the design system but missing here, so every
+          // `border-danger-100` in the app compiled to nothing and those
+          // alert boxes rendered borderless.
+          100: "var(--tk-danger-100)",
           500: "var(--tk-danger-500)",
           700: "var(--tk-danger-700)"
         },
