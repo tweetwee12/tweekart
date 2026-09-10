@@ -24,10 +24,13 @@ import { MAX_VARIANT_GROUP_SIZE, MAX_VARIANT_LABEL_LENGTH } from "@/lib/variant-
 type RefOption = { slug: string; name: string };
 
 type Props = {
-  // Variant-group fields are omitted deliberately: the edit form never reads
-  // or changes a listing's family (migration 051), so requiring them here
-  // would only force every edit surface to fetch two columns it ignores.
+  // Variant-group fields are OPTIONAL rather than required: a surface that
+  // passes them (the seller edit page) gets a field for renaming the swatch,
+  // and the admin/agent edit pages, which don't fetch these two columns, keep
+  // compiling and simply don't offer it.
   existing?: Omit<SellerProduct, "variant_group_id" | "variant_label"> & {
+    variant_group_id?: string | null;
+    variant_label?: string | null;
     description: string;
     specs: Record<string, string>;
     b2b_moq: number | null;
@@ -121,9 +124,13 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
   // Swatch labels (migration 051). `variantLabel` names the listing being
   // created. `sourceLabel` names the ORIGINAL, and is only collected on the
   // first variation — after that the original already has one.
-  const [variantLabel, setVariantLabel] = useState("");
+  // Seeded from the listing when editing one that is already in a family, so
+  // a mistyped swatch name can be corrected — before this it was write-once
+  // and only fixable in the database.
+  const [variantLabel, setVariantLabel] = useState(existing?.variant_label ?? "");
   const needsSourceLabel = !!variation && !variation.variant_label;
   const [sourceLabel, setSourceLabel] = useState("");
+  const isGroupMember = !!existing?.variant_group_id;
   // Variants (migration 046) — only offered when the selected category has
   // admin-configured attributes. Existing variant data isn't pre-loaded on
   // resubmit yet; a seller resubmitting a variant listing rebuilds them here.
@@ -322,13 +329,28 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
       hsn_code: draft.hsn_code.trim() || null,
       variants: hasVariants ? variants : null,
       variant_of: variation?.id ?? null,
-      variant_label: variation ? variantLabel.trim() || null : null,
+      // Sent when creating a variation OR when editing a listing already in a
+      // family. Left null otherwise so a standalone product never acquires a
+      // label, and so resubmitSellerProduct's guard keeps the column untouched.
+      variant_label: variation || isGroupMember ? variantLabel.trim() || null : null,
       source_variant_label: needsSourceLabel ? sourceLabel.trim() || null : null
     };
     const v = validateProductDraft(payload);
     if (!v.ok) {
       setErrors(v.errors);
       focusFirstError(v.errors);
+      return;
+    }
+
+    // Whether the original still needs naming depends on the SOURCE listing,
+    // which validateProductDraft never sees — it only gets the draft. So the
+    // requirement is enforced here, where `needsSourceLabel` is known. Skip
+    // it and the group is created with an unlabelled original whose swatch
+    // falls back to the product name, which is identical across the family.
+    if (needsSourceLabel && !sourceLabel.trim()) {
+      const err = { source_variant_label: "Required — name the colour of the original too" };
+      setErrors(e => ({ ...e, ...err }));
+      focusFirstError(err);
       return;
     }
     setPending(true);
@@ -347,7 +369,9 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
         setErrors(data.errors);
         focusFirstError(data.errors);
       } else if (data.reason === "variant_group_full") {
-        setServerError(`This product already has ${MAX_VARIANT_GROUP_SIZE} variations — that is the limit for one group.`);
+        setServerError(
+          `This group is full — ${MAX_VARIANT_GROUP_SIZE} listings including the original. Remove one before adding another.`
+        );
       } else if (data.reason === "variation_source_not_found") {
         setServerError("Couldn't find the product this variation is based on. Start again from your products list.");
       } else setServerError("Couldn't save the listing.");
@@ -384,6 +408,8 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
               label="Variation name"
               error={errors.variant_label}
               span={needsSourceLabel ? 1 : 2}
+              required
+              name="variant_label"
             >
               <input
                 value={variantLabel}
@@ -403,7 +429,12 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
             {/* Only on the first variation: the original has no label yet, and
                 an unlabelled swatch on the storefront is useless to a buyer. */}
             {needsSourceLabel && (
-              <Field label={`Name for the original`} error={errors.source_variant_label}>
+              <Field
+                label="Name for the original"
+                error={errors.source_variant_label}
+                required
+                name="source_variant_label"
+              >
                 <input
                   value={sourceLabel}
                   onChange={e => {
@@ -421,6 +452,36 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
             )}
           </Section>
         </>
+      )}
+
+      {/* Editing a listing that already belongs to a colour family: let the
+          seller correct the swatch name. Not offered for a standalone
+          listing, which has no family to be a swatch in. */}
+      {isGroupMember && (
+        <Section
+          title="This variation"
+          hint="This listing is one colour in a group. The name below captions its thumbnail on every page in that group."
+        >
+          <Field
+            label="Variation name"
+            error={errors.variant_label}
+            required
+            name="variant_label"
+            span={2}
+            hint="The colour or finish, as buyers see it under the thumbnail."
+          >
+            <input
+              value={variantLabel}
+              onChange={e => {
+                setVariantLabel(e.target.value);
+                setErrors(er => ({ ...er, variant_label: "" }));
+              }}
+              maxLength={MAX_VARIANT_LABEL_LENGTH}
+              placeholder="Red"
+              className={input(!!errors.variant_label)}
+            />
+          </Field>
+        </Section>
       )}
 
       <Section step={1} title="What are you selling?" hint="How buyers find and recognise your product.">

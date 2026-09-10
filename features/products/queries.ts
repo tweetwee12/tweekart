@@ -240,12 +240,16 @@ export async function getProductBySlug(slug: string): Promise<Product | null> {
   // to find this listing's colour siblings (migration 051).
   const { data, error } = await sb
     .from("products")
-    .select(`${SELECT}, description, variant_group_id`)
+    .select(`${SELECT}, description, variant_group_id, variant_label`)
     .eq("slug", slug)
     .maybeSingle();
   if (error) throw error;
   if (!data) return null;
-  const row = data as unknown as Row & { description: string | null; variant_group_id: string | null };
+  const row = data as unknown as Row & {
+    description: string | null;
+    variant_group_id: string | null;
+    variant_label: string | null;
+  };
   // Per spec: not approved + visible → 404. Out of stock is rendered, not 404.
   // B2B-only listings (b2c_available=false) are also 404 on the customer surface.
   if (row.approval_status !== "approved" || !row.visible || !row.b2c_available) return null;
@@ -263,6 +267,7 @@ export async function getProductBySlug(slug: string): Promise<Product | null> {
   return {
     ...mapRow(row),
     description: row.description,
+    variant_label: row.variant_label,
     ...(variants.length > 0 ? { variants } : {}),
     ...(siblings.length > 0 ? { siblings } : {})
   };

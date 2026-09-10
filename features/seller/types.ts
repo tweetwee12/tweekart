@@ -455,11 +455,14 @@ export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; valu
   // listing has no label and no group.
   const variantLabel = d.variant_label?.trim() ?? "";
   const sourceVariantLabel = d.source_variant_label?.trim() ?? "";
+  // Length is checked whenever a label is supplied at all, not only when
+  // creating a variation — the edit form sends one for a listing that is
+  // already in a group, so a seller can correct a typo.
+  if (variantLabel.length > MAX_VARIANT_LABEL_LENGTH) {
+    errors.variant_label = `Use ${MAX_VARIANT_LABEL_LENGTH} characters or fewer`;
+  }
   if (d.variant_of) {
     if (variantLabel.length === 0) errors.variant_label = "Required";
-    else if (variantLabel.length > MAX_VARIANT_LABEL_LENGTH) {
-      errors.variant_label = `Use ${MAX_VARIANT_LABEL_LENGTH} characters or fewer`;
-    }
     // Only sent when the original still needs naming; the form omits it once
     // the group exists, so an empty value here is not an error on its own.
     if (sourceVariantLabel.length > MAX_VARIANT_LABEL_LENGTH) {
@@ -512,7 +515,10 @@ export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; valu
       sku: sku.length > 0 ? sku : null,
       variants: Array.isArray(d.variants) && d.variants.length > 0 ? d.variants : null,
       variant_of: d.variant_of?.trim() || null,
-      variant_label: d.variant_of && variantLabel.length > 0 ? variantLabel : null,
+      // Passed through whenever supplied, not gated on variant_of: on update
+      // there is no source listing, but the label still needs to reach the
+      // server so an existing family member can be renamed.
+      variant_label: variantLabel.length > 0 ? variantLabel : null,
       source_variant_label: d.variant_of && sourceVariantLabel.length > 0 ? sourceVariantLabel : null
     }
   };

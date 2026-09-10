@@ -68,8 +68,19 @@ export function SellerApplyForm() {
   useEffect(() => {
     const gst = draft.gst_number.trim().toUpperCase();
     if (!GSTIN_RE.test(gst)) return;
-    setDraft(d => (d.pan_number.trim() ? d : { ...d, pan_number: gst.slice(2, 12) }));
+    // Bail before touching either piece of state when the seller has already
+    // typed a PAN. Both the fill and the error-clear have to hang off this
+    // one condition: clearing the error unconditionally wiped a standing
+    // "doesn't match the GSTIN" warning on every keystroke that left a valid
+    // GSTIN behind, so editing one mismatching GSTIN into another made the
+    // form look clean until they submitted again.
+    //
+    // draft.pan_number is deliberately not a dependency: it would re-fire the
+    // moment the seller clears the box to retype it, refilling under cursor.
+    if (draft.pan_number.trim()) return;
+    setDraft(d => ({ ...d, pan_number: gst.slice(2, 12) }));
     setErrors(e => (e.pan_number ? { ...e, pan_number: "" } : e));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft.gst_number]);
 
   async function submit() {

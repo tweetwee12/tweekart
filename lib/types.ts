@@ -47,6 +47,11 @@ export type Product = {
   // whose other members are all currently unbuyable — see
   // getVariantGroupSiblings.
   siblings?: VariantGroupSibling[];
+  // This listing's own swatch label, e.g. 'Red'. Null for a standalone
+  // product. Distinct from the `label` on a VariantGroupSibling, which falls
+  // back to the product name when unset — page titles need the raw value, or
+  // an unlabelled listing would render its name twice.
+  variant_label?: string | null;
 };
 
 /**

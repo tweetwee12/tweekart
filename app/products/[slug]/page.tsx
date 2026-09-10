@@ -24,10 +24,16 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const { slug } = await params;
   const p = await getProductBySlug(slug);
   if (!p) return {};
-  const title = `${p.name} — ${p.brand}`;
+  // Every listing in a colour family (migration 051) is created as a copy, so
+  // they share a name, a brand and a description. Without the swatch label in
+  // the title, a family of five ships five pages that are identical to a
+  // crawler — Google collapses them and picks one — and indistinguishable to
+  // anyone with several tabs open. The label is the only thing that differs.
+  const displayName = variantName(p);
+  const title = `${displayName} — ${p.brand}`;
   const description =
     p.description?.trim() ||
-    `Buy ${p.name} by ${p.brand} (${p.condition}) at Tweekart — certified, warrantied, with easy returns and cash on delivery across India.`;
+    `Buy ${displayName} by ${p.brand} (${p.condition}) at Tweekart — certified, warrantied, with easy returns and cash on delivery across India.`;
   const canonical = `/products/${slug}`;
   return {
     title,
@@ -44,17 +50,31 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   };
 }
 
-function productJsonLd(p: NonNullable<Awaited<ReturnType<typeof getProductBySlug>>>) {
+type LoadedProduct = NonNullable<Awaited<ReturnType<typeof getProductBySlug>>>;
+
+/**
+ * The product's name with its colour appended, when it has one.
+ *
+ * Uses `variant_label` rather than the sibling strip's `label`, which falls
+ * back to the product name — that fallback would render "Bow Clip — Bow Clip"
+ * for a listing whose label was never set.
+ */
+function variantName(p: LoadedProduct): string {
+  const label = p.variant_label?.trim();
+  return label ? `${p.name} — ${label}` : p.name;
+}
+
+function productJsonLd(p: LoadedProduct) {
   const condition =
     p.condition === "refurbished" ? "https://schema.org/RefurbishedCondition" : "https://schema.org/NewCondition";
   const data: Record<string, unknown> = {
     "@context": "https://schema.org",
     "@type": "Product",
-    name: p.name,
+    name: variantName(p),
     image: p.images ?? [],
     description:
       p.description?.trim() ||
-      `${p.name} by ${p.brand} — ${p.condition} ${p.category}, certified and warrantied at Tweekart.`,
+      `${variantName(p)} by ${p.brand} — ${p.condition} ${p.category}, certified and warrantied at Tweekart.`,
     brand: { "@type": "Brand", name: p.brand },
     category: p.category,
     itemCondition: condition,
@@ -96,7 +116,12 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
       ...(p.category_slug
         ? [{ "@type": "ListItem", position: 2, name: p.category, item: absoluteUrl(`/category/${p.category_slug}`) }]
         : []),
-      { "@type": "ListItem", position: p.category_slug ? 3 : 2, name: p.name, item: absoluteUrl(`/products/${p.slug}`) }
+      {
+        "@type": "ListItem",
+        position: p.category_slug ? 3 : 2,
+        name: variantName(p),
+        item: absoluteUrl(`/products/${p.slug}`)
+      }
     ]
   };
 

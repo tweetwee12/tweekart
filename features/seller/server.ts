@@ -224,7 +224,7 @@ export async function getVariationSource(
   productId: string
 ): Promise<VariationSource | null> {
   const sb = await supabaseServer();
-  const { data } = await sb
+  const { data, error } = await sb
     .from("products")
     .select(`
       id, name, description, condition, hsn_code, images, videos, specs, price, mrp, stock,
@@ -234,6 +234,13 @@ export async function getVariationSource(
     .eq("seller_id", sellerId)
     .eq("id", productId)
     .maybeSingle();
+  // Throw rather than fold into the `null` return: null means "not this
+  // seller's product" and the caller acts on that by quietly showing the
+  // ordinary Add-product flow. A real query failure — most likely migration
+  // 051 not applied in this environment, so variant_group_id doesn't exist —
+  // would otherwise be indistinguishable from it, and send the seller off to
+  // debug an ownership problem they don't have.
+  if (error) throw error;
   if (!data) return null;
   const row = data as unknown as {
     id: string; name: string; description: string | null; condition: "new" | "refurbished";
@@ -298,17 +305,25 @@ async function resolveVariantGroup(sellerId: string, sourceId: string, sourceLab
   const source = await getVariationSource(sellerId, sourceId);
   if (!source) throw new Error("variation_source_not_found");
   if (source.slots_left <= 0) throw new Error("variant_group_full");
-  if (source.variant_group_id) return source.variant_group_id;
 
-  // First variation: mint a group, and backfill the original with both the
-  // group id and its own label in one write.
+  // Two independent facts about the source, each needing its own patch. They
+  // are NOT the same condition, and an earlier version of this function got
+  // that wrong: it returned as soon as a group id existed, silently dropping
+  // the label. A source can hold a group id and still have no label of its
+  // own — it happens whenever the first variation was submitted with the
+  // "Name for the original" box left blank — and the form asks again on the
+  // next variation precisely because the label is what's missing. Returning
+  // early there threw the seller's answer away every time, leaving the
+  // original permanently unlabelled with no way to fix it.
+  const groupId = source.variant_group_id ?? randomUUID();
+  const label = sourceLabel?.trim() || null;
+  const patch: { variant_group_id?: string; variant_label?: string } = {};
+  if (!source.variant_group_id) patch.variant_group_id = groupId;
+  if (!source.variant_label && label) patch.variant_label = label;
+  if (Object.keys(patch).length === 0) return groupId;
+
   const sb = await supabaseServer();
-  const groupId = randomUUID();
-  const { error } = await sb
-    .from("products")
-    .update({ variant_group_id: groupId, variant_label: sourceLabel?.trim() || null })
-    .eq("id", sourceId)
-    .eq("seller_id", sellerId);
+  const { error } = await sb.from("products").update(patch).eq("id", sourceId).eq("seller_id", sellerId);
   if (error) throw error;
   return groupId;
 }
@@ -400,6 +415,14 @@ export async function resubmitSellerProduct(sellerId: string, id: string, draft:
       b2b_moq: isB2B ? draft.b2b_moq ?? null : null,
       b2b_available: isB2B,
       b2c_available: !isB2B,
+      // Only written when the caller actually supplied one. The seller edit
+      // form renders this field solely for a listing already in a colour
+      // family (migration 051); the admin and agent edit surfaces never send
+      // it, and writing an unconditional `null` here would silently wipe the
+      // swatch label every time one of them saved. `variant_group_id` is
+      // never touched on update — a listing does not change family through
+      // the edit form.
+      ...(draft.variant_label != null ? { variant_label: draft.variant_label } : {}),
       approval_status: "pending",
       visible: false,
       rejection_reason: null,

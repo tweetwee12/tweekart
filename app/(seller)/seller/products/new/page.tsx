@@ -32,10 +32,11 @@ export default async function NewSellerProductPage({
           <BackLink />
           <h1 className="font-display font-extrabold text-3xl tracking-tight">Add variation</h1>
           <div className="bg-white border border-ink-200 rounded-xl p-6">
-            <p className="font-semibold text-ink-900">This product already has {MAX_VARIANT_GROUP_SIZE} variations.</p>
+            <p className="font-semibold text-ink-900">This group is full.</p>
             <p className="text-sm text-ink-600 mt-1.5">
-              A group holds {MAX_VARIANT_GROUP_SIZE} listings in total, including the original. To add another colour,
-              remove one from the group first — or list it as a separate product.
+              A group holds {MAX_VARIANT_GROUP_SIZE} listings in total — the original plus{" "}
+              {MAX_VARIANT_GROUP_SIZE - 1} variations. To add another colour, remove one from the group first, or list
+              it as a separate product.
             </p>
             <Link
               href="/seller/products"

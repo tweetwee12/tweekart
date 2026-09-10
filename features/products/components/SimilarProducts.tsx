@@ -24,9 +24,11 @@ export function SimilarProducts({ siblings }: { siblings: VariantGroupSibling[] 
 
   return (
     <section className="mt-10">
-      <h2 className="font-display font-extrabold text-xl mb-3">
-        {siblings.length} Similar {siblings.length === 1 ? "Product" : "Products"}
-      </h2>
+      {/* The count includes the product being viewed, matching the reference
+          design this was built from: four thumbnails under the heading
+          "4 Similar Products", the first of them the current listing. It is
+          the size of the family, not the number of alternatives. */}
+      <h2 className="font-display font-extrabold text-xl mb-3">{siblings.length} Similar Products</h2>
       {/* Horizontal scroll on narrow screens rather than wrapping: the strip
           is a single row of choices and reads as one when it stays on one
           line. -mx-1/px-1 keeps the selected ring from clipping at the edges. */}
