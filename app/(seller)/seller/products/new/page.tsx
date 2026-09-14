@@ -13,7 +13,7 @@ export default async function NewSellerProductPage({
 }: {
   // `?from=<product id>` puts the page in Add-variation mode: the form opens
   // pre-filled as a copy of that listing and the saved product joins its
-  // colour family (migration 051).
+  // variation group (migration 051).
   searchParams: Promise<{ from?: string }>;
 }) {
   const auth = await requireSeller();
@@ -35,8 +35,8 @@ export default async function NewSellerProductPage({
             <p className="font-semibold text-ink-900">This group is full.</p>
             <p className="text-sm text-ink-600 mt-1.5">
               A group holds {MAX_VARIANT_GROUP_SIZE} listings in total — the original plus{" "}
-              {MAX_VARIANT_GROUP_SIZE - 1} variations. To add another colour, remove one from the group first, or list
-              it as a separate product.
+              {MAX_VARIANT_GROUP_SIZE - 1} variations. To add another one, remove a listing from the group first, or
+              list it as a separate product.
             </p>
             <Link
               href="/seller/products"
@@ -55,7 +55,9 @@ export default async function NewSellerProductPage({
         <div>
           <h1 className="font-display font-extrabold text-3xl tracking-tight">Add variation</h1>
           <p className="text-sm text-ink-600 mt-1">
-            A new listing of <span className="font-semibold text-ink-900">{source.name}</span> in another colour.
+            A separate listing for another version of{" "}
+            <span className="font-semibold text-ink-900">{source.name}</span> — a different size, capacity, pack or
+            finish.
           </p>
         </div>
         <ProductForm

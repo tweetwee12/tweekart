@@ -6,7 +6,7 @@ import { getAuthUserId } from "@/features/cart/server";
 import { getUserOrderDetail, getInvoiceSellerGroups } from "@/features/orders/server";
 import { GST_RATE } from "@/lib/pricing";
 import { COMPANY } from "@/lib/company";
-import { rupees } from "@/lib/format";
+import { rupees, variantSummary } from "@/lib/format";
 import { PrintButton } from "./PrintButton";
 
 export const dynamic = "force-dynamic";
@@ -112,9 +112,18 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
                   </td>
                 </tr>
                 {g.lines.map(it => (
-                  <tr key={(it.product_id ?? "") + it.name}>
+                  // The variant belongs in the key: two sizes of one product are
+                  // two lines that share a product_id and a name.
+                  <tr key={`${it.product_id ?? ""}|${it.name}|${variantSummary(it.variant_attributes) ?? ""}`}>
                     <td className="py-2.5 pr-3">
                       <div className="font-semibold">{it.name}</div>
+                      {variantSummary(it.variant_attributes) && (
+                        /* Darker than the rest of the sub-line: the size is part
+                           of what was billed, not a footnote about it. */
+                        <div className="text-[12px] font-semibold text-ink-700">
+                          {variantSummary(it.variant_attributes)}
+                        </div>
+                      )}
                       <div className="text-[12px] text-ink-500">
                         {it.brand ? `${it.brand} · ` : ""}
                         {it.condition === "refurbished" ? "Refurbished" : "New"}

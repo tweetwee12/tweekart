@@ -8,6 +8,8 @@ import { getSellerProfile } from "./auth";
 import { LOW_STOCK_THRESHOLD, SELLER_PAGE_SIZE, validateTierLadder, listingStatusOf } from "./types";
 import { sortTiers } from "@/features/b2b/pricing";
 import { MAX_VARIANT_GROUP_SIZE } from "@/lib/variant-group";
+import { toPackageNumber, type PackageSize } from "@/lib/shipping-package";
+import { toWarrantyMonths } from "@/lib/warranty";
 import type { PriceTier } from "@/features/b2b/types";
 import type {
   CatalogTemplate,
@@ -208,7 +210,7 @@ export async function listCatalogTemplates(q?: string): Promise<CatalogTemplate[
 
 // ---------------------------------------------------------------------------
 // Variant groups (migration 051) — sibling listings of the same item in a
-// different colour. See lib/supabase/migrations/051 for why these are
+// different variation. See lib/supabase/migrations/051 for why these are
 // separate products rather than rows in product_variants.
 // ---------------------------------------------------------------------------
 
@@ -229,6 +231,8 @@ export async function getVariationSource(
     .select(`
       id, name, description, condition, hsn_code, images, videos, specs, price, mrp, stock,
       b2b_available, b2b_moq, variant_group_id, variant_label,
+      package_size, package_length_cm, package_width_cm, package_height_cm, package_weight_kg,
+      warranty_months,
       brand:brands(slug), category:categories(slug)
     `)
     .eq("seller_id", sellerId)
@@ -247,6 +251,10 @@ export async function getVariationSource(
     hsn_code: string | null; images: string[] | null; videos: string[] | null;
     specs: Record<string, string> | null; price: number; mrp: number; stock: number;
     b2b_available: boolean; b2b_moq: number | null;
+    package_size: PackageSize | null;
+    package_length_cm: number | string | null; package_width_cm: number | string | null;
+    package_height_cm: number | string | null; package_weight_kg: number | string | null;
+    warranty_months: number | null;
     variant_group_id: string | null; variant_label: string | null;
     brand: { slug: string } | null; category: { slug: string } | null;
   };
@@ -270,6 +278,18 @@ export async function getVariationSource(
     base_price: row.mrp,
     discount_price: row.price < row.mrp ? row.price : null,
     b2b_moq: row.b2b_moq,
+    // numeric columns arrive as strings from PostgREST; Number(null) is 0, so
+    // the null has to survive the cast or a missing package would read as a
+    // zero-sized box the form then pre-fills.
+    package_size: row.package_size,
+    package_length_cm: toPackageNumber(row.package_length_cm),
+    package_width_cm: toPackageNumber(row.package_width_cm),
+    package_height_cm: toPackageNumber(row.package_height_cm),
+    package_weight_kg: toPackageNumber(row.package_weight_kg),
+    // Integer column, so no string round-trip to undo — but null still has to
+    // survive as null (see toWarrantyMonths): a source listing that never
+    // stated a warranty must reopen the form unanswered, not at "No warranty".
+    warranty_months: toWarrantyMonths(row.warranty_months),
     variant_group_id: row.variant_group_id,
     variant_label: row.variant_label,
     group_size: groupSize,
@@ -295,11 +315,11 @@ async function countVariantGroup(groupId: string): Promise<number> {
  * Counts BEFORE inserting and refuses at the cap, so the seller gets a clear
  * error instead of a sixth listing the storefront strip would then hide.
  *
- * `sourceLabel` names the ORIGINAL listing's swatch. It is only consulted
+ * `sourceLabel` names the ORIGINAL listing's variation. It is only consulted
  * when the source has no label yet — i.e. on the first variation, when the
  * original is being turned from a standalone product into a family member
  * and has nothing to show under its own thumbnail. The form collects it in
- * the same submit, so a family is never left with an unlabelled swatch.
+ * the same submit, so a family is never left with an unlabelled thumbnail.
  */
 async function resolveVariantGroup(sellerId: string, sourceId: string, sourceLabel: string | null): Promise<string> {
   const source = await getVariationSource(sellerId, sourceId);
@@ -346,7 +366,7 @@ export async function createSellerProduct(sellerId: string, draft: ProductDraft)
   const slug = `${slugify(draft.name)}-${Math.random().toString(36).slice(2, 8)}`;
   const isB2B = draft.channel === "b2b";
   const product_code = await generateProductCode(sellerId, cat?.id ?? null);
-  // Joining a colour family (migration 051). Resolved BEFORE the insert so a
+  // Joining a variation group (migration 051). Resolved BEFORE the insert so a
   // full group is refused without leaving a half-built listing behind. The
   // reverse failure — group minted, insert then throws — leaves the source
   // alone in a group of one, which every reader treats as standalone.
@@ -372,6 +392,17 @@ export async function createSellerProduct(sellerId: string, draft: ProductDraft)
       specs: draft.specs,
       sku: draft.sku ?? null,
       hsn_code: draft.hsn_code ?? null,
+      // Shipping package (migration 056). Non-null by the time it gets here —
+      // validateProductDraft rejects a draft missing any of the four.
+      package_size: draft.package_size ?? null,
+      package_length_cm: draft.package_length_cm ?? null,
+      package_width_cm: draft.package_width_cm ?? null,
+      package_height_cm: draft.package_height_cm ?? null,
+      package_weight_kg: draft.package_weight_kg ?? null,
+      // Warranty (migration 058). Null for every category that is not asked
+      // for one — the form sends null rather than omitting the field, so a
+      // listing moved out of electronics stops claiming a warranty.
+      warranty_months: draft.warranty_months ?? null,
       b2b_moq: isB2B ? draft.b2b_moq ?? null : null,
       b2b_available: isB2B,
       b2c_available: !isB2B,
@@ -412,14 +443,25 @@ export async function resubmitSellerProduct(sellerId: string, id: string, draft:
       specs: draft.specs,
       sku: draft.sku ?? null,
       hsn_code: draft.hsn_code ?? null,
+      // Shipping package (migration 056). Non-null by the time it gets here —
+      // validateProductDraft rejects a draft missing any of the four.
+      package_size: draft.package_size ?? null,
+      package_length_cm: draft.package_length_cm ?? null,
+      package_width_cm: draft.package_width_cm ?? null,
+      package_height_cm: draft.package_height_cm ?? null,
+      package_weight_kg: draft.package_weight_kg ?? null,
+      // Warranty (migration 058). Null for every category that is not asked
+      // for one — the form sends null rather than omitting the field, so a
+      // listing moved out of electronics stops claiming a warranty.
+      warranty_months: draft.warranty_months ?? null,
       b2b_moq: isB2B ? draft.b2b_moq ?? null : null,
       b2b_available: isB2B,
       b2c_available: !isB2B,
       // Only written when the caller actually supplied one. The seller edit
-      // form renders this field solely for a listing already in a colour
-      // family (migration 051); the admin and agent edit surfaces never send
+      // form renders this field solely for a listing already in a variation
+      // group (migration 051); the admin and agent edit surfaces never send
       // it, and writing an unconditional `null` here would silently wipe the
-      // swatch label every time one of them saved. `variant_group_id` is
+      // variation label every time one of them saved. `variant_group_id` is
       // never touched on update — a listing does not change family through
       // the edit form.
       ...(draft.variant_label != null ? { variant_label: draft.variant_label } : {}),

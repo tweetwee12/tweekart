@@ -96,7 +96,7 @@ export async function createCategory(
 export async function updateCategory(
   actorUserId: string,
   id: string,
-  input: { name?: string; image_url?: string | null }
+  input: { name?: string; image_url?: string | null; parent_id?: string | null }
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   const sb = await supabaseServer();
   const update: Record<string, unknown> = {};
@@ -106,6 +106,26 @@ export async function updateCategory(
     update.name = name;
   }
   if (input.image_url !== undefined) update.image_url = input.image_url || null;
+
+  // Re-parenting. Same one-level-deep rule createCategory enforces: a category
+  // that has sub-categories of its own can't become someone else's sub, and
+  // nothing can be filed under a row that is itself a sub. A null parent_id
+  // promotes the category back to top level.
+  if (input.parent_id !== undefined) {
+    const parentId = input.parent_id || null;
+    if (parentId === id) return { ok: false, reason: "A category can't be its own parent." };
+    if (parentId) {
+      const [{ data: parent }, { count: childCount }] = await Promise.all([
+        sb.from("categories").select("id, parent_id").eq("id", parentId).maybeSingle(),
+        sb.from("categories").select("id", { count: "exact", head: true }).eq("parent_id", id)
+      ]);
+      if (!parent) return { ok: false, reason: "Parent category not found." };
+      if (parent.parent_id) return { ok: false, reason: "Sub-categories can't have their own sub-categories." };
+      if ((childCount ?? 0) > 0) return { ok: false, reason: "Move or delete its sub-categories first." };
+    }
+    update.parent_id = parentId;
+  }
+
   if (Object.keys(update).length === 0) return { ok: true };
 
   const { error } = await sb.from("categories").update(update).eq("id", id);

@@ -8,13 +8,13 @@ import { ProductImage } from "@/features/products/components/ProductImage";
 const meta = (p: SellerProduct) => `${p.category} · ${p.condition === "refurbished" ? "Refurbished" : "New"}`;
 const editLabel = (p: SellerProduct) => (p.approval_status === "rejected" ? "Edit & resubmit" : "Edit");
 
-// Colour variations (migration 051) are offered on everything except a
-// rejected listing — there the seller should fix the original before
-// building a family on top of it. A pending listing can still gain
-// variations; each is reviewed on its own anyway.
+// Variations (migration 051) are offered on everything except a rejected
+// listing — there the seller should fix the original before building a
+// group on top of it. A pending listing can still gain variations; each is
+// reviewed on its own anyway.
 const canAddVariation = (p: SellerProduct) => p.approval_status !== "rejected";
 
-/** Marks a listing that already belongs to a colour family. */
+/** Marks a listing that already belongs to a variation group. */
 function VariantChip({ p }: { p: SellerProduct }) {
   if (!p.variant_group_id) return null;
   return (

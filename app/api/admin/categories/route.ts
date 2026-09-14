@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { revalidateTag } from "next/cache";
 import { requireAdmin } from "@/features/admin/auth";
 import { createCategory } from "@/features/admin/server/categories";
 
@@ -16,5 +17,10 @@ export async function POST(req: Request) {
 
   const result = await createCategory(auth.userId, { name, parent_id, image_url });
   if (!result.ok) return NextResponse.json(result, { status: 400 });
+  // getFilterFacets() caches the category list for 5 minutes under this tag,
+  // and /category/[slug] 404s on any slug missing from it. Without this, a
+  // category an admin just created is unreachable until the window rolls.
+  revalidateTag("catalog:facets");
+  revalidateTag("cms:categories");
   return NextResponse.json({ ok: true, category: result.category });
 }

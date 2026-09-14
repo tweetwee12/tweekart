@@ -5,11 +5,11 @@ import { ProductImage } from "./ProductImage";
 
 /**
  * The "Similar Products" strip on a PDP: every listing in this product's
- * colour family (migration 051), the current one marked selected.
+ * variation group (migration 051), the current one marked selected.
  *
- * Each swatch is a link to a genuinely different page, not an in-place
+ * Each thumbnail is a link to a genuinely different page, not an in-place
  * option swap — that is what separates this from VariantPicker, which sits
- * higher on the same page and switches Size/Colour within one listing.
+ * higher on the same page and switches options within one listing.
  * Rendering both on one product is intentional and reads correctly: the
  * picker changes what you are buying, the strip changes which listing you
  * are looking at.
@@ -35,7 +35,7 @@ export function SimilarProducts({ siblings }: { siblings: VariantGroupSibling[] 
       <ul className="flex gap-3 overflow-x-auto -mx-1 px-1 pb-1">
         {siblings.map(s => (
           <li key={s.id} className="shrink-0">
-            <Swatch sibling={s} />
+            <VariationTile sibling={s} />
           </li>
         ))}
       </ul>
@@ -43,7 +43,7 @@ export function SimilarProducts({ siblings }: { siblings: VariantGroupSibling[] 
   );
 }
 
-function Swatch({ sibling: s }: { sibling: VariantGroupSibling }) {
+function VariationTile({ sibling: s }: { sibling: VariantGroupSibling }) {
   const frame = `block w-[92px] rounded-lg border-2 overflow-hidden bg-white transition-colors ${
     s.is_current ? "border-orange-500" : "border-ink-200 hover:border-orange-400"
   }`;
@@ -63,9 +63,9 @@ function Swatch({ sibling: s }: { sibling: VariantGroupSibling }) {
         <div className="text-[11px] font-semibold text-ink-700 truncate" title={s.label}>
           {s.label}
         </div>
-        {/* Price is green per the design system, and repeated per swatch
+        {/* Price is green per the design system, and repeated per thumbnail
             because differing prices are the reason these are separate
-            listings at all. A sold-out colour shows its status instead — the
+            listings at all. A sold-out variation shows its status instead — the
             price is not the useful fact there. */}
         {s.in_stock ? (
           <div className="text-[12px] font-bold text-success-700" style={{ fontVariantNumeric: "tabular-nums" }}>

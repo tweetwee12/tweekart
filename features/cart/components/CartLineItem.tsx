@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { CartLine } from "../types";
 import { useCart } from "../CartProvider";
 import { ProductImage } from "@/features/products/components/ProductImage";
-import { rupees } from "@/lib/format";
+import { rupees, variantSummary } from "@/lib/format";
 
 function issueMessage(line: CartLine): { text: string; tone: "warn" | "info" } | null {
   for (const i of line.issues) {
@@ -55,9 +55,9 @@ export function CartLineItem({ line }: { line: CartLine }) {
         >
           {p.name}
         </Link>
-        {p.variant_attributes && (
-          <div className="text-[12px] text-ink-500 mt-0.5">
-            {Object.entries(p.variant_attributes).map(([k, v]) => `${k}: ${v}`).join(" · ")}
+        {variantSummary(p.variant_attributes) && (
+          <div className="text-[12px] font-semibold text-ink-700 mt-0.5">
+            {variantSummary(p.variant_attributes)}
           </div>
         )}
         <div className="mt-1.5 flex items-baseline gap-2" style={{ fontVariantNumeric: "tabular-nums" }}>

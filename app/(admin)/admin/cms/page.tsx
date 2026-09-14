@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { listAllCmsSections } from "@/features/admin/server";
 import { getBrandAndCategoryOptions } from "@/features/admin/reference-data";
 import { CmsSectionManager } from "@/features/admin/components/CmsSectionManager";
@@ -6,26 +7,19 @@ import { CategoryStripManager } from "@/features/admin/components/CategoryStripM
 import { HeroSlidesManager } from "@/features/admin/components/HeroSlidesManager";
 import { PromoBannerManager } from "@/features/admin/components/PromoBannerManager";
 import { B2BPromoManager } from "@/features/admin/components/B2BPromoManager";
-import { CategoryTaxonomyManager } from "@/features/admin/components/CategoryTaxonomyManager";
 import { B2B_PROMO_KIND } from "@/features/b2b/promo";
-import { CATEGORY_SURFACE, CATEGORY_TAXONOMY_KIND } from "@/features/categories/taxonomy";
-import type { CategoryTaxonomyPayload } from "@/features/categories/taxonomy";
 import type { HeroPayload, CategoryCardsPayload, B2BPromoPayload, DualBannerPayload } from "@/features/cms/types";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminCmsPage() {
-  const [homeSections, b2bSections, categorySections, { categories }] = await Promise.all([
+  const [homeSections, b2bSections, { categories }] = await Promise.all([
     listAllCmsSections("home"),
     listAllCmsSections("b2b_home"),
-    listAllCmsSections(CATEGORY_SURFACE),
     getBrandAndCategoryOptions()
   ]);
   const b2bPromo = b2bSections.find(s => s.kind === B2B_PROMO_KIND) as
     | { id: string; payload: B2BPromoPayload }
-    | undefined;
-  const taxonomy = categorySections.find(s => s.kind === CATEGORY_TAXONOMY_KIND) as
-    | { id: string; payload: CategoryTaxonomyPayload }
     | undefined;
   const hero = homeSections.find(s => s.kind === "hero") as
     | { id: string; payload: HeroPayload }
@@ -69,7 +63,17 @@ export default async function AdminCmsPage() {
         initial={homeSections as Parameters<typeof CmsSectionManager>[0]["initial"]}
       />
       <B2BPromoManager sectionId={b2bPromo?.id ?? null} banners={b2bPromo?.payload?.banners ?? []} />
-      <CategoryTaxonomyManager sectionId={taxonomy?.id ?? null} mains={taxonomy?.payload?.mains ?? []} />
+      <section className="bg-white border border-ink-200 rounded-xl p-5">
+        <h2 className="font-display font-extrabold text-base">Mobile category page</h2>
+        <p className="text-[12px] text-ink-500 mt-1 max-w-2xl">
+          The <code>/categories</code> page now renders the real category tree straight from{" "}
+          <Link href="/admin/categories" className="font-semibold text-orange-600 hover:text-orange-700">
+            Categories
+          </Link>
+          . Add a sub-category under a main there and it appears as a tile — names, images and order
+          all come from that one place, so there is nothing to keep in sync here any more.
+        </p>
+      </section>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getAuthUserId } from "@/features/cart/server";
 import { listUserOrders } from "@/features/orders/server";
-import { rupees } from "@/lib/format";
+import { rupees, variantSummary } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -64,6 +64,13 @@ export default async function AccountOrdersPage() {
                   )}
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-semibold">{firstItem?.name ?? "—"}</div>
+                    {/* Without the size, two orders of the same t-shirt are
+                        indistinguishable in this list. */}
+                    {variantSummary(firstItem?.variant_attributes) && (
+                      <div className="text-[12px] font-semibold text-ink-700 truncate">
+                        {variantSummary(firstItem?.variant_attributes)}
+                      </div>
+                    )}
                     {moreCount > 0 && (
                       <div className="text-[12px] text-ink-500">+ {moreCount} more item{moreCount === 1 ? "" : "s"}</div>
                     )}

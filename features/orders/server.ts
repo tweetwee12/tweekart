@@ -3,6 +3,31 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { RETURN_WINDOW_DAYS } from "@/lib/policies";
 import { COMPANY } from "@/lib/company";
 
+/**
+ * Slugs for products a customer can still open, keyed by product id.
+ *
+ * Order lines snapshot the product's name and price, not a link, so an order
+ * page can't send the customer back to the full product detail — specs,
+ * description, the rest of the photos — without this. Deliberately best-effort
+ * and filtered to exactly what `getProductBySlug` will serve (approved +
+ * visible + B2C): a listing the seller has since pulled yields no slug, and the
+ * caller renders plain text rather than a link into a 404.
+ */
+export async function getViewableProductSlugs(productIds: string[]): Promise<Record<string, string>> {
+  if (productIds.length === 0) return {};
+  const sb = await supabaseServer();
+  const { data } = await sb
+    .from("products")
+    .select("id, slug")
+    .in("id", productIds)
+    .eq("approval_status", "approved")
+    .eq("visible", true)
+    .eq("b2c_available", true);
+  const map: Record<string, string> = {};
+  for (const r of (data ?? []) as { id: string; slug: string }[]) map[r.id] = r.slug;
+  return map;
+}
+
 // Best-effort HSN codes for a set of products, for the customer tax invoice.
 // Order items don't snapshot HSN, so we read the current product rows; a missing
 // product (deleted) just yields no code for that line.
@@ -26,6 +51,10 @@ export type InvoiceLine = {
   qty: number;
   line_total: number;
   hsn: string | null;
+  // Which size/colour was billed. A tax invoice has to identify the goods, and
+  // for apparel the size is part of that identity — "T-shirt, ₹499" describes
+  // four different garments. Also what a customer checks a delivery against.
+  variant_attributes: Record<string, string> | null;
 };
 
 // A seller and the lines they supplied on an order. Tweekart is a marketplace,
@@ -44,7 +73,7 @@ export async function getInvoiceSellerGroups(orderId: string): Promise<InvoiceSe
   const sb = await supabaseServer();
   const { data: items } = await sb
     .from("order_items")
-    .select("product_id, name, brand, condition, unit_price, qty, line_total, seller_id")
+    .select("product_id, name, brand, condition, unit_price, qty, line_total, seller_id, variant_attributes")
     .eq("order_id", orderId);
   const rows = (items ?? []) as (Omit<InvoiceLine, "hsn"> & { seller_id: string | null })[];
   if (rows.length === 0) return [];
@@ -82,7 +111,8 @@ export async function getInvoiceSellerGroups(orderId: string): Promise<InvoiceSe
       unit_price: r.unit_price,
       qty: r.qty,
       line_total: r.line_total,
-      hsn: r.product_id ? hsn[r.product_id] ?? null : null
+      hsn: r.product_id ? hsn[r.product_id] ?? null : null,
+      variant_attributes: r.variant_attributes ?? null
     });
   }
   return [...groups.values()];
@@ -93,6 +123,7 @@ export type UserOrderItem = {
   image: string | null;
   qty: number;
   line_total: number;
+  variant_attributes: Record<string, string> | null;
 };
 
 export type UserOrder = {
@@ -140,6 +171,8 @@ export type UserOrderDetail = {
     qty: number;
     line_total: number;
     variant_attributes: Record<string, string> | null;
+    /** Set only while the listing is still open to customers — see getViewableProductSlugs. */
+    slug: string | null;
   }>;
   // UI-actionable flags
   can_cancel: boolean;
@@ -153,7 +186,7 @@ export async function listUserOrders(userId: string, limit = 30): Promise<UserOr
     .from("orders")
     .select(`
       id, order_no, status, payment_status, total, placed_at, created_at,
-      items:order_items(name, image, qty, line_total)
+      items:order_items(name, image, qty, line_total, variant_attributes)
     `)
     .eq("user_id", userId)
     .order("created_at", { ascending: false })
@@ -188,6 +221,11 @@ export async function getUserOrderDetail(
     .from("order_items")
     .select("product_id, name, brand, condition, image, unit_price, qty, line_total, variant_attributes")
     .eq("order_id", orderId);
+  const itemRows = (items ?? []) as Array<Omit<UserOrderDetail["items"][number], "slug">>;
+  // Lets the page link each line back to the full product listing, where the
+  // listing is still open. Snapshot fields stay the source of truth for what
+  // was bought and what it cost.
+  const slugById = await getViewableProductSlugs([...new Set(itemRows.map(i => i.product_id).filter(Boolean))]);
 
   // Return eligibility. A return is allowed only once per order in this build —
   // matches the admin reviewer UX which expects one request to decide.
@@ -229,7 +267,7 @@ export async function getUserOrderDetail(
     estimated_delivery_at: row.estimated_delivery_at,
     created_at: row.created_at,
     address_snapshot: row.address_snapshot,
-    items: (items ?? []) as UserOrderDetail["items"],
+    items: itemRows.map(it => ({ ...it, slug: slugById[it.product_id] ?? null })),
     can_cancel,
     return_status,
     return_deadline_iso

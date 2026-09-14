@@ -24,8 +24,8 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const { slug } = await params;
   const p = await getProductBySlug(slug);
   if (!p) return {};
-  // Every listing in a colour family (migration 051) is created as a copy, so
-  // they share a name, a brand and a description. Without the swatch label in
+  // Every listing in a variation group (migration 051) is created as a copy, so
+  // they share a name, a brand and a description. Without the variation label
   // the title, a family of five ships five pages that are identical to a
   // crawler — Google collapses them and picks one — and indistinguishable to
   // anyone with several tabs open. The label is the only thing that differs.
@@ -53,7 +53,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 type LoadedProduct = NonNullable<Awaited<ReturnType<typeof getProductBySlug>>>;
 
 /**
- * The product's name with its colour appended, when it has one.
+ * The product's name with its variation label appended, when it has one.
  *
  * Uses `variant_label` rather than the sibling strip's `label`, which falls
  * back to the product name — that fallback would render "Bow Clip — Bow Clip"
@@ -88,6 +88,15 @@ function productJsonLd(p: LoadedProduct) {
       seller: { "@type": "Organization", name: "Tweekart" }
     }
   };
+  // Warranty (migration 058) — only when there is cover to declare. A null
+  // (never asked) and a 0 ("No warranty") are both nothing to promise, and a
+  // WarrantyPromise of zero months would be a claim of its own.
+  if (typeof p.warranty_months === "number" && p.warranty_months > 0) {
+    (data.offers as Record<string, unknown>).warranty = {
+      "@type": "WarrantyPromise",
+      durationOfWarranty: { "@type": "QuantitativeValue", value: p.warranty_months, unitCode: "MON" }
+    };
+  }
   // Only emit a rating when there's at least one — Google errors on 0/0.
   if (p.rating_count > 0) {
     data.aggregateRating = {
@@ -107,6 +116,11 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
 
   const hasVariants = !!p.variants?.length;
   const isAuth = !!(await getAuthUserId());
+
+  // Only the rows the seller actually filled in. Older listings can carry a
+  // key with a blank value (the seller form drops those on save now), and a
+  // half-empty table reads as a bug rather than as missing detail.
+  const specs = Object.entries(p.specs ?? {}).filter(([k, v]) => k.trim() && String(v ?? "").trim());
 
   const breadcrumbLd = {
     "@context": "https://schema.org",
@@ -148,7 +162,7 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
             b2bStrip={hasVariants ? null : <B2BPriceStrip productId={p.id} productSlug={p.slug} />}
           />
 
-          {/* Colour siblings (migration 051) — separate listings, so these are
+          {/* Variation siblings (migration 051) — separate listings, so these are
               links to other pages. Sits directly under the purchase panel:
               it is a buying decision, not supporting detail like specs. */}
           {p.siblings?.length ? <SimilarProducts siblings={p.siblings} /> : null}
@@ -167,16 +181,16 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
             </section>
           )}
 
-          {/* Specifications */}
-          <section className="mt-10">
-            <h2 className="font-display font-extrabold text-xl mb-3">Specifications</h2>
-            <div className="bg-white border border-ink-200 rounded-lg p-6">
-              {Object.keys(p.specs ?? {}).length === 0 ? (
-                <p className="text-sm text-ink-500">No specifications provided for this product.</p>
-              ) : (
+          {/* Specifications — dropped entirely when the seller added none, the
+              same way the description above is. An empty-state card is noise
+              on a page a buyer is scanning for real detail. */}
+          {specs.length > 0 && (
+            <section className="mt-10">
+              <h2 className="font-display font-extrabold text-xl mb-3">Specifications</h2>
+              <div className="bg-white border border-ink-200 rounded-lg p-6">
                 <table className="w-full text-sm">
                   <tbody>
-                    {Object.entries(p.specs).map(([k, v]) => (
+                    {specs.map(([k, v]) => (
                       <tr key={k} className="border-b border-ink-100 last:border-b-0">
                         <td className="py-2.5 text-ink-500 w-44 text-[13px]">{k}</td>
                         <td className="py-2.5 text-ink-900 font-semibold">{v}</td>
@@ -184,9 +198,9 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
                     ))}
                   </tbody>
                 </table>
-              )}
-            </div>
-          </section>
+              </div>
+            </section>
+          )}
 
           {/* Reviews */}
           <section className="mt-10 space-y-4">

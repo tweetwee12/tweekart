@@ -1,9 +1,11 @@
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/features/admin/auth";
 import { supabaseServer } from "@/lib/supabase/server";
-import { getBrandAndCategoryOptions } from "@/features/admin/reference-data";
+import { getBrandAndCategoryOptions, getProductVariantDrafts } from "@/features/admin/reference-data";
 import { getCategoryTaxonomy } from "@/features/categories/server";
 import { ProductForm } from "@/features/seller/components/ProductForm";
+import { toPackageNumber, type PackageSize } from "@/lib/shipping-package";
+import { toWarrantyMonths } from "@/lib/warranty";
 import { AdminCatalogToggleButton } from "@/features/admin/components/AdminCatalogToggleButton";
 
 export const dynamic = "force-dynamic";
@@ -20,13 +22,21 @@ export default async function AdminEditProductPage({ params }: { params: Promise
       id, slug, name, description, condition, price, mrp, stock, images, videos, specs,
       approval_status, visible, cod_available, is_catalog_template,
       b2b_moq, b2b_available, b2c_available, sku, hsn_code,
+      package_size, package_length_cm, package_width_cm, package_height_cm, package_weight_kg,
+      warranty_months,
       rejection_reason, submitted_at, rejected_at,
       category:categories(slug, name), brand:brands(slug, name)
     `)
     .eq("id", id)
     .maybeSingle();
 
-  const [{ brands, categories }, taxonomy] = await Promise.all([getBrandAndCategoryOptions(), getCategoryTaxonomy()]);
+  // Variants come along because saving REPLACES the listing's whole variant
+  // set — without them here, editing a listing deletes every size it sells.
+  const [{ brands, categories }, taxonomy, variants] = await Promise.all([
+    getBrandAndCategoryOptions(),
+    getCategoryTaxonomy(),
+    getProductVariantDrafts(id)
+  ]);
   if (!data) notFound();
   const product = data as unknown as {
     id: string; slug: string; name: string; description: string; condition: "new" | "refurbished";
@@ -38,6 +48,13 @@ export default async function AdminEditProductPage({ params }: { params: Promise
     b2c_available: boolean;
     sku: string | null;
     hsn_code: string | null;
+    package_size: PackageSize | null;
+    // numeric columns arrive as strings — see toPackageNumber().
+    package_length_cm: number | string | null;
+    package_width_cm: number | string | null;
+    package_height_cm: number | string | null;
+    package_weight_kg: number | string | null;
+    warranty_months: number | null;
     category: { slug: string; name: string } | null;
     brand: { slug: string; name: string } | null;
   };
@@ -83,7 +100,14 @@ export default async function AdminEditProductPage({ params }: { params: Promise
           rejected_at: product.rejected_at,
           b2b_moq: product.b2b_moq,
           sku: product.sku,
-          hsn_code: product.hsn_code
+          hsn_code: product.hsn_code,
+          package_size: product.package_size,
+          package_length_cm: toPackageNumber(product.package_length_cm),
+          package_width_cm: toPackageNumber(product.package_width_cm),
+          package_height_cm: toPackageNumber(product.package_height_cm),
+          package_weight_kg: toPackageNumber(product.package_weight_kg),
+          warranty_months: toWarrantyMonths(product.warranty_months),
+          variants
         }}
         updateUrl={`/api/admin/products/${product.id}`}
         uploadUrl="/api/admin/products/upload-url"

@@ -1,8 +1,9 @@
 "use client";
 import { useState, type ReactNode } from "react";
-import { BadgeCheck, ShieldCheck, RotateCcw, Truck } from "lucide-react";
+import { BadgeCheck, CalendarCheck, ShieldCheck, RotateCcw, Truck } from "lucide-react";
 import type { Product, ProductVariant } from "@/lib/types";
 import { RETURN_WINDOW_DAYS } from "@/lib/policies";
+import { formatWarranty } from "@/lib/warranty";
 import { rupees, savings } from "@/lib/format";
 import { ProductGallery } from "./ProductGallery";
 import { PriceBadge } from "./PriceBadge";
@@ -33,6 +34,11 @@ export function ProductPurchasePanel({ product: p, b2bStrip }: { product: Produc
   const images = selected && selected.images.length > 0 ? selected.images : p.images;
   const inStock = stock > 0;
   const youSave = savings(mrp, price);
+  // Warranty (migration 058). Null for a listing that was never asked for one
+  // — every category outside electronics and appliances — so the tile appears
+  // only where an answer exists. "No warranty" is shown as plainly as "1 year
+  // warranty": a buyer deciding on a ₹40,000 appliance needs both.
+  const warranty = formatWarranty(p.warranty_months);
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-[1.1fr_1fr] gap-5 md:gap-8">
@@ -90,8 +96,11 @@ export function ProductPurchasePanel({ product: p, b2bStrip }: { product: Produc
 
         {!hasVariants && b2bStrip}
 
-        <div className="grid grid-cols-3 gap-3">
+        {/* Four tiles wrap to two rows of two on a phone rather than leaving a
+            single orphan; three still sit on one row, as they always have. */}
+        <div className={`grid gap-3 ${warranty ? "grid-cols-2 md:grid-cols-4" : "grid-cols-3"}`}>
           {[
+            ...(warranty ? [{ Icon: CalendarCheck, t: warranty }] : []),
             { Icon: ShieldCheck, t: "Buyer protection" },
             { Icon: RotateCcw, t: `${RETURN_WINDOW_DAYS}-day replace` },
             { Icon: Truck, t: "Free delivery" }

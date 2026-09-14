@@ -135,11 +135,24 @@ create table if not exists products (
   catalog_promoted_at timestamptz,                     -- when promoted; null when not a template
   product_code text unique,                            -- seller_code + category_tag + sequence, e.g. 'TK001-GPU-001' (migration 043)
   -- Variant groups (migration 051). Sibling LISTINGS of the same item in a
-  -- different colour/finish — each with its own slug, price, stock and
+  -- different variation (size, capacity, pack…) — each with its own slug, price, stock and
   -- approval. Null = standalone product. Distinct from product_variants,
   -- which swaps options inside a single listing.
   variant_group_id uuid,                               -- shared across the family; null when standalone
   variant_label text,                                  -- what marks this member out, e.g. 'Grey'
+  -- Shipping package (migration 056). The parcel this listing ships in, as the
+  -- courier sees it. Dimensions matter independently of weight: billing is on
+  -- max(actual, L*W*H/5000), so a light bulky box costs like a heavy one.
+  -- Nullable = not stated yet (listings predating the migration).
+  package_size text,                                   -- envelope|small|medium|large|extra_large|custom
+  package_length_cm numeric(5,1),                      -- outer carton, cm (1–200)
+  package_width_cm numeric(5,1),
+  package_height_cm numeric(5,1),
+  package_weight_kg numeric(6,3),                      -- actual weight, kg (0.01–50)
+  -- Warranty (migration 058). Months of cover, collected for electronics and
+  -- appliances only. null = never stated (pre-058, or a category that isn't
+  -- asked); 0 = explicitly "No warranty". See lib/warranty.ts.
+  warranty_months integer,                             -- 0–120
   created_at timestamptz not null default now()
 );
 

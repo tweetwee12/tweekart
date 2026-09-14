@@ -1,4 +1,5 @@
-import { Download } from "lucide-react";
+import Link from "next/link";
+import { Download, Printer } from "lucide-react";
 import { requireSeller } from "@/features/seller/auth";
 import { listSellerOrdersPage } from "@/features/seller/server";
 import { OrdersTable } from "@/features/seller/components/OrdersTable";
@@ -39,24 +40,35 @@ export default async function SellerOrdersPage({
 
   const exportQs = new URLSearchParams(params).toString();
   const exportHref = `/api/seller/orders/export${exportQs ? `?${exportQs}` : ""}`;
+  // Labels for everything the current filters match. Ticking rows in the table
+  // instead produces an `ids=` link — see OrdersTable.
+  const labelsHref = `/seller/orders/labels${exportQs ? `?${exportQs}` : ""}`;
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display font-extrabold text-3xl tracking-tight">Orders</h1>
         {result.total > 0 && (
-          <a
-            href={exportHref}
-            download
-            className="h-10 px-3 inline-flex items-center gap-1.5 rounded-md border border-ink-200 text-sm font-semibold text-ink-700 hover:bg-ink-100"
-          >
-            <Download size={16} strokeWidth={1.75} /> Export CSV
-          </a>
+          <div className="flex items-center gap-2">
+            <a
+              href={exportHref}
+              download
+              className="h-10 px-3 inline-flex items-center gap-1.5 rounded-md border border-ink-200 text-sm font-semibold text-ink-700 hover:bg-ink-100"
+            >
+              <Download size={16} strokeWidth={1.75} /> Export CSV
+            </a>
+            <Link
+              href={labelsHref}
+              className="h-10 px-3 inline-flex items-center gap-1.5 rounded-md bg-orange-500 text-white text-sm font-bold shadow-orange hover:bg-orange-600"
+            >
+              <Printer size={16} strokeWidth={1.75} /> Shipping labels
+            </Link>
+          </div>
         )}
       </div>
       <p className="text-sm text-ink-600">
-        Showing orders containing seller&apos;s products. Only the buyer&apos;s city is shown — full delivery details are
-        released to the logistics partner.
+        Showing orders containing seller&apos;s products. The delivery address is on the shipping label, not in this
+        list — tick the orders you are packing and print their labels together.
       </p>
 
       <OrdersToolbar />

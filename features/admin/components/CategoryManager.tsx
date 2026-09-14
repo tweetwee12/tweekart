@@ -2,7 +2,7 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronDown, Plus, Trash2, Upload, X, Percent, Package } from "lucide-react";
+import { ChevronDown, Plus, Trash2, Upload, X, Percent, Package, Pencil, Check, CornerUpRight } from "lucide-react";
 import type { CategoryRow } from "@/features/admin/server/categories";
 
 type Tree = { main: CategoryRow; subs: CategoryRow[] };
@@ -103,6 +103,8 @@ export function CategoryManager({ rows }: { rows: CategoryRow[] }) {
   const [newSubName, setNewSubName] = useState<Record<string, string>>({});
   const [editingPct, setEditingPct] = useState<string | null>(null);
   const [pctValue, setPctValue] = useState("");
+  const [editingName, setEditingName] = useState<string | null>(null);
+  const [nameValue, setNameValue] = useState("");
 
   async function call(url: string, init: RequestInit, id: string) {
     setPendingId(id);
@@ -149,6 +151,32 @@ export function CategoryManager({ rows }: { rows: CategoryRow[] }) {
     if (!window.confirm(`Delete "${c.name}"? This can't be undone.`)) return;
     void call(`/api/admin/categories/${c.id}`, { method: "DELETE" }, c.id);
   };
+
+  const saveName = async (id: string) => {
+    const ok = await call(
+      `/api/admin/categories/${id}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: nameValue })
+      },
+      id
+    );
+    if (ok) setEditingName(null);
+  };
+
+  // Re-file a category under another main, or back to top level (""). The
+  // server refuses a move that would nest deeper than one level.
+  const moveCategory = (id: string, parentId: string) =>
+    call(
+      `/api/admin/categories/${id}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ parent_id: parentId || null })
+      },
+      id
+    );
 
   const saveCommission = async (id: string) => {
     const ok = await call(
@@ -204,6 +232,81 @@ export function CategoryManager({ rows }: { rows: CategoryRow[] }) {
     );
   }
 
+  // Rename in place. The draft lives in parent state (like the commission
+  // cell) so this re-created-every-render function never loses focus.
+  function NameCell({ c, strong }: { c: CategoryRow; strong?: boolean }) {
+    return editingName === c.id ? (
+      <span className="flex-1 min-w-[120px] inline-flex items-center gap-1">
+        <input
+          defaultValue={c.name}
+          autoFocus
+          onChange={e => setNameValue(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === "Enter") void saveName(c.id);
+            if (e.key === "Escape") setEditingName(null);
+          }}
+          className={`${input} flex-1 min-w-0`}
+        />
+        <button
+          type="button"
+          onClick={() => void saveName(c.id)}
+          disabled={pendingId === c.id}
+          aria-label="Save name"
+          className="h-8 w-8 rounded-md hover:bg-ink-100 text-orange-600 inline-flex items-center justify-center shrink-0 disabled:opacity-50"
+        >
+          <Check size={15} />
+        </button>
+        <button type="button" onClick={() => setEditingName(null)} className="text-[12px] text-ink-500 px-1 shrink-0">
+          Cancel
+        </button>
+      </span>
+    ) : (
+      <button
+        type="button"
+        onClick={() => {
+          setEditingName(c.id);
+          setNameValue(c.name);
+        }}
+        title="Rename"
+        className={`flex-1 min-w-[120px] text-left inline-flex items-center gap-1.5 group/name hover:text-orange-600 ${
+          strong ? "font-semibold text-[14px]" : "text-[13px]"
+        }`}
+      >
+        {c.name}
+        <Pencil
+          size={12}
+          strokeWidth={1.75}
+          className="text-ink-400 opacity-0 group-hover/name:opacity-100 shrink-0"
+        />
+      </button>
+    );
+  }
+
+  // Move a category between mains. Hidden for a main that already has subs:
+  // the one-level-deep rule means it cannot become a sub of anything.
+  function MoveCell({ c }: { c: CategoryRow }) {
+    const targets = tree.filter(t => t.main.id !== c.id).map(t => t.main);
+    return (
+      <span className="inline-flex items-center gap-1 shrink-0" title="Move to another main category">
+        <CornerUpRight size={13} strokeWidth={1.75} className="text-ink-400" />
+        <select
+          value={c.parent_id ?? ""}
+          onChange={e => void moveCategory(c.id, e.target.value)}
+          disabled={pendingId === c.id}
+          aria-label={`Move ${c.name}`}
+          className="h-8 max-w-[140px] px-1.5 rounded-md border border-ink-300 bg-white text-[12px] text-ink-700 outline-none focus:border-orange-500 disabled:opacity-50"
+        >
+          <option value="">Top level</option>
+          {targets.map(t => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+        </select>
+      </span>
+    );
+  }
+
   function Thumb({ c }: { c: CategoryRow }) {
     return (
       <span className="w-9 h-9 rounded-md overflow-hidden bg-orange-50 flex items-center justify-center shrink-0 border border-ink-100">
@@ -244,8 +347,9 @@ export function CategoryManager({ rows }: { rows: CategoryRow[] }) {
             <div key={main.id} className="border border-ink-200 rounded-lg overflow-hidden">
               <div className="flex flex-wrap items-center gap-2 p-2.5 bg-ink-50">
                 <Thumb c={main} />
-                <span className="font-semibold text-[14px] flex-1 min-w-[120px]">{main.name}</span>
+                <NameCell c={main} strong />
                 <span className="font-mono text-[11px] text-ink-500 hidden lg:inline">{main.slug}</span>
+                {subs.length === 0 && <MoveCell c={main} />}
                 <ProductCount c={main} />
                 <CommissionCell c={main} />
                 <ImageUploadButton
@@ -287,8 +391,9 @@ export function CategoryManager({ rows }: { rows: CategoryRow[] }) {
                   {subs.map(sub => (
                     <div key={sub.id} className="flex flex-wrap items-center gap-2 pl-6">
                       <Thumb c={sub} />
-                      <span className="text-[13px] flex-1 min-w-[120px]">{sub.name}</span>
+                      <NameCell c={sub} />
                       <span className="font-mono text-[11px] text-ink-500 hidden lg:inline">{sub.slug}</span>
+                      <MoveCell c={sub} />
                       <ProductCount c={sub} />
                       <CommissionCell c={sub} />
                       <ImageUploadButton

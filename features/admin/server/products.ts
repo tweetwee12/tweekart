@@ -119,6 +119,14 @@ export async function updateAdminProduct(
     b2b_moq?: number | null;
     sku?: string | null;
     hsn_code?: string | null;
+    // Shipping package (migration 056) — see lib/shipping-package.ts.
+    package_size?: string | null;
+    package_length_cm?: number | null;
+    package_width_cm?: number | null;
+    package_height_cm?: number | null;
+    package_weight_kg?: number | null;
+    // Warranty in months (migration 058) — see lib/warranty.ts.
+    warranty_months?: number | null;
     variants?: Array<{ attributes: Record<string, string>; sku?: string | null; price?: number | null; mrp?: number | null; stock: number; images: string[] }> | null;
   },
   flags: { cod_available?: boolean; visible?: boolean } = {},
@@ -150,6 +158,15 @@ export async function updateAdminProduct(
     specs: draft.specs,
     sku: draft.sku ?? null,
     hsn_code: draft.hsn_code ?? null,
+    package_size: draft.package_size ?? null,
+    package_length_cm: draft.package_length_cm ?? null,
+    package_width_cm: draft.package_width_cm ?? null,
+    package_height_cm: draft.package_height_cm ?? null,
+    package_weight_kg: draft.package_weight_kg ?? null,
+    // Warranty (migration 058). Null for every category that is not asked
+    // for one — the form sends null rather than omitting the field, so a
+    // listing moved out of electronics stops claiming a warranty.
+    warranty_months: draft.warranty_months ?? null,
     b2b_moq: isB2B ? draft.b2b_moq ?? null : null,
     b2b_available: isB2B,
     b2c_available: !isB2B
@@ -224,6 +241,14 @@ export async function createAdminProduct(
     b2b_moq?: number | null;
     sku?: string | null;
     hsn_code?: string | null;
+    // Shipping package (migration 056) — see lib/shipping-package.ts.
+    package_size?: string | null;
+    package_length_cm?: number | null;
+    package_width_cm?: number | null;
+    package_height_cm?: number | null;
+    package_weight_kg?: number | null;
+    // Warranty in months (migration 058) — see lib/warranty.ts.
+    warranty_months?: number | null;
     variants?: Array<{ attributes: Record<string, string>; sku?: string | null; price?: number | null; mrp?: number | null; stock: number; images: string[] }> | null;
   }
 ): Promise<{ id: string }> {
@@ -260,6 +285,15 @@ export async function createAdminProduct(
       specs: draft.specs,
       sku: draft.sku ?? null,
       hsn_code: draft.hsn_code ?? null,
+      package_size: draft.package_size ?? null,
+      package_length_cm: draft.package_length_cm ?? null,
+      package_width_cm: draft.package_width_cm ?? null,
+      package_height_cm: draft.package_height_cm ?? null,
+      package_weight_kg: draft.package_weight_kg ?? null,
+      // Warranty (migration 058). Null for every category that is not asked
+      // for one — the form sends null rather than omitting the field, so a
+      // listing moved out of electronics stops claiming a warranty.
+      warranty_months: draft.warranty_months ?? null,
       b2b_moq: isB2B ? draft.b2b_moq ?? null : null,
       b2b_available: isB2B,
       b2c_available: !isB2B,

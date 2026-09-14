@@ -26,7 +26,7 @@ export function ClaimAccountBanner() {
   }
 
   return (
-    <div className="border border-warning-500/30 bg-warning-50 text-warning-700 px-4 py-3 rounded-md mb-5 flex flex-wrap gap-3 items-start justify-between">
+    <div className="print:hidden border border-warning-500/30 bg-warning-50 text-warning-700 px-4 py-3 rounded-md mb-5 flex flex-wrap gap-3 items-start justify-between">
       <div className="flex gap-3 items-start">
         <ShieldCheck size={20} strokeWidth={1.75} className="shrink-0 mt-0.5" />
         <div>

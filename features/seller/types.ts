@@ -1,5 +1,14 @@
 import { MAX_PRODUCT_IMAGES, MAX_PRODUCT_VIDEOS } from "@/lib/product-media";
 import { MAX_VARIANT_LABEL_LENGTH } from "@/lib/variant-group";
+import {
+  isPackageSize,
+  MAX_PACKAGE_CM,
+  MAX_PACKAGE_KG,
+  MIN_PACKAGE_CM,
+  MIN_PACKAGE_KG,
+  type PackageSize
+} from "@/lib/shipping-package";
+import { isWarrantyMonths, MAX_WARRANTY_MONTHS } from "@/lib/warranty";
 
 export type SellerApprovalStatus = "pending" | "approved" | "rejected";
 
@@ -21,7 +30,7 @@ export type SellerProduct = {
   rejection_reason: string | null;
   submitted_at: string | null;
   rejected_at: string | null;
-  // Colour family (migration 051). Null when this is a standalone listing,
+  // Variation group (migration 051). Null when this is a standalone listing,
   // which is most of them.
   variant_group_id: string | null;
   variant_label: string | null;
@@ -349,19 +358,35 @@ export type ProductDraft = {
   b2b_moq?: number | null;
   hsn_code?: string | null;
   sku?: string | null;
+  // Shipping package (migration 056). The seller picks `package_size` first and
+  // the three dimensions arrive pre-filled from that preset, so these four
+  // always travel together. Required for every listing — a parcel with no
+  // stated size and weight cannot be quoted or picked up.
+  package_size?: PackageSize | null;
+  package_length_cm?: number | null;
+  package_width_cm?: number | null;
+  package_height_cm?: number | null;
+  package_weight_kg?: number | null;
+  // Warranty in whole months (migration 058). Asked only for electronics and
+  // appliances — WARRANTY_PARENT_SLUGS — so null here is routine: it means the
+  // category was never asked, not that the seller skipped a question. 0 is a
+  // deliberate "No warranty". The form enforces the answer where it is asked
+  // for, because only it knows the chosen category's PARENT; this validator
+  // sees a sub-category slug and can only check the range.
+  warranty_months?: number | null;
   // Present only for a category with configured attributes (migration 046).
   // When set, `stock`/`images` above are the DERIVED totals (sum of variant
   // stock, union of variant images) — computed by the form before submit —
   // not independently entered.
   variants?: ProductVariantDraft[] | null;
   // Variant group (migration 051). Set only when this draft is being created
-  // as a colour variation OF an existing listing: `variant_of` is that
+  // as a variation OF an existing listing: `variant_of` is that
   // listing's id, and the server joins the new product to its family. Both
   // fields are ignored on update — a listing never changes family through
   // the edit form.
   variant_of?: string | null;
-  variant_label?: string | null;   // e.g. 'Grey'; required when variant_of is set
-  // The SOURCE listing's own swatch label. Only sent on the first variation,
+  variant_label?: string | null;   // e.g. '128 GB'; required when variant_of is set
+  // The SOURCE listing's own variation label. Only sent on the first variation,
   // when the original is becoming a family member and has no label of its
   // own yet; ignored once the group exists. Distinct from `variant_label`
   // above, which names the NEW listing.
@@ -369,11 +394,11 @@ export type ProductDraft = {
 };
 
 /**
- * The listing a colour variation is being copied from (migration 051).
+ * The listing a variation is being copied from (migration 051).
  *
  * Unlike CatalogTemplate this DOES carry price and MOQ: a variation starts
  * as a copy of a listing the seller already owns, so pre-filling the price
- * they set is helpful (they then edit it — different colours often cost
+ * they set is helpful (they then edit it — variations often cost
  * different amounts, which is the whole point of separate listings). Stock
  * is deliberately NOT carried over: it is the one field that is never right
  * to copy.
@@ -393,9 +418,24 @@ export type VariationSource = {
   base_price: number;
   discount_price: number | null;
   b2b_moq: number | null;
+  // Shipping package (migration 056). Carried over like price: two capacities
+  // of the same phone ship in the same box. Null when the source predates the
+  // migration, in which case the variation form asks from scratch.
+  package_size: PackageSize | null;
+  package_length_cm: number | null;
+  package_width_cm: number | null;
+  package_height_cm: number | null;
+  package_weight_kg: number | null;
+  /**
+   * Warranty in months (migration 058). Carried over like the package: the
+   * 256 GB phone is covered for exactly as long as the 128 GB one. Null when
+   * the source predates the migration or sits outside the warranty
+   * categories, in which case the form asks (or doesn't) from scratch.
+   */
+  warranty_months: number | null;
   /** Null until this listing gains its first sibling. */
   variant_group_id: string | null;
-  /** The source's own swatch label; null means the form must ask for it. */
+  /** The source's own variation label; null means the form must ask for it. */
   variant_label: string | null;
   /** Listings already in the family, counting the source. 1 when standalone. */
   group_size: number;
@@ -449,7 +489,39 @@ export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; valu
   const sku = d.sku?.trim() ?? "";
   if (sku.length > 64) errors.sku = "SKU must be 64 characters or fewer";
 
-  // A variation must say what makes it different, or the storefront swatch
+  // Shipping package (migration 056). Required, not optional: delivery is
+  // quoted on max(weight, L×W×H/5000), so a listing missing any of the four
+  // cannot be shipped — and a listing that can't ship has no business being
+  // approved. The form pre-fills the dimensions from the chosen size, so this
+  // costs the seller one tap plus the weight.
+  if (!isPackageSize(d.package_size)) {
+    errors.package_size = "Pick the package size you will ship in";
+  }
+  for (const [key, label] of [
+    ["package_length_cm", "Length"],
+    ["package_width_cm", "Width"],
+    ["package_height_cm", "Height"]
+  ] as const) {
+    const cm = d[key];
+    if (typeof cm !== "number" || !Number.isFinite(cm) || cm < MIN_PACKAGE_CM || cm > MAX_PACKAGE_CM) {
+      errors[key] = `${label} must be between ${MIN_PACKAGE_CM} and ${MAX_PACKAGE_CM} cm`;
+    }
+  }
+  const weightKg = d.package_weight_kg;
+  if (typeof weightKg !== "number" || !Number.isFinite(weightKg) || weightKg < MIN_PACKAGE_KG || weightKg > MAX_PACKAGE_KG) {
+    errors.package_weight_kg = `Enter a weight between ${MIN_PACKAGE_KG} and ${MAX_PACKAGE_KG} kg`;
+  }
+
+  // Warranty (migration 058). Only the range is checked: whether the question
+  // is asked at all depends on the category's PARENT, which this validator
+  // never sees — the form gates that (see the warranty check in ProductForm's
+  // submit, alongside the source-label one). null is the normal value for the
+  // categories that aren't asked.
+  if (d.warranty_months != null && !isWarrantyMonths(d.warranty_months)) {
+    errors.warranty_months = `Pick a warranty of up to ${MAX_WARRANTY_MONTHS} months`;
+  }
+
+  // A variation must say what makes it different, or the storefront thumbnail
   // has no label and the group reads as five identical products. Only
   // required when this draft is actually joining a family — a standalone
   // listing has no label and no group.
@@ -473,14 +545,21 @@ export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; valu
     }
   }
 
-  // Variants: each needs its own image and a whole-number stock ≥ 0. The
-  // form computes top-level stock/images as derived totals BEFORE calling
-  // this, so no special-casing of those two checks is needed here.
+  // Variants: each needs a whole-number stock ≥ 0. The form computes
+  // top-level stock/images as derived totals BEFORE calling this, so no
+  // special-casing of those two checks is needed here.
+  //
+  // A variant image is OPTIONAL. It used to be mandatory, which is wrong for
+  // the commonest variant of all: a t-shirt in S/M/L/XL is one photograph, and
+  // demanding four copies of it stopped sellers listing sizes at all. Every
+  // read path already falls back to the listing's own images when a variant
+  // has none (product page, cart, checkout), and the listing itself still has
+  // to carry at least one image — checked above.
   if (Array.isArray(d.variants) && d.variants.length > 0) {
     const seenKeys = new Set<string>();
     d.variants.forEach((v, i) => {
       const n = i + 1;
-      if (!Array.isArray(v.images) || v.images.length === 0) errors.variants = `Variant ${n}: add at least one image`;
+      if (!Array.isArray(v.images)) errors.variants = `Variant ${n}: images must be a list`;
       if (typeof v.stock !== "number" || v.stock < 0 || !Number.isInteger(v.stock)) errors.variants = `Variant ${n}: stock must be a whole number ≥ 0`;
       if (v.mrp != null && (typeof v.mrp !== "number" || v.mrp <= 0)) errors.variants = `Variant ${n}: MRP must be greater than 0`;
       if (v.price != null && v.mrp != null && v.price >= v.mrp) errors.variants = `Variant ${n}: price must be less than MRP`;
@@ -513,6 +592,18 @@ export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; valu
       b2b_moq: d.channel === "b2b" ? d.b2b_moq! : null,
       hsn_code: hsn.length > 0 ? hsn : null,
       sku: sku.length > 0 ? sku : null,
+      // Rounded to the precision the columns hold (numeric(5,1) / numeric(6,3)),
+      // so what the seller sees echoed back is what Postgres stored. Non-null
+      // by the time we get here — the checks above rejected anything else.
+      package_size: d.package_size!,
+      package_length_cm: round(d.package_length_cm!, 1),
+      package_width_cm: round(d.package_width_cm!, 1),
+      package_height_cm: round(d.package_height_cm!, 1),
+      package_weight_kg: round(d.package_weight_kg!, 3),
+      // Checked above, so anything non-null here is already a whole number of
+      // months within range. Kept nullable: a listing outside the warranty
+      // categories never states one.
+      warranty_months: d.warranty_months ?? null,
       variants: Array.isArray(d.variants) && d.variants.length > 0 ? d.variants : null,
       variant_of: d.variant_of?.trim() || null,
       // Passed through whenever supplied, not gated on variant_of: on update
@@ -522,4 +613,10 @@ export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; valu
       source_variant_label: d.variant_of && sourceVariantLabel.length > 0 ? sourceVariantLabel : null
     }
   };
+}
+
+/** Round to `dp` decimal places — matches the precision of the numeric columns. */
+function round(n: number, dp: number): number {
+  const f = 10 ** dp;
+  return Math.round(n * f) / f;
 }

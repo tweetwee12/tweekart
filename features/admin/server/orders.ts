@@ -71,9 +71,10 @@ export async function listAdminOrders(opts: { status?: string; type?: "b2c" | "b
 // Seller business name(s) per order, for the admin order list. A marketplace
 // order can carry lines from more than one seller, so this returns an array —
 // the table renders it as a comma list (or "Multiple sellers" when it's long).
-// B2C resolves seller_id straight off order_items; B2B order_items carry no
-// seller_id, so it goes through each line's product instead (same trick as
-// getAdminOrderDetail, just batched across every order on the page).
+// B2C resolves seller_id straight off order_items, falling back to the line's
+// product when it's null; B2B order_items carry no seller_id at all, so those
+// always go through the product (same trick as getAdminOrderDetail, just
+// batched across every order on the page).
 async function getSellerNamesForOrders(
   b2cOrderIds: string[],
   b2bOrderIds: string[]
@@ -89,24 +90,39 @@ async function getSellerNamesForOrders(
 
   const [b2cItemsRes, b2bItemsRes] = await Promise.all([
     b2cOrderIds.length > 0
-      ? sb.from("order_items").select("order_id, seller_id").in("order_id", b2cOrderIds)
-      : Promise.resolve({ data: [] as Array<{ order_id: string; seller_id: string | null }> }),
+      ? sb.from("order_items").select("order_id, product_id, seller_id").in("order_id", b2cOrderIds)
+      : Promise.resolve({ data: [] as Array<{ order_id: string; product_id: string | null; seller_id: string | null }> }),
     b2bOrderIds.length > 0
       ? sb.from("b2b_order_items").select("order_id, product_id").in("order_id", b2bOrderIds)
       : Promise.resolve({ data: [] as Array<{ order_id: string; product_id: string | null }> })
   ]);
 
-  for (const r of (b2cItemsRes.data ?? []) as Array<{ order_id: string; seller_id: string | null }>) {
-    addSeller(r.order_id, r.seller_id);
-  }
-
+  const b2cItems = (b2cItemsRes.data ?? []) as Array<{
+    order_id: string;
+    product_id: string | null;
+    seller_id: string | null;
+  }>;
   const b2bItems = (b2bItemsRes.data ?? []) as Array<{ order_id: string; product_id: string | null }>;
-  const productIds = Array.from(new Set(b2bItems.map(r => r.product_id).filter((x): x is string => !!x)));
+
+  // Product lookup covers two cases: B2B lines (b2b_order_items has no
+  // seller_id at all) and B2C lines written before migration 057, where
+  // place_buy_now_order left seller_id null.
+  const productIds = Array.from(
+    new Set(
+      [...b2bItems, ...b2cItems.filter(r => !r.seller_id)]
+        .map(r => r.product_id)
+        .filter((x): x is string => !!x)
+    )
+  );
   const { data: products } =
     productIds.length > 0
       ? await sb.from("products").select("id, seller_id").in("id", productIds)
       : { data: [] as Array<{ id: string; seller_id: string | null }> };
   const sellerIdByProduct = new Map((products ?? []).map(p => [p.id as string, p.seller_id as string | null]));
+
+  for (const r of b2cItems) {
+    addSeller(r.order_id, r.seller_id ?? (r.product_id ? sellerIdByProduct.get(r.product_id) ?? null : null));
+  }
   for (const r of b2bItems) {
     addSeller(r.order_id, r.product_id ? sellerIdByProduct.get(r.product_id) ?? null : null);
   }
@@ -151,6 +167,10 @@ export type AdminOrderDetailItem = {
   line_total: number;
   seller_id: string | null;
   seller_name: string | null;
+  // Which variant (Colour/Size/…) the customer actually bought — the jsonb
+  // snapshot order_items captures at checkout (migration 047).
+  variant_id: string | null;
+  variant_attributes: Record<string, string> | null;
 };
 
 export type AdminOrderDetail = {
@@ -198,11 +218,32 @@ export async function getAdminOrderDetail(id: string, type: "b2c" | "b2b"): Prom
 
     const { data: items } = await sb
       .from("order_items")
-      .select("id, product_id, name, brand, condition, image, qty, unit_price, line_total, seller_id")
+      .select(
+        "id, product_id, name, brand, condition, image, qty, unit_price, line_total, seller_id, variant_id, variant_attributes"
+      )
       .eq("order_id", id);
 
     const rows = (items ?? []) as Array<Omit<AdminOrderDetailItem, "seller_name">>;
-    const sellerIds = Array.from(new Set(rows.map(r => r.seller_id).filter(Boolean) as string[]));
+
+    // Lines written before migration 057 (every Buy-now order) carry
+    // seller_id = null — fall back to the product's current seller so the
+    // Seller column is never blank for a line we can still attribute.
+    const unattributedProductIds = Array.from(
+      new Set(rows.filter(r => !r.seller_id && r.product_id).map(r => r.product_id as string))
+    );
+    const { data: fallbackProducts } =
+      unattributedProductIds.length > 0
+        ? await sb.from("products").select("id, seller_id").in("id", unattributedProductIds)
+        : { data: [] as Array<{ id: string; seller_id: string | null }> };
+    const fallbackSellerByProduct = new Map(
+      (fallbackProducts ?? []).map(p => [p.id as string, p.seller_id as string | null])
+    );
+    const resolved = rows.map(r => ({
+      ...r,
+      seller_id: r.seller_id ?? (r.product_id ? fallbackSellerByProduct.get(r.product_id) ?? null : null)
+    }));
+
+    const sellerIds = Array.from(new Set(resolved.map(r => r.seller_id).filter(Boolean) as string[]));
     const sellerNameById = await getSellerNameMap(sellerIds);
 
     return {
@@ -221,7 +262,11 @@ export async function getAdminOrderDetail(id: string, type: "b2c" | "b2b"): Prom
       created_at: order.created_at,
       address_snapshot: order.address_snapshot as AdminOrderAddress,
       customer_email: emailById.get(order.user_id as string) ?? null,
-      items: rows.map(r => ({ ...r, seller_name: r.seller_id ? sellerNameById.get(r.seller_id) ?? null : null }))
+      items: resolved.map(r => ({
+        ...r,
+        variant_attributes: r.variant_attributes ?? null,
+        seller_name: r.seller_id ? sellerNameById.get(r.seller_id) ?? null : null
+      }))
     };
   }
 
@@ -238,7 +283,11 @@ export async function getAdminOrderDetail(id: string, type: "b2c" | "b2b"): Prom
     .eq("order_id", id);
 
   // b2b_order_items carries no seller_id — resolve it via each line's product.
-  const rows = (items ?? []) as Array<Omit<AdminOrderDetailItem, "seller_id" | "seller_name">>;
+  // It also carries no variant snapshot: there is no B2B variant picker, so
+  // every B2B line is the parent product (see migration 047's scope note).
+  const rows = (items ?? []) as Array<
+    Omit<AdminOrderDetailItem, "seller_id" | "seller_name" | "variant_id" | "variant_attributes">
+  >;
   const productIds = Array.from(new Set(rows.map(r => r.product_id).filter(Boolean) as string[]));
   const { data: products } =
     productIds.length > 0
@@ -267,7 +316,13 @@ export async function getAdminOrderDetail(id: string, type: "b2c" | "b2b"): Prom
     customer_email: emailById.get(order.user_id as string) ?? null,
     items: rows.map(r => {
       const sellerId = r.product_id ? sellerIdByProduct.get(r.product_id) ?? null : null;
-      return { ...r, seller_id: sellerId, seller_name: sellerId ? sellerNameById.get(sellerId) ?? null : null };
+      return {
+        ...r,
+        seller_id: sellerId,
+        seller_name: sellerId ? sellerNameById.get(sellerId) ?? null : null,
+        variant_id: null,
+        variant_attributes: null
+      };
     })
   };
 }

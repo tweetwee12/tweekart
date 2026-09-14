@@ -59,7 +59,13 @@ export function CategoryAttributesManager({ rows, categories }: { rows: Category
     <div className="space-y-4">
       <p className="text-sm text-ink-600">
         Categories with attributes here show a variant builder on the product form — sellers pick Color/Size (etc.)
-        combinations and add a photo per combination, instead of one plain listing.
+        combinations, each with its own stock, instead of one plain listing. A photo per combination is optional;
+        combinations without one use the listing&apos;s photos.
+      </p>
+      <p className="text-sm text-ink-600">
+        Clothing, footwear and accessory categories already get sizes built in — the seller picks a garment type
+        (t-shirt, formal shirt, jeans, kidswear by age, UK shoe sizes) and the right scale follows. No Size attribute
+        is needed here for those; adding one is overridden by the seller&apos;s garment type.
       </p>
 
       {error && <p className="text-danger-700 text-sm font-semibold">{error}</p>}

@@ -1,11 +1,11 @@
 "use client";
-import { Fragment, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
+import { ChevronDown, ChevronRight, Printer, RotateCcw } from "lucide-react";
 import type { SellerOrder, SellerOrderStatus, SellerReturnStatus } from "../types";
 import { OrderStatusBadge } from "./StatusBadge";
-import { rupees } from "@/lib/format";
+import { rupees, variantSummary } from "@/lib/format";
 import { DataCard, DataCardList, DataCardHeader, DataCardRow, DataCardActions } from "@/components/DataCard";
 
 const NEXT_BY_STATUS: Record<SellerOrderStatus, { next: SellerOrderStatus; label: string } | null> = {
@@ -31,6 +31,29 @@ export function OrdersTable({ items, suspended }: { items: SellerOrder[]; suspen
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
+  // Orders ticked for label printing. A cancelled order has no parcel, so it is
+  // never selectable — see `labellable` below.
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+
+  const labellable = useMemo(() => items.filter(o => o.status !== "cancelled"), [items]);
+  const selectedIds = useMemo(
+    () => labellable.filter(o => selected.has(o.order_id)).map(o => o.order_id),
+    [labellable, selected]
+  );
+  const allSelected = labellable.length > 0 && selectedIds.length === labellable.length;
+
+  function toggleSelected(id: string) {
+    setSelected(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleAll() {
+    setSelected(allSelected ? new Set() : new Set(labellable.map(o => o.order_id)));
+  }
 
   function toggle(id: string) {
     setExpanded(prev => {
@@ -93,27 +116,66 @@ export function OrdersTable({ items, suspended }: { items: SellerOrder[]; suspen
     );
   };
 
+  const labelsHref = `/seller/orders/labels?ids=${selectedIds.join(",")}`;
+
   return (
     <>
+      {/* Bulk action bar. Sticky rather than fixed so it rides above the list
+          while the seller works down a long day's orders, ticking as they go. */}
+      {selectedIds.length > 0 && (
+        <div className="sticky top-2 z-20 flex flex-wrap items-center justify-between gap-3 bg-navy-800 text-white rounded-xl px-4 py-2.5 shadow-md">
+          <span className="text-[13px] font-semibold">
+            {selectedIds.length} {selectedIds.length === 1 ? "order" : "orders"} selected
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSelected(new Set())}
+              className="h-9 px-3 rounded-md text-[13px] font-semibold text-white/80 hover:text-white"
+            >
+              Clear
+            </button>
+            <Link
+              href={labelsHref}
+              className="h-9 px-3 inline-flex items-center gap-1.5 rounded-md bg-orange-500 text-white text-[13px] font-bold shadow-orange hover:bg-orange-600"
+            >
+              <Printer size={15} strokeWidth={1.75} /> Print labels
+            </Link>
+          </div>
+        </div>
+      )}
+
       {/* Mobile: stacked cards */}
       <DataCardList>
         {error && <p className="text-sm text-danger-700 font-semibold">{error}</p>}
         {items.map(o => (
           <DataCard key={`m-${o.order_id}`}>
             <DataCardHeader trailing={<OrderStatusBadge status={o.status} />}>
-              <Link href={`/seller/orders/${o.order_id}`} className="font-mono text-[12px] text-orange-600 font-bold hover:text-orange-700">
-                {o.order_no}
-              </Link>
-              <div className="text-[11px] text-ink-500 mt-0.5">{new Date(o.placed_at).toLocaleDateString("en-IN")}</div>
+              <div className="flex items-start gap-2.5">
+                {o.status !== "cancelled" && (
+                  <SelectBox
+                    checked={selected.has(o.order_id)}
+                    onChange={() => toggleSelected(o.order_id)}
+                    label={`Select order ${o.order_no} for labels`}
+                    className="mt-0.5"
+                  />
+                )}
+                <div className="min-w-0">
+                  <Link href={`/seller/orders/${o.order_id}`} className="font-mono text-[12px] text-orange-600 font-bold hover:text-orange-700">
+                    {o.order_no}
+                  </Link>
+                  <div className="text-[11px] text-ink-500 mt-0.5">{new Date(o.placed_at).toLocaleDateString("en-IN")}</div>
+                </div>
+              </div>
             </DataCardHeader>
             <DataCardRow label="Items">
               <div className="text-right">
                 {o.items.map(line => (
                   <div key={line.id}>
                     {line.product_name}
-                    {line.variant_attributes && (
+                    {variantSummary(line.variant_attributes) && (
                       <span className="text-ink-500">
-                        {" "}({Object.values(line.variant_attributes).join(", ")})
+                        {" "}&middot; {variantSummary(line.variant_attributes)}
                       </span>
                     )}{" "}
                     <span className="text-ink-500">× {line.qty}</span>
@@ -137,7 +199,16 @@ export function OrdersTable({ items, suspended }: { items: SellerOrder[]; suspen
       <table className="w-full min-w-[640px] text-sm">
         <thead className="bg-ink-100 text-[12px] uppercase tracking-wider text-ink-600">
           <tr>
-            <th className="text-left px-4 py-2.5 w-8"></th>
+            <th className="text-left pl-4 pr-1 py-2.5 w-8">
+              {labellable.length > 0 && (
+                <SelectBox
+                  checked={allSelected}
+                  onChange={toggleAll}
+                  label={allSelected ? "Clear label selection" : "Select every order on this page for labels"}
+                />
+              )}
+            </th>
+            <th className="text-left px-2 py-2.5 w-8"></th>
             <th className="text-left px-4 py-2.5">Order</th>
             <th className="text-left px-4 py-2.5">Items</th>
             <th className="text-right px-4 py-2.5">Revenue</th>
@@ -156,7 +227,16 @@ export function OrdersTable({ items, suspended }: { items: SellerOrder[]; suspen
             return (
               <Fragment key={o.order_id}>
                 <tr className="align-top">
-                  <td className="px-4 py-3">
+                  <td className="pl-4 pr-1 py-3">
+                    {o.status !== "cancelled" && (
+                      <SelectBox
+                        checked={selected.has(o.order_id)}
+                        onChange={() => toggleSelected(o.order_id)}
+                        label={`Select order ${o.order_no} for labels`}
+                      />
+                    )}
+                  </td>
+                  <td className="px-2 py-3">
                     {o.items.length > 1 && (
                       <button
                         type="button"
@@ -181,9 +261,9 @@ export function OrdersTable({ items, suspended }: { items: SellerOrder[]; suspen
                   </td>
                   <td className="px-4 py-3 font-semibold">
                     {o.items[0].product_name}
-                    {o.items[0].variant_attributes && (
+                    {variantSummary(o.items[0].variant_attributes) && (
                       <span className="text-[12px] text-ink-500 font-normal">
-                        {" "}({Object.values(o.items[0].variant_attributes).join(", ")})
+                        {" "}&middot; {variantSummary(o.items[0].variant_attributes)}
                       </span>
                     )}
                     {o.items.length > 1 && (
@@ -226,6 +306,7 @@ export function OrdersTable({ items, suspended }: { items: SellerOrder[]; suspen
                 {isOpen && o.items.length > 1 && (
                   <tr className="bg-[var(--bg-page)]">
                     <td></td>
+                    <td></td>
                     <td colSpan={6} className="px-4 py-3">
                       <table className="w-full text-[13px]">
                         <tbody className="divide-y divide-ink-100">
@@ -233,9 +314,9 @@ export function OrdersTable({ items, suspended }: { items: SellerOrder[]; suspen
                             <tr key={line.id}>
                               <td className="py-1.5 pr-3 text-ink-700">
                                 {line.product_name}
-                                {line.variant_attributes && (
+                                {variantSummary(line.variant_attributes) && (
                                   <span className="text-ink-500">
-                                    {" "}({Object.values(line.variant_attributes).join(", ")})
+                                    {" "}&middot; {variantSummary(line.variant_attributes)}
                                   </span>
                                 )}
                               </td>
@@ -259,5 +340,33 @@ export function OrdersTable({ items, suspended }: { items: SellerOrder[]; suspen
       </table>
       </div>
     </>
+  );
+}
+
+/**
+ * Row/select-all checkbox for the label batch. Native input rather than a
+ * styled div so keyboard and screen-reader behaviour comes free; the accent
+ * colour is the one place outside a CTA where orange is correct, because the
+ * checkbox IS the action.
+ */
+function SelectBox({
+  checked,
+  onChange,
+  label,
+  className = ""
+}: {
+  checked: boolean;
+  onChange: () => void;
+  label: string;
+  className?: string;
+}) {
+  return (
+    <input
+      type="checkbox"
+      checked={checked}
+      onChange={onChange}
+      aria-label={label}
+      className={`w-4 h-4 rounded-xs border-ink-300 accent-[var(--tk-orange-500)] cursor-pointer align-middle ${className}`}
+    />
   );
 }

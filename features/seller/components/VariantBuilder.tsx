@@ -32,19 +32,31 @@ export function VariantBuilder({
   variants,
   onChange,
   uploadUrl,
-  error
+  error,
+  preselect
 }: {
   attributes: Attribute[];
   variants: ProductVariantDraft[];
   onChange: (variants: ProductVariantDraft[]) => void;
   uploadUrl: string;
   error?: string;
+  /**
+   * Attribute names whose values are all switched on from the start, with no
+   * chip row rendered. For a list the seller authored themselves (custom
+   * apparel sizes), the list IS the selection — asking them to tick back
+   * through what they just typed is a second copy of the same answer.
+   */
+  preselect?: string[];
 }) {
   const order = useMemo(() => attributes.map(a => a.name), [attributes]);
 
   const [selected, setSelected] = useState<Record<string, string[]>>(() => {
     const init: Record<string, string[]> = {};
     for (const a of attributes) {
+      if (preselect?.includes(a.name)) {
+        init[a.name] = [...a.values];
+        continue;
+      }
       const chosen = new Set(variants.map(v => v.attributes[a.name]).filter(Boolean));
       init[a.name] = a.values.filter(v => chosen.has(v));
     }
@@ -72,11 +84,22 @@ export function VariantBuilder({
   }, [selected, order]);
 
   function toggleValue(attrName: string, value: string) {
+    const scale = attributes.find(a => a.name === attrName)?.values ?? [];
     setSelected(s => {
       const cur = s[attrName] ?? [];
       const next = cur.includes(value) ? cur.filter(v => v !== value) : [...cur, value];
-      return { ...s, [attrName]: next };
+      // Re-ordered to the attribute's own order rather than appended. Variant
+      // rows are written in this order and the product page reads them back in
+      // it, so tapping L then S then M would otherwise show a buyer a size run
+      // reading "L S M".
+      return { ...s, [attrName]: scale.filter(v => next.includes(v)) };
     });
+  }
+
+  // A seller who stocks a full size run shouldn't tap nineteen chips to say so
+  // — the kids age scale alone is that long.
+  function setAllValues(attrName: string, values: string[]) {
+    setSelected(s => ({ ...s, [attrName]: values }));
   }
 
   function updateVariant(key: string, patch: Partial<ProductVariantDraft>) {
@@ -112,28 +135,50 @@ export function VariantBuilder({
 
   return (
     <div className="col-span-2 space-y-4">
-      {attributes.map(a => (
-        <div key={a.name}>
-          <div className="text-[11px] font-bold text-ink-600 uppercase tracking-wider mb-1.5">{a.name}</div>
-          <div className="flex flex-wrap gap-1.5">
-            {a.values.map(v => {
-              const active = (selected[a.name] ?? []).includes(v);
-              return (
-                <button
-                  key={v}
-                  type="button"
-                  onClick={() => toggleValue(a.name, v)}
-                  className={`h-8 px-3 rounded-pill text-[13px] font-semibold border ${
-                    active ? "border-orange-500 bg-orange-50 text-orange-700" : "border-ink-200 text-ink-700 hover:bg-ink-100"
-                  }`}
-                >
-                  {v}
-                </button>
-              );
-            })}
+      {attributes.map(a => {
+        if (preselect?.includes(a.name)) return null;
+        const chosen = selected[a.name] ?? [];
+        const allChosen = a.values.length > 0 && chosen.length === a.values.length;
+        return (
+          <div key={a.name}>
+            <div className="flex items-baseline justify-between gap-3 mb-1.5">
+              <div className="text-[11px] font-bold text-ink-600 uppercase tracking-wider">
+                {a.name}
+                {chosen.length > 0 && (
+                  <span className="ml-1.5 font-semibold normal-case tracking-normal text-ink-500">
+                    {chosen.length} of {a.values.length} selected
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setAllValues(a.name, allChosen ? [] : [...a.values])}
+                className="text-[11px] font-bold uppercase tracking-wider text-orange-600 hover:text-orange-700 shrink-0"
+              >
+                {allChosen ? "Clear" : "Select all"}
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {a.values.map(v => {
+                const active = chosen.includes(v);
+                return (
+                  <button
+                    key={v}
+                    type="button"
+                    onClick={() => toggleValue(a.name, v)}
+                    aria-pressed={active}
+                    className={`h-8 px-3 rounded-pill text-[13px] font-semibold border ${
+                      active ? "border-orange-500 bg-orange-50 text-orange-700" : "border-ink-200 text-ink-700 hover:bg-ink-100"
+                    }`}
+                  >
+                    {v}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
 
       {error && <p className="text-danger-700 text-xs font-semibold">{error}</p>}
 
@@ -143,7 +188,7 @@ export function VariantBuilder({
             <thead className="bg-ink-100 text-[11px] uppercase tracking-wider text-ink-600">
               <tr>
                 <th className="text-left px-3 py-2">Variant</th>
-                <th className="text-left px-3 py-2">Image</th>
+                <th className="text-left px-3 py-2">Image (optional)</th>
                 <th className="text-left px-3 py-2 w-28">Stock</th>
                 <th className="text-left px-3 py-2 w-32">SKU (optional)</th>
                 <th className="text-left px-3 py-2 w-32">Price override</th>
@@ -186,6 +231,9 @@ export function VariantBuilder({
                           />
                           <Upload size={14} strokeWidth={1.75} className={uploadingKey === key ? "animate-pulse" : ""} />
                         </label>
+                        {v.images.length === 0 && (
+                          <span className="text-[11px] text-ink-500 whitespace-nowrap">Uses listing photos</span>
+                        )}
                       </div>
                     </td>
                     <td className="px-3 py-2">
@@ -232,7 +280,8 @@ export function VariantBuilder({
         </div>
       )}
       <p className="text-[11px] text-ink-500">
-        Pick at least one value per attribute above to build variant rows. Each variant needs its own photo and stock count.
+        Every row needs its own stock count. A photo is only worth adding where the option actually looks different —
+        one colour against another. Sizes of the same thing share the listing photos.
       </p>
     </div>
   );

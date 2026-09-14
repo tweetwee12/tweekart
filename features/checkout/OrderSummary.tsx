@@ -2,7 +2,7 @@
 import { useState } from "react";
 import Image from "next/image";
 import { ChevronDown } from "lucide-react";
-import { rupees } from "@/lib/format";
+import { rupees, variantSummary } from "@/lib/format";
 import type { OrderItem, OrderTotals } from "@/features/orders/types";
 
 export function CheckoutOrderSummary({
@@ -49,7 +49,8 @@ export function CheckoutOrderSummary({
       <div className={`${open ? "block mt-4" : "hidden"} lg:block lg:mt-0`}>
         <div className="flex flex-col gap-2.5 mb-3.5">
           {items.map(it => (
-            <div key={it.product_id} className="flex gap-2.5 text-[13px]">
+            // Variant in the key: the same product in two sizes is two lines.
+            <div key={`${it.product_id}|${it.variant_id ?? ""}`} className="flex gap-2.5 text-[13px]">
               <div className="w-11 h-11 bg-[var(--bg-page)] rounded-md flex items-center justify-center shrink-0 overflow-hidden">
                 {it.image && (
                   <Image src={it.image} alt={it.name} width={32} height={32} className="object-contain" />
@@ -57,9 +58,9 @@ export function CheckoutOrderSummary({
               </div>
               <div className="flex-1 min-w-0">
                 <div className="font-semibold leading-snug line-clamp-2">{it.name}</div>
-                {it.variant_attributes && (
-                  <div className="text-[12px] text-ink-500">
-                    {Object.entries(it.variant_attributes).map(([k, v]) => `${k}: ${v}`).join(" · ")}
+                {variantSummary(it.variant_attributes) && (
+                  <div className="text-[12px] font-semibold text-ink-700">
+                    {variantSummary(it.variant_attributes)}
                   </div>
                 )}
                 <div className="text-[12px] text-ink-500 mt-0.5">

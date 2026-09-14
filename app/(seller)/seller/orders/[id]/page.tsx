@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, RotateCcw } from "lucide-react";
+import { ArrowLeft, Printer, RotateCcw } from "lucide-react";
 import { requireSeller } from "@/features/seller/auth";
 import { getSellerOrderDetail } from "@/features/seller/server";
 import { OrderStatusBadge } from "@/features/seller/components/StatusBadge";
 import { OrderTimeline } from "@/features/seller/components/OrderTimeline";
 import { OrderFulfillButton } from "@/features/seller/components/OrderFulfillButton";
-import { rupees } from "@/lib/format";
+import { rupees, variantSummary } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -65,9 +65,9 @@ export default async function SellerOrderDetailPage({ params }: { params: Promis
                 <tr key={line.id}>
                   <td className="px-4 py-3 font-semibold">
                     {line.product_name}
-                    {line.variant_attributes && (
+                    {variantSummary(line.variant_attributes) && (
                       <div className="text-[12px] text-ink-500 font-normal">
-                        {Object.entries(line.variant_attributes).map(([k, v]) => `${k}: ${v}`).join(" · ")}
+                        {variantSummary(line.variant_attributes)}
                       </div>
                     )}
                   </td>
@@ -101,6 +101,14 @@ export default async function SellerOrderDetailPage({ params }: { params: Promis
               returnStatus={order.return_status}
               suspended={auth.suspended}
             />
+            {order.status !== "cancelled" && (
+              <Link
+                href={`/seller/orders/labels?ids=${order.order_id}`}
+                className="mt-3 h-10 w-full inline-flex items-center justify-center gap-1.5 rounded-md border border-ink-200 text-sm font-semibold text-ink-700 hover:bg-ink-100"
+              >
+                <Printer size={16} strokeWidth={1.75} /> Shipping label
+              </Link>
+            )}
           </div>
         </div>
       </div>

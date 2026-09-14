@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ArrowLeft, MapPin } from "lucide-react";
 import { getAuthUserId } from "@/features/cart/server";
 import { getUserOrderDetail } from "@/features/orders/server";
-import { rupees } from "@/lib/format";
+import { rupees, variantSummary } from "@/lib/format";
 import { OrderActions } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -85,27 +85,51 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           </Link>
         </div>
         <ul className="divide-y divide-ink-100">
-          {order.items.map(it => (
-            <li key={it.product_id} className="py-3 flex items-center gap-4">
-              {it.image && (
-                /* eslint-disable-next-line @next/next/no-img-element */
-                <img src={it.image} alt="" className="w-14 h-14 rounded-lg object-cover bg-ink-100 shrink-0" />
-              )}
-              <div className="min-w-0 flex-1">
-                <div className="font-semibold truncate">{it.name}</div>
-                {it.variant_attributes && (
-                  <div className="text-[12px] text-ink-500">
-                    {Object.entries(it.variant_attributes).map(([k, v]) => `${k}: ${v}`).join(" · ")}
-                  </div>
+          {order.items.map(it => {
+            const variant = variantSummary(it.variant_attributes);
+            // Two sizes of one product are two lines sharing a product_id.
+            const key = `${it.product_id}|${variant ?? ""}`;
+            const thumb = it.image && (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img src={it.image} alt="" className="w-14 h-14 rounded-lg object-cover bg-ink-100 shrink-0" />
+            );
+            return (
+              <li key={key} className="py-3 flex items-center gap-4">
+                {/* Linked only while the listing is still open to customers —
+                    `slug` is null once a seller pulls it, and the line then
+                    renders as plain text rather than a link into a 404. */}
+                {it.slug ? (
+                  <Link href={`/products/${it.slug}`} prefetch={false} className="shrink-0">
+                    {thumb}
+                  </Link>
+                ) : (
+                  thumb
                 )}
-                <div className="text-[12px] text-ink-500">
-                  {it.brand ? `${it.brand} · ` : ""}
-                  {it.condition === "refurbished" ? "Refurbished" : "New"} · Qty {it.qty}
+                <div className="min-w-0 flex-1">
+                  {it.slug ? (
+                    <Link
+                      href={`/products/${it.slug}`}
+                      prefetch={false}
+                      className="font-semibold truncate block hover:text-orange-600"
+                    >
+                      {it.name}
+                    </Link>
+                  ) : (
+                    <div className="font-semibold truncate">{it.name}</div>
+                  )}
+                  {variant && <div className="text-[12px] font-semibold text-ink-700">{variant}</div>}
+                  <div className="text-[12px] text-ink-500">
+                    {it.brand ? `${it.brand} · ` : ""}
+                    {it.condition === "refurbished" ? "Refurbished" : "New"}
+                  </div>
+                  <div className="text-[12px] text-ink-500 tabular-nums">
+                    {rupees(it.unit_price)} × {it.qty}
+                  </div>
                 </div>
-              </div>
-              <div className="font-bold shrink-0 tabular-nums">{rupees(it.line_total)}</div>
-            </li>
-          ))}
+                <div className="font-bold shrink-0 tabular-nums">{rupees(it.line_total)}</div>
+              </li>
+            );
+          })}
         </ul>
 
         <div className="border-t border-ink-100 mt-3 pt-3 space-y-1 text-sm">

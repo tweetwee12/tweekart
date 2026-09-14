@@ -30,6 +30,26 @@ export const CATEGORY_TAXONOMY_KIND = "category_taxonomy";
 // "refurbished" under. See ProductForm / CatalogProductForm.
 export const ELECTRONICS_PARENT_SLUG = "electronics";
 
+// TVs & Large Appliances. A real `categories` row since migration 055, and the
+// second half of "electronics and appliances" wherever the two are treated
+// alike — currently the warranty field below.
+export const APPLIANCES_PARENT_SLUG = "tv-appliances";
+
+// Which parent categories collect a warranty on the product form (migration
+// 058). Electronics and appliances are the goods a buyer will not commit to
+// without knowing how long they are covered for; a kurta or a bag of rice has
+// nothing to state, so those forms don't ask. Add a parent slug here and the
+// field appears for its whole branch — see lib/warranty.ts.
+export const WARRANTY_PARENT_SLUGS: readonly string[] = [
+  ELECTRONICS_PARENT_SLUG,
+  APPLIANCES_PARENT_SLUG
+];
+
+/** True when listings under this parent category are asked for a warranty. */
+export function categoryTakesWarranty(parentSlug: string): boolean {
+  return WARRANTY_PARENT_SLUGS.includes(parentSlug);
+}
+
 // Sub-category tiles link to a filtered product listing. Electronics sub-slugs
 // match real product categories (so they show products); the rest resolve to an
 // empty listing until products are added under those slugs.
@@ -57,6 +77,7 @@ export const DEFAULT_TAXONOMY: MainCategory[] = [
     name: "Electronics",
     icon: "Cpu",
     subs: [
+      { slug: "laptops", name: "Laptops", icon: "Laptop" },
       { slug: "monitor", name: "Monitor", icon: "Monitor" },
       { slug: "graphics-card", name: "Graphics Card", icon: "Microchip" },
       { slug: "keyboard-mouse", name: "Keyboard & Mouse", icon: "Keyboard" },

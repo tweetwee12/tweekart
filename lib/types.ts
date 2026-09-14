@@ -39,15 +39,20 @@ export type Product = {
   // Only populated on the product detail fetch (getProductBySlug); listing
   // queries omit it to keep rows lean.
   description?: string | null;
+  // Months of warranty cover (migration 058), on the detail fetch only.
+  // Undefined = not fetched; null = the seller was never asked (a listing
+  // outside electronics/appliances, or one predating the migration); 0 = an
+  // explicit "No warranty". See lib/warranty.ts.
+  warranty_months?: number | null;
   // Same — only the detail fetch joins product_variants. Empty/absent means
   // this product has no variants (stock/price live on the product itself).
   variants?: ProductVariant[];
-  // The colour family this listing belongs to (migration 051), including
+  // The variation group this listing belongs to (migration 051), including
   // this product itself. Absent for a standalone listing, and for a family
   // whose other members are all currently unbuyable — see
   // getVariantGroupSiblings.
   siblings?: VariantGroupSibling[];
-  // This listing's own swatch label, e.g. 'Red'. Null for a standalone
+  // This listing's own variation label, e.g. '128 GB'. Null for a standalone
   // product. Distinct from the `label` on a VariantGroupSibling, which falls
   // back to the product name when unset — page titles need the raw value, or
   // an unlabelled listing would render its name twice.
@@ -55,8 +60,8 @@ export type Product = {
 };
 
 /**
- * One swatch in the PDP "Similar Products" strip: a sibling LISTING of the
- * same item in another colour, with its own page and its own price.
+ * One thumbnail in the PDP "Similar Products" strip: a sibling LISTING of
+ * the same item in another variation, with its own page and its own price.
  *
  * Deliberately flat and pre-resolved rather than a full Product — the strip
  * only ever renders a thumbnail, a label and a price, and one of these is
@@ -69,11 +74,11 @@ export type VariantGroupSibling = {
   price: number;
   mrp: number;
   image: string | null;
-  /** Swatch caption, e.g. 'Grey'. Falls back to the product name. */
+  /** Thumbnail caption, e.g. '64 GB'. Falls back to the product name. */
   label: string;
   /**
-   * False when this colour is sold out. It stays in the strip — the buyer
-   * should know the colour exists — but renders dimmed and captioned.
+   * False when this variation is sold out. It stays in the strip — the buyer
+   * should know the variation exists — but renders dimmed and captioned.
    */
   in_stock: boolean;
   /** True for the product whose page this is — rendered selected, not linked. */

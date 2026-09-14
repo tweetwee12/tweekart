@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Mail, MapPin, Phone, Store } from "lucide-react";
 import { getAdminOrderDetail } from "@/features/admin/server";
-import { rupees } from "@/lib/format";
+import { rupees, variantSummary } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -78,6 +78,11 @@ export default async function AdminOrderDetailPage({
                 <tr key={line.id}>
                   <td className="px-4 py-3">
                     <div className="font-semibold">{line.name}</div>
+                    {variantSummary(line.variant_attributes) && (
+                      <div className="text-[12px] font-semibold text-ink-700">
+                        {variantSummary(line.variant_attributes)}
+                      </div>
+                    )}
                     <div className="text-[12px] text-ink-500">
                       {line.brand ? `${line.brand} · ` : ""}
                       {line.condition === "refurbished" ? "Refurbished" : "New"}

@@ -12,6 +12,7 @@ import { writeAuditLog } from "@/features/admin/audit";
 function revalidateCms() {
   revalidateTag("cms:home");
   revalidateTag("cms:footer");
+  revalidateTag("cms:categories");
 }
 
 // PUT /api/admin/cms/sections  { surface, items: [{ id, position, active }] }

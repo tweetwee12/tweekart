@@ -5,7 +5,7 @@ import { TopNav } from "@/components/TopNav";
 import { Footer } from "@/components/Footer";
 import { CartProvider } from "@/features/cart/CartProvider";
 import { getAuthUserId, getOrder } from "@/features/checkout/server";
-import { rupees } from "@/lib/format";
+import { rupees, variantSummary } from "@/lib/format";
 import { ConfirmationGuard } from "./guard";
 
 export const dynamic = "force-dynamic";
@@ -49,19 +49,37 @@ export default async function OrderConfirmationPage({ params }: { params: Promis
           <section className="bg-white border border-ink-200 rounded-xl p-6 mt-5">
             <h2 className="font-display font-extrabold text-lg mb-3">Items</h2>
             <ul className="divide-y divide-ink-100">
-              {order.items.map(it => (
-                <li key={it.product_id} className="flex justify-between py-3 text-sm">
-                  <div className="pr-3">
-                    <div className="font-semibold">{it.name}</div>
-                    <div className="text-[12px] text-ink-500">
-                      {it.brand} · {it.condition === "refurbished" ? "Refurbished" : "New"} · Qty {it.qty}
+              {order.items.map(it => {
+                const variant = variantSummary(it.variant_attributes);
+                return (
+                  // Two sizes of one product are two lines sharing a product_id.
+                  <li
+                    key={`${it.product_id}|${variant ?? ""}`}
+                    className="flex items-center gap-4 justify-between py-3 text-sm"
+                  >
+                    {it.image && (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img src={it.image} alt="" className="w-14 h-14 rounded-lg object-cover bg-ink-100 shrink-0" />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold">{it.name}</div>
+                      {/* The size is the first thing a customer re-checks on a
+                          confirmation — surface it above the fine print. */}
+                      {variant && <div className="text-[12px] font-semibold text-ink-700">{variant}</div>}
+                      <div className="text-[12px] text-ink-500">
+                        {it.brand ? `${it.brand} · ` : ""}
+                        {it.condition === "refurbished" ? "Refurbished" : "New"}
+                      </div>
+                      <div className="text-[12px] text-ink-500" style={{ fontVariantNumeric: "tabular-nums" }}>
+                        {rupees(it.unit_price)} × {it.qty}
+                      </div>
                     </div>
-                  </div>
-                  <div className="font-bold shrink-0" style={{ fontVariantNumeric: "tabular-nums" }}>
-                    {rupees(it.line_total)}
-                  </div>
-                </li>
-              ))}
+                    <div className="font-bold shrink-0" style={{ fontVariantNumeric: "tabular-nums" }}>
+                      {rupees(it.line_total)}
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
             <div className="border-t border-ink-100 mt-3 pt-3 flex justify-between items-baseline">
               <span className="font-bold text-[15px]">Total paid</span>

@@ -109,6 +109,31 @@ export async function saveProductVariants(productId: string, variants: ProductVa
   if (error) throw error;
 }
 
+/**
+ * A product's variants in the shape the product form edits them.
+ *
+ * Every edit path (`saveProductVariants` above) replaces the whole variant set
+ * with whatever the form submits, so an edit form that doesn't load these
+ * DELETES them on save — which for an apparel listing means losing every size
+ * the seller entered. The three edit pages all read this and hand it to
+ * ProductForm as `existing.variants`.
+ */
+export async function getProductVariantDrafts(productId: string): Promise<ProductVariantInput[]> {
+  const { data } = await supabaseAdmin()
+    .from("product_variants")
+    .select("attributes, sku, price, mrp, stock, images")
+    .eq("product_id", productId)
+    .order("created_at", { ascending: true });
+  return ((data ?? []) as ProductVariantInput[]).map(v => ({
+    attributes: v.attributes ?? {},
+    sku: v.sku ?? null,
+    price: v.price ?? null,
+    mrp: v.mrp ?? null,
+    stock: v.stock ?? 0,
+    images: v.images ?? []
+  }));
+}
+
 // Composite product code (Seller Code + Category Tag + a sequence number,
 // e.g. 'TK001-GPU-001') for the Product master sheet. Assigned once at
 // creation time and never regenerated on edit — like a SKU, it's meant to
