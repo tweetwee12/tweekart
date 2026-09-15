@@ -75,7 +75,7 @@ export function ProductReviewCard({ product }: { product: Product }) {
 
         {Object.keys(product.specs ?? {}).length > 0 && (
           <details className="mt-3">
-            <summary className="text-[12px] font-semibold text-orange-600 cursor-pointer">Specifications</summary>
+            <summary className="text-[12px] font-semibold text-orange-600 cursor-pointer">Product details</summary>
             <table className="text-[12px] mt-2 w-full">
               <tbody>
                 {Object.entries(product.specs).map(([k, v]) => (

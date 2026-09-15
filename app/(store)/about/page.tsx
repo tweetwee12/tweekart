@@ -108,7 +108,7 @@ export default function AboutPage() {
           <MapPin size={20} strokeWidth={1.75} className="mt-0.5 shrink-0 text-ink-500" />
           <div className="text-[13px] leading-relaxed">
             <p className="font-display font-bold text-ink-900">Visit us</p>
-            <p className="mt-1">Tweet, Ground, 473/1C, Ashoknagar</p>
+            <p className="mt-1">Tweet, Ground, 473/1C, Ashoknagar Kalyangarh, North 24 Parganas, West Bengal 743222</p>
           </div>
         </div>
       </Section>

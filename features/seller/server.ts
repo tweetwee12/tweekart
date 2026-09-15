@@ -5,9 +5,11 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { resolveBrandIdBySlug, generateProductCode, saveProductVariants } from "@/features/admin/reference-data";
 import { validateSellerReferralCode } from "@/features/agent/server";
 import { getSellerProfile } from "./auth";
+import { liveIdentity } from "./profile";
 import { LOW_STOCK_THRESHOLD, SELLER_PAGE_SIZE, validateTierLadder, listingStatusOf } from "./types";
 import { sortTiers } from "@/features/b2b/pricing";
 import { MAX_VARIANT_GROUP_SIZE } from "@/lib/variant-group";
+import { SELLER_AGREEMENT_VERSION } from "@/lib/policies";
 import { toPackageNumber, type PackageSize } from "@/lib/shipping-package";
 import { toWarrantyMonths } from "@/lib/warranty";
 import type { PriceTier } from "@/features/b2b/types";
@@ -1180,6 +1182,7 @@ export type SellerAccountSummary = {
   commission_pct: number;
   status: string;
   email: string | null;
+  contact_phone: string | null;
   gst_number: string | null;
   pan_number: string | null;
   bank_account: SellerBankAccount | null;
@@ -1192,6 +1195,7 @@ export async function getSellerAccount(userId: string): Promise<SellerAccountSum
     .from("sellers")
     .select(`
       user_id, business_name, commission_pct, default_payout_account_id,
+      contact_phone, gst_number, pan_number,
       profile:user_profiles!inner(status)
     `)
     .eq("user_id", userId)
@@ -1199,12 +1203,16 @@ export async function getSellerAccount(userId: string): Promise<SellerAccountSum
 
   const { data: app } = await sb
     .from("seller_applications")
-    .select("gst_number, pan_number")
+    .select("contact_phone, gst_number, pan_number")
     .eq("user_id", userId)
     .eq("status", "approved")
     .order("reviewed_at", { ascending: false })
     .limit(1)
     .maybeSingle();
+
+  // Live, admin-verified identity (migration 061), falling back to the approved
+  // application for sellers who have never changed anything since applying.
+  const identity = liveIdentity(sellerRow, app);
 
   const { data: authUser } = await sb.auth.getUser();
 
@@ -1223,12 +1231,13 @@ export async function getSellerAccount(userId: string): Promise<SellerAccountSum
   const profile = Array.isArray(rawProfile) ? (rawProfile[0] ?? null) : (rawProfile ?? null);
 
   return {
-    business_name: (sellerRow as { business_name?: string } | null)?.business_name ?? "",
+    business_name: identity.business_name,
     commission_pct: (sellerRow as { commission_pct?: number } | null)?.commission_pct ?? 12,
     status: profile?.status ?? "active",
     email: authUser?.user?.email ?? null,
-    gst_number: app?.gst_number ?? null,
-    pan_number: app?.pan_number ?? null,
+    contact_phone: identity.contact_phone,
+    gst_number: identity.gst_number,
+    pan_number: identity.pan_number,
     bank_account
   };
 }
@@ -1289,8 +1298,20 @@ export async function submitSellerApplication(
     pickup_address: Record<string, string>;
     reason?: string;
     referral_code?: string;
+    agreement_accepted?: boolean;
+    agreement_version?: string;
   }
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
+  // The seller agreement has to be accepted here, not just in the form — this
+  // row is the record we would rely on if a seller ever disputes the terms.
+  if (body.agreement_accepted !== true) return { ok: false, reason: "agreement_not_accepted" };
+  // The form echoes back the revision it rendered. If it doesn't match what we
+  // publish now, the applicant read a superseded text, so stamping the current
+  // version would misrecord what they agreed to — send them back to re-read it.
+  if (body.agreement_version !== SELLER_AGREEMENT_VERSION) {
+    return { ok: false, reason: "agreement_outdated" };
+  }
+
   if (!EMAIL_RE.test(body.contact_email.trim())) return { ok: false, reason: "invalid_email" };
   const gst = body.gst_number?.trim().toUpperCase() ?? "";
   if (gst.length > 0 && !GSTIN_RE.test(gst)) return { ok: false, reason: "invalid_gst" };
@@ -1333,6 +1354,8 @@ export async function submitSellerApplication(
     pickup_address: body.pickup_address,
     reason: body.reason ?? null,
     referral_code: referral && referral.length > 0 ? referral : null,
+    agreement_version: SELLER_AGREEMENT_VERSION,
+    agreement_accepted_at: new Date().toISOString(),
     status: "pending"
   });
   if (error) return { ok: false, reason: error.message };

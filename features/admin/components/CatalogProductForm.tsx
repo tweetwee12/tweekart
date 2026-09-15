@@ -255,11 +255,11 @@ export function CatalogProductForm({ existing, createUrl, updateUrl, redirectTo,
         </div>
       </Section>
 
-      <Section title="Specifications">
+      <Section title="Product details">
         <div className="col-span-2 space-y-2">
           {specRows.map((row, i) => (
             <div key={i} className="flex gap-2">
-              <input value={row.k} onChange={e => setSpecRows(rs => rs.map((r, idx) => (idx === i ? { ...r, k: e.target.value } : r)))} placeholder="Spec name (e.g. RAM)" className={`flex-1 ${input(false)}`} />
+              <input value={row.k} onChange={e => setSpecRows(rs => rs.map((r, idx) => (idx === i ? { ...r, k: e.target.value } : r)))} placeholder="Detail name (e.g. RAM)" className={`flex-1 ${input(false)}`} />
               <input value={row.v} onChange={e => setSpecRows(rs => rs.map((r, idx) => (idx === i ? { ...r, v: e.target.value } : r)))} placeholder="Value (e.g. 16 GB)" className={`flex-[2] ${input(false)}`} />
               <button type="button" onClick={() => setSpecRows(rs => rs.filter((_, idx) => idx !== i))} className="w-10 h-10 text-ink-500 hover:text-danger-700" aria-label="Remove row">
                 <X size={16} strokeWidth={1.75} />

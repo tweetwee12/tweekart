@@ -44,6 +44,70 @@ export type DashboardSummary = {
   recent_rejections: Array<{ id: string; name: string; slug: string; rejection_reason: string; rejected_at: string }>;
 };
 
+// --- Dashboard traffic + sales metrics ------------------------------------
+
+/**
+ * The windows the dashboard offers. Each one compares against the immediately
+ * preceding window of the same length, so "7 days" reads against the 7 days
+ * before it — the only comparison that answers "is this better than it was".
+ *
+ * `yesterday` is a full closed day rather than "last 24 hours": a seller
+ * checking at 9am wants yesterday's finished number, not a window that is
+ * three-quarters last night.
+ */
+export const DASHBOARD_RANGES = ["yesterday", "7d", "30d", "1y"] as const;
+export type DashboardRange = (typeof DASHBOARD_RANGES)[number];
+
+export const DASHBOARD_RANGE_LABELS: Record<DashboardRange, string> = {
+  yesterday: "Yesterday",
+  "7d": "7 days",
+  "30d": "30 days",
+  "1y": "1 year"
+};
+
+/** What the previous window is called, for the delta caption under each KPI. */
+export const DASHBOARD_RANGE_PREVIOUS: Record<DashboardRange, string> = {
+  yesterday: "day before",
+  "7d": "previous 7 days",
+  "30d": "previous 30 days",
+  "1y": "previous year"
+};
+
+export function isDashboardRange(v: unknown): v is DashboardRange {
+  return typeof v === "string" && (DASHBOARD_RANGES as readonly string[]).includes(v);
+}
+
+/** One number plus what it was last period. `change_pct` is null when the previous period was zero — a percentage would be undefined. */
+export type MetricDelta = { current: number; previous: number; change_pct: number | null };
+
+export type SellerTrafficPoint = { date: string; views: number; clicks: number; orders: number };
+
+export type SellerDashboardMetrics = {
+  range: DashboardRange;
+  from: string;
+  to: string;
+  /** Chart granularity — a year of daily bars is unreadable, so 1y buckets by month. */
+  bucket: "day" | "month";
+  views: MetricDelta;
+  clicks: MetricDelta;
+  /** Distinct sessions that opened a listing, i.e. people rather than page loads. */
+  viewers: MetricDelta;
+  orders: MetricDelta;
+  units: MetricDelta;
+  revenue: MetricDelta;
+  /** Orders per 100 views, ×100 for display. Derived, so it has no "previous" of its own. */
+  conversion_pct: number | null;
+  series: SellerTrafficPoint[];
+  top_products: Array<{ product_id: string; name: string; slug: string; views: number; clicks: number }>;
+  /**
+   * True when the traffic RPCs are missing — migration 062 has not been applied
+   * yet. The dashboard then shows sales (which never depended on it) and says
+   * plainly that traffic is not being counted, rather than rendering zeros that
+   * read as "nobody looked at your products".
+   */
+  traffic_unavailable: boolean;
+};
+
 export type SellerOrderStatus =
   | "placed"
   | "confirmed"

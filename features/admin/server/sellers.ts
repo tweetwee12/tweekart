@@ -48,10 +48,62 @@ export async function listSellerApplications(status: "pending" | "approved" | "r
   const sb = await supabaseServer();
   let q = sb
     .from("seller_applications")
-    .select("id, user_id, business_name, contact_phone, contact_email, gst_number, pan_number, pickup_address, reason, status, rejection_reason, reviewed_at, created_at")
+    .select("id, user_id, business_name, contact_phone, contact_email, gst_number, pan_number, pickup_address, reason, agreement_version, agreement_accepted_at, status, rejection_reason, reviewed_at, created_at")
     .order("created_at", { ascending: false });
   if (status !== "all") q = q.eq("status", status);
   const { data, error } = await q;
   if (error) throw error;
   return data ?? [];
+}
+
+// ----------- Seller profile change requests (migration 061) --------------
+
+/**
+ * Seller-submitted edits to business name / phone / GSTIN / PAN awaiting
+ * verification.
+ *
+ * `previous` is the snapshot the seller's record held when they submitted, so
+ * the admin reviews a before → after even if something else moved the live
+ * record since. seller_code is joined in because it is how the ops team
+ * actually refers to a seller.
+ */
+export type AdminSellerProfileChange = {
+  id: string;
+  user_id: string;
+  business_name: string;
+  contact_phone: string;
+  gst_number: string | null;
+  pan_number: string;
+  previous: { business_name?: string; contact_phone?: string | null; gst_number?: string | null; pan_number?: string | null };
+  status: "pending" | "approved" | "rejected";
+  rejection_reason: string | null;
+  created_at: string;
+  reviewed_at: string | null;
+  seller_code: string | null;
+};
+
+export async function listSellerProfileChangeRequests(
+  status: "pending" | "approved" | "rejected" | "all"
+): Promise<AdminSellerProfileChange[]> {
+  const sb = await supabaseServer();
+  let q = sb
+    .from("seller_profile_change_requests")
+    .select("id, user_id, business_name, contact_phone, gst_number, pan_number, previous, status, rejection_reason, created_at, reviewed_at")
+    .order("created_at", { ascending: false });
+  if (status !== "all") q = q.eq("status", status);
+  const { data, error } = await q;
+  if (error) throw error;
+
+  const rows = (data ?? []) as Omit<AdminSellerProfileChange, "seller_code">[];
+  if (rows.length === 0) return [];
+
+  // sellers.user_id carries no declared FK to these rows, so the code is
+  // hydrated separately rather than embedded (same reason as listAdminSellers).
+  const { data: sellers } = await sb
+    .from("sellers")
+    .select("user_id, seller_code")
+    .in("user_id", rows.map(r => r.user_id));
+  const codes = new Map((sellers ?? []).map(s => [s.user_id as string, (s.seller_code as string | null) ?? null]));
+
+  return rows.map(r => ({ ...r, seller_code: codes.get(r.user_id) ?? null }));
 }

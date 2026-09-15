@@ -247,13 +247,19 @@ export async function getSellerInvoiceOrder(
     : { data: [] as Array<{ id: string; hsn_code: string | null }> };
   const hsnByProduct = new Map((products ?? []).map(p => [p.id, p.hsn_code]));
 
-  const { data: app } = await sb
-    .from("seller_applications")
-    .select("gst_number")
-    .eq("user_id", sellerId)
-    .order("reviewed_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  // GSTIN comes from the live seller record first so an admin-verified change
+  // (migration 061) appears on the next invoice; the approved application is
+  // the fallback for sellers who have never changed it.
+  const [{ data: seller }, { data: app }] = await Promise.all([
+    sb.from("sellers").select("gst_number").eq("user_id", sellerId).maybeSingle(),
+    sb
+      .from("seller_applications")
+      .select("gst_number")
+      .eq("user_id", sellerId)
+      .order("reviewed_at", { ascending: false })
+      .limit(1)
+      .maybeSingle()
+  ]);
 
   const items_out: SellerInvoiceLine[] = rows.map(r => ({
     product_id: r.product_id,
@@ -271,7 +277,7 @@ export async function getSellerInvoiceOrder(
     channel,
     customer_name: addressSnapshot?.name ?? null,
     shipping_address: addressSnapshot,
-    seller_gstin: app?.gst_number ?? null,
+    seller_gstin: seller?.gst_number ?? app?.gst_number ?? null,
     items: items_out,
     subtotal: rows.reduce((s, r) => s + r.line_total, 0),
     platform_charge: rows.reduce((s, r) => s + (r.commission_amount ?? 0), 0),

@@ -5,7 +5,7 @@ import { ChevronRight } from "lucide-react";
 import { TopNav } from "@/components/TopNav";
 import { JsonLd } from "@/components/JsonLd";
 import { SITE_URL, absoluteUrl } from "@/lib/seo";
-import { Footer } from "@/components/Footer";
+import { StorefrontFooter } from "@/components/StorefrontFooter";
 import { CartProvider } from "@/features/cart/CartProvider";
 import { CartDrawer } from "@/features/cart/components/CartDrawer";
 import { getAuthUserId } from "@/features/cart/server";
@@ -181,12 +181,12 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
             </section>
           )}
 
-          {/* Specifications — dropped entirely when the seller added none, the
+          {/* Product details — dropped entirely when the seller added none, the
               same way the description above is. An empty-state card is noise
               on a page a buyer is scanning for real detail. */}
           {specs.length > 0 && (
             <section className="mt-10">
-              <h2 className="font-display font-extrabold text-xl mb-3">Specifications</h2>
+              <h2 className="font-display font-extrabold text-xl mb-3">Product details</h2>
               <div className="bg-white border border-ink-200 rounded-lg p-6">
                 <table className="w-full text-sm">
                   <tbody>
@@ -222,7 +222,7 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
           </section>
         </div>
       </main>
-      <Footer />
+      <StorefrontFooter />
       <CartDrawer />
     </CartProvider>
   );

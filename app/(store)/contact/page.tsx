@@ -79,7 +79,7 @@ export default function ContactPage() {
         <MapPin size={20} strokeWidth={1.75} className="mt-0.5 shrink-0 text-ink-500" />
         <div className="text-[13px] leading-relaxed">
           <p className="font-display font-bold text-ink-900">Registered office</p>
-          <p className="mt-1">Tweekart, Bengaluru, Karnataka, India</p>
+          <p className="mt-1">Tweekart, Ashoknagar Kalyangarh, North 24 Parganas, West Bengal 743222, India</p>
         </div>
       </div>
     </StaticPage>

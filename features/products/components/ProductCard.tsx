@@ -3,14 +3,19 @@ import type { Product } from "@/lib/types";
 import { PriceBadge } from "./PriceBadge";
 import { ProductImage } from "./ProductImage";
 import { WishlistButton } from "@/features/wishlist/components/WishlistButton";
+import { ProductClickTracker } from "@/features/analytics/ProductClickTracker";
 
 export function ProductCard({ p }: { p: Product }) {
   const lowStock = p.stock > 0 && p.stock <= 3 ? p.stock : null;
   const cover = p.images[0];
+  const href = `/products/${p.slug}`;
 
   return (
+    // The tracker is a thin client wrapper (display: contents) so this card
+    // stays a Server Component and the storefront stays statically cached.
+    <ProductClickTracker path={href}>
     <Link
-      href={`/products/${p.slug}`}
+      href={href}
       className="group flex flex-col bg-white border border-ink-200 rounded-lg overflow-hidden shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-[180ms] ease-tk-out"
     >
       <div className="relative aspect-square bg-white">
@@ -57,5 +62,6 @@ export function ProductCard({ p }: { p: Product }) {
         )}
       </div>
     </Link>
+    </ProductClickTracker>
   );
 }

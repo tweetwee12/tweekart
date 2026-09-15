@@ -16,7 +16,8 @@ const STATIC_PATHS = [
   "/privacy",
   "/returns",
   "/shipping",
-  "/buyer-protection"
+  "/buyer-protection",
+  "/seller-policy"
 ];
 
 export const revalidate = 3600; // regenerate the sitemap hourly

@@ -7,6 +7,7 @@ export type AuditEntity =
   | "seller"
   | "category"
   | "seller_application"
+  | "seller_profile_change"
   | "b2b_application"
   | "order"
   | "b2b_order"

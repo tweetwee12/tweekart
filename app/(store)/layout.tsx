@@ -1,5 +1,5 @@
 import { TopNav } from "@/components/TopNav";
-import { Footer } from "@/components/Footer";
+import { StorefrontFooter } from "@/components/StorefrontFooter";
 import { CartProvider } from "@/features/cart/CartProvider";
 import { CartDrawer } from "@/features/cart/components/CartDrawer";
 import { LoginCartMerge } from "@/features/cart/components/LoginCartMerge";
@@ -15,10 +15,7 @@ export default function StoreLayout({ children }: { children: React.ReactNode })
       <WishlistProvider>
         <TopNav />
         <main className="min-h-screen">{children}</main>
-        {/* Desktop footer only — the bottom tab bar (md:hidden) covers mobile. */}
-        <div className="hidden md:block">
-          <Footer />
-        </div>
+        <StorefrontFooter />
         <CartDrawer />
         <LoginCartMerge />
         <ConfettiEffect />

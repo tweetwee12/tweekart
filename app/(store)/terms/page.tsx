@@ -70,6 +70,13 @@ export default function TermsPage() {
             "Tweekart deducts the agreed commission before remitting payouts."
           ]}
         />
+        <p>
+          Sellers are additionally bound by the{" "}
+          <Link href="/seller-policy" className="text-orange-600 hover:underline">
+            seller policy &amp; agreement
+          </Link>
+          , which governs listings, commission, payouts, and termination in full.
+        </p>
       </Section>
 
       <Section id="prohibited" title="7. Acceptable use">

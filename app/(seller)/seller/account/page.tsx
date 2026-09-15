@@ -1,13 +1,15 @@
 import { requireSeller } from "@/features/seller/auth";
 import { getSellerAccount } from "@/features/seller/server";
+import { getSellerBusinessProfile } from "@/features/seller/profile";
 import { BankAccountCard } from "@/features/seller/components/BankAccountCard";
+import { BusinessProfileCard } from "@/features/seller/components/BusinessProfileCard";
 
 export const dynamic = "force-dynamic";
 
 export default async function SellerAccountPage() {
   const auth = await requireSeller();
   if (!auth.ok) return null;
-  const acct = await getSellerAccount(auth.userId);
+  const [acct, profile] = await Promise.all([getSellerAccount(auth.userId), getSellerBusinessProfile(auth.userId)]);
 
   return (
     <div className="space-y-5">
@@ -19,17 +21,13 @@ export default async function SellerAccountPage() {
         </p>
       </header>
 
+      <BusinessProfileCard profile={profile} suspended={auth.suspended} />
+
       <section className="bg-white border border-ink-200 rounded-xl p-5">
-        <h2 className="font-display font-extrabold text-base">Business profile</h2>
+        <h2 className="font-display font-extrabold text-base">Sign-in and status</h2>
         <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
-          <dt className="text-ink-500">Business name</dt>
-          <dd className="font-semibold">{acct.business_name || "—"}</dd>
           <dt className="text-ink-500">Email</dt>
           <dd>{acct.email ?? "—"}</dd>
-          <dt className="text-ink-500">GSTIN</dt>
-          <dd className="font-mono">{acct.gst_number ?? "—"}</dd>
-          <dt className="text-ink-500">PAN</dt>
-          <dd className="font-mono">{acct.pan_number ?? "—"}</dd>
           <dt className="text-ink-500">Status</dt>
           <dd>
             <span
@@ -44,7 +42,7 @@ export default async function SellerAccountPage() {
           </dd>
         </dl>
         <p className="text-[12px] text-ink-500 mt-4">
-          Need to update your business name, GSTIN, PAN, or pickup address? Contact{" "}
+          Need to change your sign-in email or pickup address? Contact{" "}
           <a className="text-orange-600 font-semibold hover:underline" href="mailto:sellers@tweekart.com">
             sellers@tweekart.com
           </a>.

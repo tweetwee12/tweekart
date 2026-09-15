@@ -190,6 +190,13 @@ export default function SellPage() {
           <p className="text-[15px] text-white/70 mt-3 leading-relaxed max-w-[480px] mx-auto">
             Applications are reviewed in 2–3 business days. No listing fees to apply.
           </p>
+          <p className="text-[12.5px] text-white/45 mt-4">
+            Selling on Tweekart is governed by the{" "}
+            <Link href="/seller-policy" className="text-white/80 underline hover:text-white">
+              seller policy &amp; agreement
+            </Link>
+            .
+          </p>
           <div className="mt-7 flex flex-col sm:flex-row items-center justify-center gap-3">
             <Link
               href="/seller/apply"

@@ -3,9 +3,17 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { Search, TrendingUp, Tag, Clock, X } from "lucide-react";
 import { rupees } from "@/lib/format";
+import { TypewriterPlaceholder } from "@/components/TypewriterPlaceholder";
 import type { SearchSuggestions } from "@/features/search/suggest";
 
 type FlatItem = { href: string; term?: string };
+
+/**
+ * What the search bar types out when the box is empty. Broad category words a
+ * shopper recognises, not model numbers — the hint's job is to say what can be
+ * searched here, and these are the categories the storefront actually sells.
+ */
+const HINT_WORDS = ["Clothing", "T shirt", "Tree", "Women kurti", "Shirt", "Skirt"] as const;
 
 const EMPTY: SearchSuggestions = { keywords: [], products: [], categories: [], brands: [] };
 const RECENT_KEY = "tk_recent_searches";
@@ -51,7 +59,10 @@ export function SearchBox() {
   const trimmed = q.trim();
   const suggestMode = trimmed.length >= 2;
 
+  const [mounted, setMounted] = useState(false);
+
   useEffect(() => setRecent(loadRecent()), []);
+  useEffect(() => setMounted(true), []);
 
   // Flat navigable list (suggest mode), in the visual order rendered below.
   const flat: FlatItem[] = [];
@@ -187,6 +198,10 @@ export function SearchBox() {
 
   const showSuggest = open && suggestMode;
   const showEmpty = open && !suggestMode && (recent.length > 0 || trending.length > 0);
+  // The animated hint replaces the native placeholder only once it is on
+  // screen: before hydration (and with JS off) the input still shows its own
+  // plain placeholder, so the box is never unlabelled.
+  const showHint = mounted && q.length === 0;
   let idx = 0; // running index aligned with `flat` for highlight (suggest mode)
 
   return (
@@ -204,13 +219,22 @@ export function SearchBox() {
             setOpen(true);
           }}
           onKeyDown={onKeyDown}
-          placeholder="Search for laptops, phones, audio…"
+          placeholder="Search for clothing, kurti, t-shirt…"
           aria-label="Search products"
           aria-expanded={showSuggest || showEmpty}
           role="combobox"
           aria-controls="search-suggestions"
-          className="w-full h-10 md:h-11 pl-10 pr-4 rounded-pill border border-ink-200 bg-[var(--bg-page)] text-sm font-ui outline-none focus:bg-white focus:border-orange-500 transition-colors"
+          className={`w-full h-10 md:h-11 pl-10 pr-4 rounded-pill border border-ink-200 bg-[var(--bg-page)] text-sm font-ui outline-none focus:bg-white focus:border-orange-500 transition-colors ${
+            showHint ? "placeholder:text-transparent" : ""
+          }`}
         />
+        {showHint && (
+          <TypewriterPlaceholder
+            prefix="Search for "
+            words={HINT_WORDS}
+            className="left-10 right-4 top-1/2 -translate-y-1/2 text-sm font-ui text-ink-400"
+          />
+        )}
       </form>
 
       {(showSuggest || showEmpty) && (

@@ -2,6 +2,7 @@ import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
 import { computeTax } from "@/lib/pricing";
 import { variantSummary } from "@/lib/format";
+import { liveIdentity } from "./profile";
 import { listSellerOrdersFiltered } from "./server";
 import type { OrderFilter, SellerOrderStatus } from "./types";
 
@@ -325,7 +326,7 @@ async function getCatalogDetails(productIds: Array<string | null>): Promise<Map<
 async function getSellerOrigin(sellerId: string): Promise<LabelOrigin> {
   const sb = await supabaseServer();
   const [{ data: seller }, { data: app }] = await Promise.all([
-    sb.from("sellers").select("business_name, seller_code").eq("user_id", sellerId).maybeSingle(),
+    sb.from("sellers").select("business_name, seller_code, gst_number").eq("user_id", sellerId).maybeSingle(),
     sb
       .from("seller_applications")
       .select("gst_number, pickup_address")
@@ -336,10 +337,14 @@ async function getSellerOrigin(sellerId: string): Promise<LabelOrigin> {
   ]);
 
   const pickup = (app?.pickup_address ?? null) as Record<string, string> | null;
+  // Name and GSTIN come from the live seller record so an admin-verified change
+  // (migration 061) reaches the next label printed, falling back to the
+  // application for sellers who have never changed either.
+  const identity = liveIdentity(seller, app);
   return {
-    business_name: (seller as { business_name?: string } | null)?.business_name ?? "Seller",
+    business_name: identity.business_name || "Seller",
     seller_code: (seller as { seller_code?: string | null } | null)?.seller_code ?? null,
-    gstin: (app as { gst_number?: string | null } | null)?.gst_number ?? null,
+    gstin: identity.gst_number,
     line1: pickup?.line1 ?? null,
     city: pickup?.city ?? null,
     state: pickup?.state ?? null,

@@ -604,6 +604,8 @@ create table if not exists seller_applications (
   pickup_address jsonb not null,
   reason text,                                  -- why they want to sell
   referral_code text,                           -- optional agent referral at signup
+  agreement_version text,                       -- seller agreement revision accepted; null pre-checkbox (migration 060)
+  agreement_accepted_at timestamptz,            -- when the checkbox was ticked (migration 060)
   status seller_app_status not null default 'pending',
   rejection_reason text,
   reviewed_by uuid,

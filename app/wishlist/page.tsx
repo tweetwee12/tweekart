@@ -3,7 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Heart } from "lucide-react";
 import { TopNav } from "@/components/TopNav";
-import { Footer } from "@/components/Footer";
+import { StorefrontFooter } from "@/components/StorefrontFooter";
 import { CartProvider } from "@/features/cart/CartProvider";
 import { WishlistProvider } from "@/features/wishlist/WishlistContext";
 import { WishlistButton } from "@/features/wishlist/components/WishlistButton";
@@ -80,7 +80,7 @@ export default async function WishlistPage() {
             )}
           </div>
         </main>
-        <Footer />
+        <StorefrontFooter />
       </WishlistProvider>
     </CartProvider>
   );

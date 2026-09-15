@@ -1193,7 +1193,7 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
 
       <Section
         step={7}
-        title="Specifications"
+        title="Product details"
         hint="Optional. The table of facts on the product page — size, material, warranty, colour. One fact per row."
       >
         <div className="col-span-2 space-y-2">
@@ -1202,7 +1202,7 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
               <input
                 value={row.k}
                 onChange={e => setSpecRows(rs => rs.map((r, idx) => (idx === i ? { ...r, k: e.target.value } : r)))}
-                placeholder="Spec name (e.g. RAM)"
+                placeholder="Detail name (e.g. RAM)"
                 className={`flex-1 ${input(false)}`}
               />
               <input

@@ -58,7 +58,7 @@ export async function getSellerMasterSheet(opts: { q?: string } = {}): Promise<S
 
   const { data: sellers, error } = await sb
     .from("sellers")
-    .select("user_id, business_name, commission_pct, created_at")
+    .select("user_id, business_name, commission_pct, created_at, contact_phone, gst_number, pan_number")
     .order("business_name", { ascending: true });
   if (error) throw error;
   const base = sellers ?? [];
@@ -230,9 +230,11 @@ export async function getSellerMasterSheet(opts: { q?: string } = {}): Promise<S
       seller_id: s.user_id as string,
       business_name: s.business_name as string,
       email: emailById.get(s.user_id as string) ?? app?.contact_email ?? null,
-      phone: app?.contact_phone ?? null,
-      gst_number: app?.gst_number ?? null,
-      pan_number: app?.pan_number ?? null,
+      // Live, admin-verified identity first (migration 061); the approved
+      // application is the fallback for sellers who never changed it.
+      phone: (s.contact_phone as string | null) ?? app?.contact_phone ?? null,
+      gst_number: (s.gst_number as string | null) ?? app?.gst_number ?? null,
+      pan_number: (s.pan_number as string | null) ?? app?.pan_number ?? null,
       address_line1: app?.pickup_address?.line1 ?? null,
       city: app?.pickup_address?.city ?? null,
       state: app?.pickup_address?.state ?? null,
@@ -318,7 +320,7 @@ export async function getSellerMasterSheetDetail(sellerId: string): Promise<Sell
     b2bSalesRes,
     descriptionsRes
   ] = await Promise.all([
-    sb.from("sellers").select("user_id, business_name, commission_pct, created_at").eq("user_id", sellerId).maybeSingle(),
+    sb.from("sellers").select("user_id, business_name, commission_pct, created_at, contact_phone, gst_number, pan_number").eq("user_id", sellerId).maybeSingle(),
     sb.from("user_profiles").select("status").eq("user_id", sellerId).maybeSingle(),
     sb
       .from("seller_applications")
@@ -413,14 +415,21 @@ export async function getSellerMasterSheetDetail(sellerId: string): Promise<Sell
     pan_number: string | null;
     pickup_address: { line1?: string; city?: string; state?: string; pincode?: string } | null;
   } | null;
+  const live = sellerRes.data as unknown as {
+    contact_phone: string | null;
+    gst_number: string | null;
+    pan_number: string | null;
+  } | null;
 
   return {
     seller_id: sellerId,
     business_name: sellerRes.data.business_name,
     email: emailById.get(sellerId) ?? app?.contact_email ?? null,
-    phone: app?.contact_phone ?? null,
-    gst_number: app?.gst_number ?? null,
-    pan_number: app?.pan_number ?? null,
+    // Live, admin-verified identity first (migration 061); the approved
+    // application is the fallback for sellers who never changed it.
+    phone: live?.contact_phone ?? app?.contact_phone ?? null,
+    gst_number: live?.gst_number ?? app?.gst_number ?? null,
+    pan_number: live?.pan_number ?? app?.pan_number ?? null,
     address_line1: app?.pickup_address?.line1 ?? null,
     city: app?.pickup_address?.city ?? null,
     state: app?.pickup_address?.state ?? null,

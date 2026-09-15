@@ -1,112 +1,244 @@
 import Link from "next/link";
-import { AlertTriangle, Boxes, IndianRupee, Receipt, type LucideIcon } from "lucide-react";
+import {
+  AlertTriangle,
+  Boxes,
+  Eye,
+  IndianRupee,
+  MousePointerClick,
+  Percent,
+  Receipt,
+  Users,
+  Wallet
+} from "lucide-react";
 import { requireSeller } from "@/features/seller/auth";
 import { getDashboardSummary } from "@/features/seller/server";
+import { getSellerDashboardMetrics } from "@/features/seller/dashboard";
+import {
+  DASHBOARD_RANGES,
+  DASHBOARD_RANGE_LABELS,
+  DASHBOARD_RANGE_PREVIOUS,
+  isDashboardRange,
+  type DashboardRange
+} from "@/features/seller/types";
+import { MetricCard } from "@/features/seller/components/MetricCard";
+import { TrafficChart } from "@/features/seller/components/TrafficChart";
 import { rupees } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
-export default async function SellerDashboard() {
+const num = (n: number) => n.toLocaleString("en-IN");
+
+export default async function SellerDashboard({
+  searchParams
+}: {
+  // The range lives in the URL rather than component state so it survives a
+  // refresh, can be bookmarked, and renders on the server with no loading flash.
+  searchParams: Promise<{ range?: string }>;
+}) {
   const auth = await requireSeller();
   if (!auth.ok) return null; // layout handles redirects
-  const data = await getDashboardSummary(auth.userId);
+  const { range: rangeParam } = await searchParams;
+  const range: DashboardRange = isDashboardRange(rangeParam) ? rangeParam : "7d";
+
+  const [summary, metrics] = await Promise.all([
+    getDashboardSummary(auth.userId),
+    getSellerDashboardMetrics(auth.userId, range)
+  ]);
+  const previousLabel = `vs ${DASHBOARD_RANGE_PREVIOUS[range]}`;
+  const needsAttention = summary.recent_rejections.length > 0 || summary.low_stock.length > 0;
 
   return (
-    <div className="space-y-5">
-      <h1 className="font-display font-extrabold text-3xl tracking-tight">Seller&apos;s last 30 days</h1>
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="font-display font-extrabold text-3xl tracking-tight">Dashboard</h1>
+          <p className="text-sm text-ink-600 mt-1">
+            How many people saw your listings, opened them, and bought — measured against the{" "}
+            {DASHBOARD_RANGE_PREVIOUS[range]}.
+          </p>
+        </div>
+        <nav aria-label="Date range" className="inline-flex rounded-md border border-ink-200 bg-white p-1 gap-1">
+          {DASHBOARD_RANGES.map(r => (
+            <Link
+              key={r}
+              href={`/seller/dashboard?range=${r}`}
+              scroll={false}
+              aria-current={r === range ? "page" : undefined}
+              className={`h-8 px-3 inline-flex items-center rounded text-[13px] font-bold ${
+                r === range ? "bg-navy-800 text-white" : "text-ink-600 hover:bg-ink-100"
+              }`}
+            >
+              {DASHBOARD_RANGE_LABELS[r]}
+            </Link>
+          ))}
+        </nav>
+      </div>
 
-      <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <KpiCard icon={IndianRupee} label="Net revenue · 30 days" value={rupees(data.revenue_30d)} />
-        <KpiCard icon={Receipt} label="Orders today" value={data.orders_today.toLocaleString("en-IN")} />
-        <KpiCard icon={Boxes} label="Pending payouts" value={rupees(data.pending_payouts)} />
+      {metrics.traffic_unavailable && (
+        <div className="bg-warning-50 rounded-xl px-4 py-3 text-sm text-warning-700 font-semibold">
+          View and click counting is not switched on yet, so those figures read zero. Sales figures below are
+          unaffected.
+        </div>
+      )}
+
+      {/* Traffic first: it is the half of the funnel a seller could not see
+          anywhere else. Sales already have a home in Reports and Payments. */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <MetricCard
+          icon={Eye}
+          label="Views"
+          value={num(metrics.views.current)}
+          metric={metrics.views}
+          previousLabel={previousLabel}
+        />
+        <MetricCard
+          icon={MousePointerClick}
+          label="Clicks"
+          value={num(metrics.clicks.current)}
+          metric={metrics.clicks}
+          previousLabel={previousLabel}
+        />
+        <MetricCard
+          icon={Users}
+          label="Unique visitors"
+          value={num(metrics.viewers.current)}
+          metric={metrics.viewers}
+          previousLabel={previousLabel}
+        />
+        <MetricCard
+          icon={Percent}
+          label="Conversion"
+          value={metrics.conversion_pct == null ? "—" : `${metrics.conversion_pct}%`}
+          previousLabel={previousLabel}
+          hint={
+            metrics.conversion_pct == null
+              ? "Needs views before this can be worked out."
+              : `${num(metrics.orders.current)} orders from ${num(metrics.views.current)} views`
+          }
+        />
       </section>
 
-      {data.recent_rejections.length > 0 && (
-        <section className="bg-danger-50 border border-danger-100 rounded-xl p-5">
-          <h2 className="font-display font-extrabold text-base text-danger-700 flex items-center gap-2">
-            <AlertTriangle size={18} strokeWidth={1.75} />
-            Recent listing rejections
-          </h2>
-          <ul className="mt-3 space-y-2">
-            {data.recent_rejections.map(r => (
-              <li key={r.id} className="bg-white rounded-md p-3 flex gap-3 items-start">
-                <div className="flex-1">
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <MetricCard
+          icon={Receipt}
+          label="Orders"
+          value={num(metrics.orders.current)}
+          metric={metrics.orders}
+          previousLabel={previousLabel}
+        />
+        <MetricCard
+          icon={Boxes}
+          label="Units sold"
+          value={num(metrics.units.current)}
+          metric={metrics.units}
+          previousLabel={previousLabel}
+        />
+        <MetricCard
+          icon={IndianRupee}
+          label="Net revenue"
+          value={rupees(metrics.revenue.current)}
+          metric={metrics.revenue}
+          previousLabel={previousLabel}
+          formatPrevious={rupees}
+        />
+        <MetricCard
+          icon={Wallet}
+          label="Pending payouts"
+          value={rupees(summary.pending_payouts)}
+          previousLabel={previousLabel}
+          hint="Earned and awaiting transfer. Not affected by the range."
+        />
+      </section>
+
+      <section className="bg-white border border-ink-200 rounded-xl p-5">
+        <h2 className="font-display font-extrabold text-base mb-4">
+          Traffic and orders · {DASHBOARD_RANGE_LABELS[range].toLowerCase()}
+        </h2>
+        <TrafficChart series={metrics.series} bucket={metrics.bucket} />
+      </section>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <section className="bg-white border border-ink-200 rounded-xl overflow-hidden">
+          <header className="px-5 py-3 border-b border-ink-100">
+            <h2 className="font-display font-extrabold text-base">Most viewed listings</h2>
+          </header>
+          {metrics.top_products.length === 0 ? (
+            <p className="px-5 py-8 text-center text-sm text-ink-500">
+              No listing views in this period yet.
+            </p>
+          ) : (
+            <ul className="divide-y divide-ink-100">
+              {metrics.top_products.map(p => (
+                <li key={p.product_id} className="px-5 py-3 flex items-center justify-between gap-3">
+                  <Link
+                    href={`/products/${p.slug}`}
+                    prefetch={false}
+                    className="font-semibold text-sm hover:text-orange-600 min-w-0 truncate"
+                  >
+                    {p.name}
+                  </Link>
+                  <span className="text-[13px] text-ink-600 shrink-0 tabular-nums">
+                    {num(p.views)} view{p.views === 1 ? "" : "s"} · {num(p.clicks)} click
+                    {p.clicks === 1 ? "" : "s"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="bg-white border border-ink-200 rounded-xl overflow-hidden">
+          <header className="px-5 py-3 border-b border-ink-100">
+            <h2 className="font-display font-extrabold text-base">Needs your attention</h2>
+          </header>
+          {!needsAttention ? (
+            <p className="px-5 py-8 text-center text-sm text-ink-500">
+              Nothing needs your attention. All listings are in good shape.
+            </p>
+          ) : (
+            <div className="divide-y divide-ink-100">
+              {summary.recent_rejections.map(r => (
+                <div key={r.id} className="px-5 py-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <Link href={`/seller/products/${r.id}`} className="font-semibold text-sm hover:text-orange-600">
+                      {r.name}
+                    </Link>
+                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-pill bg-danger-50 text-danger-700 shrink-0">
+                      Rejected
+                    </span>
+                  </div>
+                  <p className="text-[13px] text-ink-700 mt-0.5">{r.rejection_reason}</p>
                   <Link
                     href={`/seller/products/${r.id}`}
-                    className="font-bold text-sm hover:text-orange-600"
+                    className="text-[13px] font-bold text-orange-600 hover:text-orange-700"
                   >
-                    {r.name}
+                    Edit &amp; resubmit →
                   </Link>
-                  <p className="text-[13px] text-ink-700 mt-0.5">{r.rejection_reason}</p>
-                  <p className="text-[12px] text-ink-500 mt-0.5">
-                    Rejected {new Date(r.rejected_at).toLocaleDateString("en-IN")}
-                  </p>
                 </div>
-                <Link
-                  href={`/seller/products/${r.id}`}
-                  className="text-[13px] font-bold text-orange-600 hover:text-orange-700"
-                >
-                  Edit & resubmit →
-                </Link>
-              </li>
-            ))}
-          </ul>
+              ))}
+              {summary.low_stock.map(p => (
+                <div key={p.id} className="px-5 py-3 flex items-center justify-between gap-3">
+                  <Link
+                    href={`/seller/products/${p.id}`}
+                    className="font-semibold text-sm hover:text-orange-600 min-w-0 truncate"
+                  >
+                    {p.name}
+                  </Link>
+                  {/* Zero is not "only 0 left" — it is sold out, and it is a
+                      harder problem than a thin shelf, so it reads as danger. */}
+                  <span
+                    className={`font-bold text-[13px] shrink-0 tabular-nums ${
+                      p.stock === 0 ? "text-danger-700" : "text-warning-700"
+                    }`}
+                  >
+                    <AlertTriangle size={13} strokeWidth={2} className="inline mr-1 -mt-0.5" />
+                    {p.stock === 0 ? "Out of stock" : `Only ${p.stock} left`}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
-      )}
-
-      {data.low_stock.length > 0 && (
-        <section className="bg-white border border-ink-200 rounded-xl p-5">
-          <h2 className="font-display font-extrabold text-base flex items-center gap-2 text-warning-700">
-            <AlertTriangle size={18} strokeWidth={1.75} />
-            Low stock alerts
-          </h2>
-          <ul className="mt-3 divide-y divide-ink-100">
-            {data.low_stock.map(p => (
-              <li key={p.id} className="flex justify-between items-center py-2.5 text-sm">
-                <Link href={`/seller/products/${p.id}`} className="font-semibold hover:text-orange-600">
-                  {p.name}
-                </Link>
-                <span
-                  className="text-warning-700 font-bold"
-                  style={{ fontVariantNumeric: "tabular-nums" }}
-                >
-                  Only {p.stock} left
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {data.recent_rejections.length === 0 && data.low_stock.length === 0 && (
-        <section className="bg-white border border-ink-200 rounded-xl p-8 text-center text-ink-500 text-sm">
-          Nothing needs your attention. All listings are in good shape.
-        </section>
-      )}
-    </div>
-  );
-}
-
-function KpiCard({
-  icon: Icon,
-  label,
-  value
-}: {
-  icon: LucideIcon;
-  label: string;
-  value: string;
-}) {
-  return (
-    <div className="bg-white border border-ink-200 rounded-xl p-5">
-      <div className="flex items-center gap-2 text-ink-600 text-[12px] font-bold uppercase tracking-wider">
-        <Icon size={14} strokeWidth={1.75} />
-        {label}
-      </div>
-      <div
-        className="font-display font-extrabold text-3xl tracking-tight mt-2 text-navy-800"
-        style={{ fontVariantNumeric: "tabular-nums" }}
-      >
-        {value}
       </div>
     </div>
   );

@@ -13,6 +13,8 @@ type App = {
   pan_number: string | null;
   pickup_address: Record<string, string>;
   reason: string | null;
+  agreement_version: string | null;
+  agreement_accepted_at: string | null;
   created_at: string;
 };
 
@@ -63,6 +65,16 @@ export function SellerApplicationsList({ applications }: { applications: App[] }
             )}
             <div className="text-[11px] text-ink-500 mt-2">
               Submitted {new Date(a.created_at).toLocaleDateString("en-IN")}
+              {/* Applications submitted before the acceptance checkbox shipped carry
+                  no agreement record — say so rather than implying they accepted. */}
+              {a.agreement_accepted_at ? (
+                <>
+                  {" · "}Agreement {a.agreement_version ?? "unknown version"} accepted{" "}
+                  {new Date(a.agreement_accepted_at).toLocaleDateString("en-IN")}
+                </>
+              ) : (
+                <> · No agreement on record</>
+              )}
             </div>
           </div>
           <div className="flex flex-col gap-2 w-44 shrink-0">

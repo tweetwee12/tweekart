@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { TopNav } from "@/components/TopNav";
-import { Footer } from "@/components/Footer";
+import { StorefrontFooter } from "@/components/StorefrontFooter";
 import { CartProvider } from "@/features/cart/CartProvider";
 import { getAuthUserId } from "@/features/cart/server";
 import { AccountSidebar } from "@/features/account/components/AccountSidebar";
@@ -21,7 +21,7 @@ export default async function AccountLayout({ children }: { children: React.Reac
           <div>{children}</div>
         </div>
       </main>
-      <Footer />
+      <StorefrontFooter />
     </CartProvider>
   );
 }

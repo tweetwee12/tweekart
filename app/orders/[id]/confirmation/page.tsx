@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { Check } from "lucide-react";
 import { TopNav } from "@/components/TopNav";
-import { Footer } from "@/components/Footer";
+import { StorefrontFooter } from "@/components/StorefrontFooter";
 import { CartProvider } from "@/features/cart/CartProvider";
 import { getAuthUserId, getOrder } from "@/features/checkout/server";
 import { rupees, variantSummary } from "@/lib/format";
@@ -116,7 +116,7 @@ export default async function OrderConfirmationPage({ params }: { params: Promis
           </div>
         </div>
       </main>
-      <Footer />
+      <StorefrontFooter />
     </CartProvider>
   );
 }

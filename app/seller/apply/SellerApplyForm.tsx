@@ -1,6 +1,8 @@
 "use client";
-import { useEffect, useState } from "react";
+import { cloneElement, isValidElement, useEffect, useId, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { SELLER_AGREEMENT_UPDATED, SELLER_AGREEMENT_VERSION } from "@/lib/policies";
 
 const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 // PAN: AAAAA9999A. Kept in sync with PAN_RE in features/seller/server.ts,
@@ -20,7 +22,8 @@ export function SellerApplyForm() {
     district: "",
     state: "",
     pincode: "",
-    reason: ""
+    reason: "",
+    agreement_accepted: false
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
@@ -103,6 +106,7 @@ export function SellerApplyForm() {
     if (!draft.district.trim()) next.district = "Required";
     if (!draft.state.trim()) next.state = "Required";
     if (!/^\d{6}$/.test(draft.pincode)) next.pincode = "6-digit pincode";
+    if (!draft.agreement_accepted) next.agreement_accepted = "Accept the seller agreement to continue";
     if (Object.keys(next).length > 0) {
       setErrors(next);
       return;
@@ -125,7 +129,9 @@ export function SellerApplyForm() {
           state: draft.state,
           pincode: draft.pincode
         },
-        reason: draft.reason || undefined
+        reason: draft.reason || undefined,
+        agreement_accepted: true,
+        agreement_version: SELLER_AGREEMENT_VERSION
       })
     });
     const data = await res.json();
@@ -149,6 +155,18 @@ export function SellerApplyForm() {
       }
       if (data.reason === "pan_gst_mismatch") {
         setErrors(e => ({ ...e, pan_number: "This PAN doesn't match the PAN inside the GSTIN" }));
+        return;
+      }
+      if (data.reason === "agreement_not_accepted") {
+        setErrors(e => ({ ...e, agreement_accepted: "Accept the seller agreement to continue" }));
+        return;
+      }
+      // The agreement was revised while this form was open, so what they ticked
+      // is no longer the published text. Reload rather than record the wrong
+      // version against their application.
+      if (data.reason === "agreement_outdated") {
+        setDraft(d => ({ ...d, agreement_accepted: false }));
+        setServerError("The seller agreement was updated. Reload the page and review it before submitting.");
         return;
       }
       setServerError(data.reason === "already_pending" ? "You already have a pending application." : "Couldn't submit.");
@@ -223,6 +241,45 @@ export function SellerApplyForm() {
       <Field label="What will you sell? (optional)" span={2}>
         <textarea value={draft.reason} onChange={e => set("reason", e.target.value)} rows={3} className={`${input(false)} h-auto py-2`} />
       </Field>
+      <div className="col-span-2 mt-1 rounded-md border border-ink-200 bg-[var(--bg-page)] p-4">
+        <label className="flex items-start gap-2.5 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={draft.agreement_accepted}
+            onChange={e => set("agreement_accepted", e.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 accent-orange-500 cursor-pointer"
+          />
+          <span className="text-[13px] text-ink-700 leading-relaxed">
+            On behalf of this business, I have read and accept the{" "}
+            {/* Opened in a new tab on purpose — this form keeps its state in memory,
+                so navigating away would wipe everything typed so far. */}
+            <Link
+              href="/seller-policy"
+              target="_blank"
+              rel="noreferrer"
+              className="text-orange-600 font-semibold hover:underline"
+            >
+              seller policy &amp; agreement
+            </Link>
+            , the{" "}
+            <Link href="/terms" target="_blank" rel="noreferrer" className="text-orange-600 hover:underline">
+              terms of service
+            </Link>{" "}
+            and the{" "}
+            <Link href="/privacy" target="_blank" rel="noreferrer" className="text-orange-600 hover:underline">
+              privacy policy
+            </Link>
+            .
+          </span>
+        </label>
+        {errors.agreement_accepted ? (
+          <p className="text-danger-700 text-xs mt-2 font-semibold pl-[26px]">{errors.agreement_accepted}</p>
+        ) : (
+          <p className="text-ink-500 text-xs mt-2 pl-[26px]">
+            Agreement version {SELLER_AGREEMENT_UPDATED}. We record which version you accepted and when.
+          </p>
+        )}
+      </div>
       {serverError && <p className="col-span-2 text-danger-700 text-sm font-semibold">{serverError}</p>}
       <button
         type="button"
@@ -249,10 +306,21 @@ function Field({
   span?: 1 | 2;
   children: React.ReactNode;
 }) {
+  // The label is bound to the control it sits above by injecting a generated id
+  // into the single child, so every call site stays a plain <input>/<textarea>.
+  // Without this the labels are decorative text: screen readers announce an
+  // unnamed box, and tests can only reach the fields by DOM position.
+  const id = useId();
+  const control = isValidElement(children)
+    ? cloneElement(children as React.ReactElement<{ id?: string }>, { id })
+    : children;
+
   return (
     <div className={span === 2 ? "col-span-2" : undefined}>
-      <label className="text-[11px] font-bold text-ink-600 uppercase tracking-wider">{label}</label>
-      <div className="mt-1">{children}</div>
+      <label htmlFor={id} className="text-[11px] font-bold text-ink-600 uppercase tracking-wider">
+        {label}
+      </label>
+      <div className="mt-1">{control}</div>
       {error && <p className="text-danger-700 text-xs mt-1 font-semibold">{error}</p>}
       {!error && hint && <p className="text-ink-500 text-xs mt-1">{hint}</p>}
     </div>

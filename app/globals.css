@@ -139,3 +139,32 @@ body {
     transform: translateY(0);
   }
 }
+
+/* Caret for the search bar's typewriter hint (components/TypewriterPlaceholder).
+   step-end so it snaps on and off like a terminal cursor rather than fading. */
+@keyframes tk-caret {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  99% {
+    opacity: 0;
+  }
+}
+.tk-caret {
+  display: inline-block;
+  width: 1.5px;
+  height: 1.05em;
+  margin-left: 2px;
+  vertical-align: -0.18em;
+  background: currentColor;
+  animation: tk-caret 1s step-end infinite;
+}
+/* A caret that never blinks next to a word that never changes reads as a stuck
+   cursor, so reduced motion drops it entirely. */
+@media (prefers-reduced-motion: reduce) {
+  .tk-caret {
+    display: none;
+  }
+}

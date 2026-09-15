@@ -27,7 +27,7 @@ export default function PressPage() {
             "Tweekart is a marketplace for new and refurbished electronics in India.",
             "It serves customers, B2B buyers, sellers, and referral agents on one platform.",
             "Every order is backed by buyer protection.",
-            "Headquartered in Bengaluru, Karnataka."
+            "Headquartered in Ashoknagar Kalyangarh, North 24 Parganas, West Bengal."
           ]}
         />
       </Section>

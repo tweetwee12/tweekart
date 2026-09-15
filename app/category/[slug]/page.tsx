@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ChevronRight } from "lucide-react";
 import { TopNav } from "@/components/TopNav";
-import { Footer } from "@/components/Footer";
+import { StorefrontFooter } from "@/components/StorefrontFooter";
 import { JsonLd } from "@/components/JsonLd";
 import { CartProvider } from "@/features/cart/CartProvider";
 import { CartDrawer } from "@/features/cart/components/CartDrawer";
@@ -188,7 +188,7 @@ export default async function CategoryPage({
           </div>
           <MobileFilterBar categories={facets.categories} brands={facets.brands} sort={filters.sort ?? "relevance"} />
         </main>
-        <Footer />
+        <StorefrontFooter />
         <CartDrawer />
       </WishlistProvider>
     </CartProvider>

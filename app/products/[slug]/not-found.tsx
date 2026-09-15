@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { TopNav } from "@/components/TopNav";
-import { Footer } from "@/components/Footer";
+import { StorefrontFooter } from "@/components/StorefrontFooter";
 import { CartProvider } from "@/features/cart/CartProvider";
 import { CartDrawer } from "@/features/cart/components/CartDrawer";
 import { getAuthUserId } from "@/features/cart/server";
@@ -24,7 +24,7 @@ export default async function NotFound() {
           </Link>
         </div>
       </main>
-      <Footer />
+      <StorefrontFooter />
       <CartDrawer />
     </CartProvider>
   );

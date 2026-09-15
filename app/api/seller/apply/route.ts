@@ -23,7 +23,9 @@ export async function POST(req: Request) {
     pan_number: body.pan_number,
     pickup_address: body.pickup_address,
     reason: body.reason,
-    referral_code: typeof body.referral_code === "string" ? body.referral_code : undefined
+    referral_code: typeof body.referral_code === "string" ? body.referral_code : undefined,
+    agreement_accepted: body.agreement_accepted === true,
+    agreement_version: typeof body.agreement_version === "string" ? body.agreement_version : undefined
   });
   return NextResponse.json(result, { status: result.ok ? 200 : 409 });
 }
