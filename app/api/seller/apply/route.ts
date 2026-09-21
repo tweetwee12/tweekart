@@ -10,6 +10,9 @@ export async function POST(req: Request) {
     !body?.business_name ||
     !body?.contact_phone ||
     !body?.contact_email ||
+    // Required since migration 070 — and it must be one this account verified
+    // with the GST department, which submitSellerApplication checks.
+    !body?.gst_number ||
     !body?.pan_number ||
     !body?.pickup_address
   ) {

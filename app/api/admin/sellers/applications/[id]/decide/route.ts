@@ -4,6 +4,7 @@ import { requireAdmin } from "@/features/admin/auth";
 import { writeAuditLog } from "@/features/admin/audit";
 import { redeemSellerReferralCode } from "@/features/agent/server";
 import { generateNextSellerCode } from "@/features/admin/server/sellers";
+import { isValidPincode } from "@/lib/pincode";
 
 // POST /api/admin/sellers/applications/[id]/decide  { decision: "approve" | "reject", reason? }
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -38,13 +39,41 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // rather than minting a second one for the same seller.
     const { data: existingSeller } = await sb
       .from("sellers")
-      .select("seller_code")
+      .select("seller_code, pickup_pincode, gst_number")
       .eq("user_id", app.user_id)
       .maybeSingle();
     const seller_code = existingSeller?.seller_code ?? (await generateNextSellerCode());
-    await sb
+    // Courier quotes are made from sellers.pickup_* (migration 064), whose
+    // backfill only reached sellers approved before it ran. Every later approval
+    // has to fill it here or the seller ships from nowhere. Only when empty:
+    // `sellers` is the live record, and a re-approval must not revert a pickup
+    // location that was corrected after the application was filed.
+    const { error: sellerErr } = await sb
       .from("sellers")
-      .upsert({ user_id: app.user_id, business_name: app.business_name, seller_code }, { onConflict: "user_id" });
+      .upsert(
+        {
+          user_id: app.user_id,
+          business_name: app.business_name,
+          seller_code,
+          ...(existingSeller?.pickup_pincode ? {} : pickupFrom(app.pickup_address)),
+          // Carry the verified GSTIN onto the live seller record (migration
+          // 070). Same "only when empty" rule as the pickup location above:
+          // `sellers` is the live document, so a re-approval after suspension
+          // must not revert a GSTIN that has moved on since this application
+          // was filed. It is not merely cosmetic — invoices and the GSTIN lock
+          // read sellers.gst_number first.
+          ...(existingSeller?.gst_number
+            ? {}
+            : { gst_number: app.gst_number, gst_verified_at: app.gst_verified_at })
+        },
+        { onConflict: "user_id" }
+      );
+    if (sellerErr) {
+      // The application is already marked approved and the role flipped, so a
+      // silent failure here leaves a "seller" with no sellers row at all.
+      console.error("seller_row_upsert_failed", { application_id: id, user_id: app.user_id, error: sellerErr.message });
+      return NextResponse.json({ ok: false, reason: "seller_row_failed" }, { status: 500 });
+    }
     // Attribute the new seller to the agent whose code was used at apply time.
     // Failures (bad code, self-referral, already-attributed) are swallowed —
     // they shouldn't block the seller approval; the admin will see the audit.
@@ -80,4 +109,23 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     payload: { user_id: app.user_id, reason: decision === "reject" ? reason : undefined }
   });
   return NextResponse.json({ ok: true });
+}
+
+/**
+ * The application's pickup address as sellers.pickup_* columns — the same
+ * mapping migration 064's backfill used. An invalid pincode is left out rather
+ * than written: the column's check constraint would fail the whole upsert, and
+ * a missing origin shows up as "no pickup address" where an admin can fix it.
+ */
+function pickupFrom(address: unknown): Record<string, string | null> {
+  const a = (address ?? {}) as Record<string, unknown>;
+  const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  const pincode = text(a.pincode);
+  if (!pincode || !isValidPincode(pincode)) return {};
+  return {
+    pickup_pincode: pincode,
+    pickup_city: text(a.city),
+    pickup_state: text(a.state),
+    pickup_line1: text(a.line1)
+  };
 }

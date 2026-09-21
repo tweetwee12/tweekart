@@ -62,6 +62,16 @@ test.describe("seller apply form", () => {
     const gst = page.getByRole("textbox", { name: /gst number/i });
     const pan = page.getByRole("textbox", { name: /pan number/i });
 
+    // Once this account has verified a GSTIN with the GST department the field
+    // is locked to it for good (migration 070), so there is no mismatch left to
+    // type. Another spec in this suite verifies one against the shared customer
+    // login, and _ref-cleanup.mjs clears pending applications but not proof —
+    // correctly, since the proof outlives any one application.
+    test.skip(
+      await gst.evaluate(el => (el as HTMLInputElement).readOnly),
+      "customer already has a verified GSTIN — the field is locked, so no mismatch is reachable"
+    );
+
     // A complete GSTIN auto-fills the PAN it carries at characters 3–12.
     await gst.fill("22AAAAA0000A1Z5");
     await expect(pan).toHaveValue("AAAAA0000A");
@@ -87,6 +97,11 @@ test.describe("seller apply API — agreement gate", () => {
     business_name: "E2E Agreement Check",
     contact_phone: "9999999999",
     contact_email: "e2e-agreement@tweekart.test",
+    // Present only to clear the route's required-fields check (GSTIN became
+    // mandatory in migration 070). It is never verified, and it does not need
+    // to be: every assertion below returns on the agreement or the pincode,
+    // both of which are checked before the GSTIN proof is looked up.
+    gst_number: "27ABCDE1234F1Z5",
     pan_number: "ABCDE1234F",
     pickup_address: {
       line1: "1 Test Street",
@@ -111,5 +126,21 @@ test.describe("seller apply API — agreement gate", () => {
     });
     expect(res.status()).toBe(409);
     expect(await res.json()).toMatchObject({ ok: false, reason: "agreement_outdated" });
+  });
+
+  // The pickup pincode becomes the seller's courier origin on approval, and
+  // sellers_pickup_pincode_check rejects a leading zero — so the application
+  // must too. Also returns before any write.
+  test("rejects a pickup pincode that is not a valid PIN", async ({ request }) => {
+    const res = await request.post("/api/seller/apply", {
+      data: {
+        ...body,
+        pickup_address: { ...body.pickup_address, pincode: "012345" },
+        agreement_accepted: true,
+        agreement_version: SELLER_AGREEMENT_VERSION
+      }
+    });
+    expect(res.status()).toBe(409);
+    expect(await res.json()).toMatchObject({ ok: false, reason: "invalid_pincode" });
   });
 });

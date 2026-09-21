@@ -20,14 +20,24 @@ import { SELLER_AGREEMENT_VERSION } from "../../lib/policies";
 
 const AGENT_CODE = "TK-AGENT1"; // agent@tweekart.test's referral code (from DB)
 
-function applicationBody(referral: string) {
+/**
+ * A GSTIN per persona, because gst_verifications is unique on the GSTIN: two
+ * logins cannot prove the same one, which is the point of the constraint.
+ * Characters 3–12 are the PAN the application declares, so the pair satisfies
+ * the PAN-inside-GSTIN rule without these tests having to think about it.
+ */
+const IDENTITY = {
+  customer: { gstin: "27ABCDE1234F1Z5", pan: "ABCDE1234F" },
+  agent: { gstin: "27ZZZZZ9999Z1Z5", pan: "ZZZZZ9999Z" }
+} as const;
+
+function applicationBody(referral: string, who: keyof typeof IDENTITY) {
   return {
     business_name: "E2E Referral Check",
     contact_phone: "9999999999",
     contact_email: "e2e-referral@tweekart.test",
-    // No GSTIN: it's optional, and leaving it out keeps the PAN-inside-GSTIN
-    // rule out of the way of what these tests are actually about.
-    pan_number: "ABCDE1234F",
+    gst_number: IDENTITY[who].gstin,
+    pan_number: IDENTITY[who].pan,
     pickup_address: {
       line1: "1 Test Street",
       city: "Mumbai",
@@ -41,8 +51,32 @@ function applicationBody(referral: string) {
   };
 }
 
-async function apply(request: APIRequestContext, referral: string) {
-  const res = await request.post("/api/seller/apply", { data: applicationBody(referral) });
+/**
+ * Prove the GSTIN through the mock GST provider.
+ *
+ * A real seller does this by switching on API access at gst.gov.in and keying
+ * the OTP the GST department texts them; locally there is no GSP contract and
+ * no live taxpayer, so lib/gst/providers/mock.ts stands in and accepts 123456.
+ * Required here because submitSellerApplication now refuses an unproven GSTIN
+ * — without it every assertion below would stop at `gst_not_verified` and
+ * never reach the referral check these tests are about.
+ *
+ * Idempotent: re-proving the same GSTIN refreshes the existing row, so the
+ * suite can be re-run without a cleanup step.
+ */
+async function verifyGstin(request: APIRequestContext, who: keyof typeof IDENTITY) {
+  const otp = await request.post("/api/seller/gst/otp", {
+    data: { gstin: IDENTITY[who].gstin, username: `e2e${who}user` }
+  });
+  expect(otp.status(), await otp.text()).toBe(200);
+
+  const verified = await request.post("/api/seller/gst/verify", { data: { otp: "123456" } });
+  expect(verified.status(), await verified.text()).toBe(200);
+}
+
+async function apply(request: APIRequestContext, referral: string, who: keyof typeof IDENTITY) {
+  await verifyGstin(request, who);
+  const res = await request.post("/api/seller/apply", { data: applicationBody(referral, who) });
   return { status: res.status(), body: await res.json() };
 }
 
@@ -68,7 +102,7 @@ test.describe("referral validation — customer applicant", () => {
   test("rejects an unknown referral code", async ({ page, request }) => {
     test.skip(await hasPendingApplication(page), CLEAN_SLATE);
 
-    const { status, body } = await apply(request, "TK-ZZZZZZ");
+    const { status, body } = await apply(request, "TK-ZZZZZZ", "customer");
     expect(status).toBe(409);
     expect(body).toMatchObject({ ok: false, reason: "referral_code_not_found" });
 
@@ -79,7 +113,7 @@ test.describe("referral validation — customer applicant", () => {
   test("accepts a valid referral code and creates the application", async ({ page, request }) => {
     test.skip(await hasPendingApplication(page), CLEAN_SLATE);
 
-    const { status, body } = await apply(request, AGENT_CODE);
+    const { status, body } = await apply(request, AGENT_CODE, "customer");
     expect(status).toBe(200);
     expect(body).toMatchObject({ ok: true });
 
@@ -94,7 +128,10 @@ test.describe("referral validation — agent applicant", () => {
   test("rejects the applicant's own referral code", async ({ page, request }) => {
     test.skip(await hasPendingApplication(page), CLEAN_SLATE);
 
-    const { status, body } = await apply(request, AGENT_CODE);
+    // The agent's own GSTIN, not the customer's — gst_verifications is unique
+    // on the GSTIN, so reusing the customer's would fail as `gstin_taken`
+    // before the self-referral check this test is about.
+    const { status, body } = await apply(request, AGENT_CODE, "agent");
     expect(status).toBe(409);
     expect(body).toMatchObject({ ok: false, reason: "referral_self_referral" });
   });

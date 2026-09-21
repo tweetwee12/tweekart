@@ -1,6 +1,7 @@
 import { requireSeller } from "@/features/seller/auth";
 import { getSellerAccount } from "@/features/seller/server";
 import { getSellerBusinessProfile } from "@/features/seller/profile";
+import { getGstVerification } from "@/features/seller/gst";
 import { BankAccountCard } from "@/features/seller/components/BankAccountCard";
 import { BusinessProfileCard } from "@/features/seller/components/BusinessProfileCard";
 
@@ -9,7 +10,11 @@ export const dynamic = "force-dynamic";
 export default async function SellerAccountPage() {
   const auth = await requireSeller();
   if (!auth.ok) return null;
-  const [acct, profile] = await Promise.all([getSellerAccount(auth.userId), getSellerBusinessProfile(auth.userId)]);
+  const [acct, profile, gstVerification] = await Promise.all([
+    getSellerAccount(auth.userId),
+    getSellerBusinessProfile(auth.userId),
+    getGstVerification(auth.userId)
+  ]);
 
   return (
     <div className="space-y-5">
@@ -21,7 +26,11 @@ export default async function SellerAccountPage() {
         </p>
       </header>
 
-      <BusinessProfileCard profile={profile} suspended={auth.suspended} />
+      <BusinessProfileCard
+        profile={profile}
+        suspended={auth.suspended}
+        gstVerified={gstVerification?.gstin ?? null}
+      />
 
       <section className="bg-white border border-ink-200 rounded-xl p-5">
         <h2 className="font-display font-extrabold text-base">Sign-in and status</h2>

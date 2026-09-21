@@ -15,6 +15,10 @@ const REASON_COPY: Record<string, string> = {
   invalid_phone: "Enter a 10-digit Indian mobile number.",
   invalid_pan: "Enter a valid PAN, e.g. ABCDE1234F.",
   invalid_gst: "Enter a valid 15-character GSTIN.",
+  gst_locked:
+    "Your GSTIN is verified with the GST department and can't be changed here. Contact support if your registration has genuinely changed.",
+  gst_locked_removal:
+    "Your GSTIN is verified with the GST department and can't be removed. Contact support if your registration has been cancelled.",
   pan_gst_mismatch: "The PAN inside this GSTIN doesn't match the PAN you entered.",
   no_changes: "Nothing has changed yet.",
   already_pending: "You already have a change awaiting verification.",
@@ -30,7 +34,21 @@ const REASON_COPY: Record<string, string> = {
  * therefore always answers two questions at once: what is live and verified
  * now, and what (if anything) is waiting on review.
  */
-export function BusinessProfileCard({ profile, suspended }: { profile: SellerProfile; suspended: boolean }) {
+export function BusinessProfileCard({
+  profile,
+  suspended,
+  gstVerified
+}: {
+  profile: SellerProfile;
+  suspended: boolean;
+  /**
+   * The GSTIN this account proved with the GST department, if any. It is the
+   * one field on this card that is not editable: see the lock in
+   * submitSellerProfileChange. Rendering it as locked rather than letting the
+   * edit bounce back keeps the refusal from looking like a bug.
+   */
+  gstVerified: string | null;
+}) {
   const router = useRouter();
   const { current, pending, lastDecided } = profile;
 
@@ -157,18 +175,27 @@ export function BusinessProfileCard({ profile, suspended }: { profile: SellerPro
               )}
             />
             <Field
-              label="GSTIN (optional)"
+              label={gstVerified ? "GSTIN (verified)" : "GSTIN (optional)"}
               error={gstError ?? (mismatch ? "PAN inside this GSTIN doesn't match the PAN above" : null)}
               render={p => (
                 <input
                   {...p}
                   value={gst}
                   onChange={e => setGst(e.target.value.toUpperCase().slice(0, 15))}
-                  className={`${input(!!gstError || mismatch)} font-mono`}
+                  // Locked once proved. The seller can still read it and copy
+                  // it; they just cannot queue a change an admin might approve.
+                  readOnly={!!gstVerified}
+                  className={`${input(!!gstError || mismatch)} font-mono ${gstVerified ? "bg-ink-100 text-ink-700" : ""}`}
                   placeholder="27ABCDE1234F1Z5"
                 />
               )}
             />
+            {gstVerified && (
+              <p className="text-[12px] text-ink-500 md:col-span-2 -mt-1">
+                Verified with the GST department, so it is fixed to this account. Contact support if your registration
+                has changed.
+              </p>
+            )}
           </div>
 
           {error && <p className="text-[13px] text-danger-700 font-semibold mt-3">{error}</p>}
@@ -200,7 +227,17 @@ export function BusinessProfileCard({ profile, suspended }: { profile: SellerPro
             <dt className="text-ink-500">Contact phone</dt>
             <dd style={{ fontVariantNumeric: "tabular-nums" }}>{current.contact_phone ?? "—"}</dd>
             <dt className="text-ink-500">GSTIN</dt>
-            <dd className="font-mono">{current.gst_number ?? "Unregistered"}</dd>
+            <dd className="font-mono flex items-center gap-1.5">
+              {current.gst_number ?? "Unregistered"}
+              {gstVerified && current.gst_number === gstVerified && (
+                <span
+                  className="inline-flex items-center gap-1 px-1.5 rounded-sm bg-success-50 text-success-700 text-[11px] font-bold font-ui"
+                  title="Confirmed with the GST department"
+                >
+                  <BadgeCheck size={12} strokeWidth={2.5} /> Verified
+                </span>
+              )}
+            </dd>
             <dt className="text-ink-500">PAN</dt>
             <dd className="font-mono">{current.pan_number ?? "—"}</dd>
           </dl>

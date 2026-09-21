@@ -3,19 +3,25 @@ import { cloneElement, isValidElement, useEffect, useId, useState } from "react"
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { SELLER_AGREEMENT_UPDATED, SELLER_AGREEMENT_VERSION } from "@/lib/policies";
+import { GstVerifyField, type GstVerificationSummary } from "@/components/GstVerifyField";
 
 const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 // PAN: AAAAA9999A. Kept in sync with PAN_RE in features/seller/server.ts,
 // which re-validates on submit.
 const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
 
-export function SellerApplyForm() {
+export function SellerApplyForm({ verification }: { verification: GstVerificationSummary | null }) {
   const router = useRouter();
+  // Verification is proof held against the ACCOUNT, not the form, so a GSTIN
+  // proved on an earlier visit arrives already verified and the field opens
+  // locked. `verified` only ever moves forward, never back: nothing in this
+  // form can un-prove a GSTIN.
+  const [verified, setVerified] = useState<GstVerificationSummary | null>(verification);
   const [draft, setDraft] = useState({
-    business_name: "",
+    business_name: verification?.legal_name ?? "",
     contact_phone: "",
     contact_email: "",
-    gst_number: "",
+    gst_number: verification?.gstin ?? "",
     pan_number: "",
     line1: "",
     city: "",
@@ -93,9 +99,11 @@ export function SellerApplyForm() {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.contact_email.trim())) next.contact_email = "Enter a valid email";
     const gst = draft.gst_number.trim().toUpperCase();
     const pan = draft.pan_number.trim().toUpperCase();
-    if (gst && !GSTIN_RE.test(gst)) {
-      next.gst_number = "Enter a valid 15-character GSTIN";
-    }
+    // GSTIN is now required AND has to be proved. The server re-checks both —
+    // this is only so they are not told about it after a round trip.
+    if (!gst) next.gst_number = "Required";
+    else if (!GSTIN_RE.test(gst)) next.gst_number = "Enter a valid 15-character GSTIN";
+    else if (verified?.gstin !== gst) next.gst_number = "Verify this GSTIN with the GST department to continue";
     if (!pan) next.pan_number = "Required";
     else if (!PAN_RE.test(pan)) next.pan_number = "Enter a valid 10-character PAN";
     else if (gst && GSTIN_RE.test(gst) && gst.slice(2, 12) !== pan) {
@@ -105,7 +113,8 @@ export function SellerApplyForm() {
     if (!draft.city.trim()) next.city = "Required";
     if (!draft.district.trim()) next.district = "Required";
     if (!draft.state.trim()) next.state = "Required";
-    if (!/^\d{6}$/.test(draft.pincode)) next.pincode = "6-digit pincode";
+    // Same rule as sellers_pickup_pincode_check: a PIN never starts with 0.
+    if (!/^[1-9][0-9]{5}$/.test(draft.pincode)) next.pincode = "Enter a valid 6-digit pincode";
     if (!draft.agreement_accepted) next.agreement_accepted = "Accept the seller agreement to continue";
     if (Object.keys(next).length > 0) {
       setErrors(next);
@@ -120,7 +129,7 @@ export function SellerApplyForm() {
         business_name: draft.business_name,
         contact_phone: draft.contact_phone,
         contact_email: draft.contact_email.trim(),
-        gst_number: gst ? gst : undefined,
+        gst_number: gst,
         pan_number: pan,
         pickup_address: {
           line1: draft.line1,
@@ -145,8 +154,24 @@ export function SellerApplyForm() {
         setErrors(e => ({ ...e, contact_email: "Enter a valid email" }));
         return;
       }
-      if (data.reason === "invalid_gst") {
+      if (data.reason === "invalid_gst" || data.reason === "gst_required") {
         setErrors(e => ({ ...e, gst_number: "Enter a valid 15-character GSTIN" }));
+        return;
+      }
+      // The proof did not survive to the server: a stale tab, or a GSTIN edited
+      // after verifying. Drop the verified state so the field unlocks and the
+      // Verify button comes back, rather than leaving them stuck on a form that
+      // looks complete.
+      if (data.reason === "gst_not_verified" || data.reason === "gst_verification_untrusted") {
+        setVerified(null);
+        setErrors(e => ({ ...e, gst_number: "Verify this GSTIN with the GST department to continue" }));
+        return;
+      }
+      if (data.reason === "gstin_taken") {
+        setErrors(e => ({
+          ...e,
+          gst_number: "This GSTIN is already registered to another seller account. Contact support if that isn't right."
+        }));
         return;
       }
       if (data.reason === "invalid_pan") {
@@ -155,6 +180,10 @@ export function SellerApplyForm() {
       }
       if (data.reason === "pan_gst_mismatch") {
         setErrors(e => ({ ...e, pan_number: "This PAN doesn't match the PAN inside the GSTIN" }));
+        return;
+      }
+      if (data.reason === "invalid_pincode") {
+        setErrors(e => ({ ...e, pincode: "Enter a valid 6-digit pincode" }));
         return;
       }
       if (data.reason === "agreement_not_accepted") {
@@ -191,15 +220,30 @@ export function SellerApplyForm() {
           className={input(!!errors.contact_email)}
         />
       </Field>
-      <Field label="GST number (optional)" error={errors.gst_number}>
-        <input
+      {/* Not wrapped in <Field>: the control is a composite (input + button +
+          its own status line), so it carries its own label and description. */}
+      <div className="col-span-2">
+        <GstVerifyField
           value={draft.gst_number}
-          onChange={e => set("gst_number", e.target.value.toUpperCase())}
-          maxLength={15}
-          placeholder="22AAAAA0000A1Z5"
-          className={input(!!errors.gst_number)}
+          onChange={v => set("gst_number", v)}
+          hasError={!!errors.gst_number}
+          verification={verified}
+          onVerified={v => {
+            setVerified(v);
+            setDraft(d => ({
+              ...d,
+              gst_number: v.gstin,
+              // The GST department's own record of the business name beats
+              // anything typed here, and matching it keeps invoices and the GST
+              // return describing the same entity. Only fills a blank field —
+              // a name they chose themselves stands.
+              business_name: d.business_name.trim() || v.legal_name || ""
+            }));
+            setErrors(e => ({ ...e, gst_number: "", business_name: "" }));
+          }}
         />
-      </Field>
+        {errors.gst_number && <p className="text-danger-700 text-xs mt-1 font-semibold">{errors.gst_number}</p>}
+      </div>
       <Field
         label="PAN number"
         error={errors.pan_number}

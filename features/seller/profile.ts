@@ -1,6 +1,7 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
 import { normalizeIndianPhone } from "@/lib/phone";
+import { getGstVerification } from "./gst";
 
 /**
  * Seller-editable business identity, and the admin verification queue it goes
@@ -154,6 +155,16 @@ export async function submitSellerProfileChange(userId: string, draft: SellerPro
   if (gst.length > 0 && !GSTIN_RE.test(gst)) return { ok: false, reason: "invalid_gst", field: "gst_number" };
   // A GSTIN embeds its holder's PAN at characters 3–12.
   if (gst.length > 0 && gst.slice(2, 12) !== pan) return { ok: false, reason: "pan_gst_mismatch", field: "gst_number" };
+
+  // The GSTIN lock (migration 070). Once GSTN has confirmed a seller controls a
+  // registration, that is the one they trade under: this queue cannot be used
+  // to swap in a second GSTIN, or to quietly drop the verified one, because an
+  // admin approving the request in good faith would overwrite proven identity
+  // with an unproven string. Everything else on the form still edits freely.
+  const verified = await getGstVerification(userId);
+  if (verified && gst !== verified.gstin) {
+    return { ok: false, reason: gst.length === 0 ? "gst_locked_removal" : "gst_locked", field: "gst_number" };
+  }
 
   const sb = await supabaseServer();
 

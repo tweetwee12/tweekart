@@ -3,6 +3,8 @@ import { TopNav } from "@/components/TopNav";
 import { Footer } from "@/components/Footer";
 import { CartProvider } from "@/features/cart/CartProvider";
 import { requireSeller } from "@/features/seller/auth";
+import { getAuthUserId } from "@/features/cart/server";
+import { getGstVerification } from "@/features/seller/gst";
 import { SellerApplyForm } from "./SellerApplyForm";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +17,12 @@ export default async function SellerApplyPage() {
   // "rejected_application" and "not_seller" both fall through to render the form
   // (rejected applicants re-apply from here — see app/seller/apply/rejected/page.tsx).
 
+  // A GSTIN verified on an earlier visit (or against a rejected application) is
+  // permanent proof, so the form starts with the field filled and locked rather
+  // than putting them through GSTN's OTP a second time.
+  const userId = await getAuthUserId();
+  const verification = userId ? await getGstVerification(userId) : null;
+
   return (
     <CartProvider isAuth={true}>
       <TopNav />
@@ -24,7 +32,20 @@ export default async function SellerApplyPage() {
           <p className="text-sm text-ink-600 mt-2">
             Tell us about the business. We review applications in 2–3 business days.
           </p>
-          <SellerApplyForm />
+          <SellerApplyForm
+            verification={
+              verification
+                ? {
+                    gstin: verification.gstin,
+                    legal_name: verification.legal_name,
+                    trade_name: verification.trade_name,
+                    principal_address: verification.principal_address,
+                    gstn_status: verification.gstn_status,
+                    verified_at: verification.verified_at
+                  }
+                : null
+            }
+          />
         </div>
       </main>
       <Footer />

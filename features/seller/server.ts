@@ -6,12 +6,20 @@ import { resolveBrandIdBySlug, generateProductCode, saveProductVariants } from "
 import { validateSellerReferralCode } from "@/features/agent/server";
 import { getSellerProfile } from "./auth";
 import { liveIdentity } from "./profile";
-import { LOW_STOCK_THRESHOLD, SELLER_PAGE_SIZE, validateTierLadder, listingStatusOf } from "./types";
+import { getGstVerification, isTrustworthyVerification } from "./gst";
+import { LOW_STOCK_THRESHOLD, SELLER_PAGE_SIZE, validateTierLadder, listingStatusOf, packageErrors, type PackageDraft } from "./types";
 import { sortTiers } from "@/features/b2b/pricing";
 import { MAX_VARIANT_GROUP_SIZE } from "@/lib/variant-group";
 import { SELLER_AGREEMENT_VERSION } from "@/lib/policies";
-import { toPackageNumber, type PackageSize } from "@/lib/shipping-package";
+import { PACKAGE_MISSING_FILTER, toPackageNumber, type PackageSize } from "@/lib/shipping-package";
 import { toWarrantyMonths } from "@/lib/warranty";
+import { isValidPincode } from "@/lib/pincode";
+import {
+  effectiveStatus,
+  getConsignment,
+  transitionConsignment,
+  type FulfilmentStatus
+} from "@/features/shipping/consignments";
 import type { PriceTier } from "@/features/b2b/types";
 import type {
   CatalogTemplate,
@@ -116,11 +124,45 @@ const SELLER_PRODUCT_SELECT = `
   id, slug, name, condition, price, mrp, stock, images, videos, sku, hsn_code,
   approval_status, visible, rejection_reason, submitted_at, rejected_at,
   variant_group_id, variant_label,
+  package_weight_kg, package_length_cm, package_width_cm, package_height_cm,
   category:categories(name)
 `;
 
-type ProductRow = SellerProduct & { category: { name: string } | null };
-const mapProduct = (p: ProductRow): SellerProduct => ({ ...p, category: p.category?.name ?? "" });
+type PackageCols = {
+  package_weight_kg: number | string | null;
+  package_length_cm: number | string | null;
+  package_width_cm: number | string | null;
+  package_height_cm: number | string | null;
+};
+
+type ProductRow = SellerProduct & PackageCols & { category: { name: string } | null };
+const mapProduct = ({
+  package_weight_kg,
+  package_length_cm,
+  package_width_cm,
+  package_height_cm,
+  ...p
+}: ProductRow): SellerProduct => ({
+  ...p,
+  category: p.category?.name ?? "",
+  package_missing: [package_weight_kg, package_length_cm, package_width_cm, package_height_cm].some(v => v == null)
+});
+
+/**
+ * How many of a seller's listings (live or awaiting review) have no package
+ * size — each one is charged the flat delivery fee and cannot be booked with
+ * Ekart until the seller adds it.
+ */
+export async function countProductsMissingPackage(sellerId: string): Promise<number> {
+  const sb = await supabaseServer();
+  const { count } = await sb
+    .from("products")
+    .select("id", { count: "exact", head: true })
+    .eq("seller_id", sellerId)
+    .neq("approval_status", "rejected")
+    .or(PACKAGE_MISSING_FILTER);
+  return count ?? 0;
+}
 
 // Full list (no pagination) — used by the /api/seller/products endpoint.
 export async function listSellerProducts(sellerId: string): Promise<SellerProduct[]> {
@@ -153,6 +195,7 @@ export async function listSellerProductsPage(
   if (filter.status && filter.status !== "all") query = query.eq("approval_status", filter.status);
   const term = filter.q?.trim();
   if (term) query = query.ilike("name", `%${term}%`);
+  if (filter.missingPackage) query = query.neq("approval_status", "rejected").or(PACKAGE_MISSING_FILTER);
 
   const { data, error, count } = await query
     .order("created_at", { ascending: false })
@@ -498,12 +541,17 @@ async function groupedSellerOrders(
   let query = sb
     .from("order_items")
     .select(`
-      id, qty, unit_price, line_total, name, variant_attributes,
+      id, qty, unit_price, line_total, name, variant_attributes, fulfilment_status,
       order:orders!inner(id, order_no, status, placed_at, address_snapshot)
     `)
     .eq("seller_id", sellerId);
 
-  if (filter.status && filter.status !== "all") query = query.eq("orders.status", filter.status);
+  // Status is this seller's parcel status (067), not the order's: another
+  // seller shipping their box does not ship this one.
+  if (filter.status && filter.status !== "all") {
+    query = query.eq("fulfilment_status", filter.status);
+    if (filter.status !== "cancelled") query = query.not("orders.status", "in", "(pending_payment,cancelled,rejected)");
+  }
   if (filter.from) query = query.gte("orders.placed_at", `${filter.from}T00:00:00`);
   if (filter.to) query = query.lte("orders.placed_at", `${filter.to}T23:59:59.999`);
 
@@ -519,6 +567,7 @@ async function groupedSellerOrders(
     line_total: number;
     name: string;
     variant_attributes: Record<string, string> | null;
+    fulfilment_status: string;
     order: {
       id: string;
       order_no: string;
@@ -530,7 +579,7 @@ async function groupedSellerOrders(
   const rows = (data ?? []) as unknown as Row[];
 
   // Group by order_id — multiple items from the same seller in one order
-  // collapse to a single row with nested items.
+  // collapse to a single row with nested items (one parcel).
   const groups = new Map<string, SellerOrder>();
   for (const r of rows) {
     const existing = groups.get(r.order.id);
@@ -549,7 +598,7 @@ async function groupedSellerOrders(
       groups.set(r.order.id, {
         order_id: r.order.id,
         order_no: r.order.order_no,
-        status: r.order.status,
+        status: effectiveStatus(r.order.status, r.fulfilment_status),
         buyer_city: r.order.address_snapshot?.city ?? "—",
         placed_at: r.order.placed_at,
         items: [line],
@@ -637,7 +686,7 @@ export async function getSellerOrderDetail(sellerId: string, orderId: string): P
   const { data, error } = await sb
     .from("order_items")
     .select(`
-      id, qty, unit_price, line_total, name, variant_attributes,
+      id, qty, unit_price, line_total, name, variant_attributes, fulfilment_status,
       order:orders!inner(id, order_no, status, placed_at, delivered_at, estimated_delivery_at, address_snapshot)
     `)
     .eq("seller_id", sellerId)
@@ -651,6 +700,7 @@ export async function getSellerOrderDetail(sellerId: string, orderId: string): P
     line_total: number;
     name: string;
     variant_attributes: Record<string, string> | null;
+    fulfilment_status: string;
     order: {
       id: string;
       order_no: string;
@@ -665,6 +715,8 @@ export async function getSellerOrderDetail(sellerId: string, orderId: string): P
   if (rows.length === 0) return null;
 
   const order = rows[0].order;
+  // This seller's parcel: its own status and delivery date (067).
+  const parcel = await getConsignment(orderId, sellerId);
   const items: SellerOrderItemLine[] = rows.map(r => ({
     id: r.id,
     product_name: r.name,
@@ -690,10 +742,10 @@ export async function getSellerOrderDetail(sellerId: string, orderId: string): P
   return {
     order_id: order.id,
     order_no: order.order_no,
-    status: order.status,
+    status: effectiveStatus(order.status, parcel?.status ?? rows[0].fulfilment_status),
     buyer_city: order.address_snapshot?.city ?? "—",
     placed_at: order.placed_at,
-    delivered_at: order.delivered_at,
+    delivered_at: parcel?.delivered_at ?? order.delivered_at,
     estimated_delivery_at: order.estimated_delivery_at,
     items,
     total_for_seller: items.reduce((s, i) => s + i.line_total, 0),
@@ -701,37 +753,14 @@ export async function getSellerOrderDetail(sellerId: string, orderId: string): P
   };
 }
 
-const ALLOWED_TRANSITIONS: Record<SellerOrderItem["status"], SellerOrderItem["status"][]> = {
-  placed: ["confirmed"],
-  confirmed: ["packed"],
-  packed: ["shipped"],
-  shipped: [],            // delivered is set by logistics, not seller
-  delivered: [],
-  cancelled: []
-};
-
+// A seller moves only their own parcel (067); the order's status follows in
+// the database once every seller's parcel has moved.
 export async function transitionOrderStatus(
   sellerId: string,
   orderId: string,
   next: SellerOrderItem["status"]
 ): Promise<{ ok: boolean; reason?: string }> {
-  const sb = await supabaseServer();
-  // Verify the order has at least one item belonging to this seller.
-  const { data: belongs } = await sb
-    .from("order_items")
-    .select("id")
-    .eq("order_id", orderId)
-    .eq("seller_id", sellerId)
-    .limit(1);
-  if (!belongs || belongs.length === 0) return { ok: false, reason: "not_your_order" };
-
-  const { data: order } = await sb.from("orders").select("status").eq("id", orderId).maybeSingle();
-  if (!order) return { ok: false, reason: "not_found" };
-  const allowed = ALLOWED_TRANSITIONS[order.status as SellerOrderItem["status"]] ?? [];
-  if (!allowed.includes(next)) return { ok: false, reason: "transition_blocked" };
-
-  await sb.from("orders").update({ status: next }).eq("id", orderId);
-  return { ok: true };
+  return transitionConsignment(sellerId, orderId, next as FulfilmentStatus);
 }
 
 // ----------- Returns -----------------------------------------------------
@@ -888,6 +917,73 @@ export async function updateSellerStock(
     .eq("seller_id", sellerId);
   if (error) return { ok: false, reason: error.message };
   return { ok: true, stock };
+}
+
+// Package-only write, for the same reason as the stock one: the box size and
+// weight are shipping data, not reviewable content, so adding them to a live
+// listing must not send it back to review and off the store. This is how the
+// listings that predate the package requirement get theirs.
+export async function updateSellerPackage(
+  sellerId: string,
+  productId: string,
+  draft: Partial<PackageDraft>
+): Promise<{ ok: true } | { ok: false; reason: string; errors?: Record<string, string> }> {
+  const errors = packageErrors(draft);
+  if (Object.keys(errors).length > 0) return { ok: false, reason: "invalid", errors };
+
+  const sb = await supabaseServer();
+  const { data: product } = await sb
+    .from("products")
+    .select("id")
+    .eq("id", productId)
+    .eq("seller_id", sellerId)
+    .maybeSingle();
+  if (!product) return { ok: false, reason: "not_found" };
+
+  const { error } = await sb
+    .from("products")
+    .update({
+      package_size: draft.package_size,
+      package_length_cm: draft.package_length_cm,
+      package_width_cm: draft.package_width_cm,
+      package_height_cm: draft.package_height_cm,
+      package_weight_kg: draft.package_weight_kg
+    })
+    .eq("id", productId)
+    .eq("seller_id", sellerId);
+  if (error) return { ok: false, reason: error.message };
+  return { ok: true };
+}
+
+/** A seller's listings (live or awaiting review) still missing a package size, for the quick-fix page. */
+export async function listProductsMissingPackage(
+  sellerId: string
+): Promise<Array<{ id: string; name: string; image: string | null; approval_status: string; visible: boolean; category: string }>> {
+  const sb = await supabaseServer();
+  const { data, error } = await sb
+    .from("products")
+    .select("id, name, images, approval_status, visible, category:categories(name)")
+    .eq("seller_id", sellerId)
+    .neq("approval_status", "rejected")
+    .or(PACKAGE_MISSING_FILTER)
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (error) throw error;
+  return ((data ?? []) as unknown as Array<{
+    id: string;
+    name: string;
+    images: string[] | null;
+    approval_status: string;
+    visible: boolean;
+    category: { name: string } | null;
+  }>).map(p => ({
+    id: p.id,
+    name: p.name,
+    image: p.images?.[0] ?? null,
+    approval_status: p.approval_status,
+    visible: p.visible,
+    category: p.category?.name ?? ""
+  }));
 }
 
 // ----------- B2B pricing tiers -------------------------------------------
@@ -1076,7 +1172,7 @@ export async function getSellerGrowthReport(
 
   const { data, error } = await sb
     .from("order_items")
-    .select("qty, line_total, net_to_seller, name, order:orders!inner(id, placed_at, status)")
+    .select("qty, line_total, net_to_seller, name, fulfilment_status, order:orders!inner(id, placed_at, status)")
     .eq("seller_id", sellerId)
     .gte("orders.placed_at", prevFrom.toISOString())
     .lte("orders.placed_at", toIso);
@@ -1087,6 +1183,7 @@ export async function getSellerGrowthReport(
     line_total: number;
     net_to_seller: number | null;
     name: string;
+    fulfilment_status: string;
     order: { id: string; placed_at: string; status: SellerOrderStatus } | { id: string; placed_at: string; status: SellerOrderStatus }[];
   };
   const rows = ((data ?? []) as unknown as Row[]).map(r => ({
@@ -1143,10 +1240,10 @@ export async function getSellerGrowthReport(
     .sort((a, b) => b.revenue - a.revenue)
     .slice(0, 8);
 
-  // Order-status breakdown, current window (status is per-order — dedup by
-  // order id before counting so a multi-line order isn't counted twice).
+  // Status breakdown of this seller's parcels, current window — one per order,
+  // so a multi-line order isn't counted twice.
   const statusByOrder = new Map<string, SellerOrderStatus>();
-  for (const r of current) statusByOrder.set(r.order.id, r.order.status);
+  for (const r of current) statusByOrder.set(r.order.id, effectiveStatus(r.order.status, r.fulfilment_status));
   const statusCounts = new Map<SellerOrderStatus, number>();
   for (const s of statusByOrder.values()) statusCounts.set(s, (statusCounts.get(s) ?? 0) + 1);
   const status_breakdown = [...statusCounts.entries()].map(([status, count]) => ({ status, count }));
@@ -1313,15 +1410,36 @@ export async function submitSellerApplication(
   }
 
   if (!EMAIL_RE.test(body.contact_email.trim())) return { ok: false, reason: "invalid_email" };
+
+  // GSTIN became required of every new seller in migration 070.
   const gst = body.gst_number?.trim().toUpperCase() ?? "";
-  if (gst.length > 0 && !GSTIN_RE.test(gst)) return { ok: false, reason: "invalid_gst" };
+  if (gst.length === 0) return { ok: false, reason: "gst_required" };
+  if (!GSTIN_RE.test(gst)) return { ok: false, reason: "invalid_gst" };
 
   const pan = body.pan_number?.trim().toUpperCase() ?? "";
   if (!PAN_RE.test(pan)) return { ok: false, reason: "invalid_pan" };
   // A GSTIN embeds its holder's PAN at characters 3-12, so the two must
   // describe the same entity. Catching the mismatch here beats discovering
   // it at payout time, when TDS is already filed against the wrong PAN.
-  if (gst.length > 0 && gst.slice(2, 12) !== pan) return { ok: false, reason: "pan_gst_mismatch" };
+  if (gst.slice(2, 12) !== pan) return { ok: false, reason: "pan_gst_mismatch" };
+
+  // The pickup pincode becomes sellers.pickup_pincode on approval, the origin
+  // every courier quote for this seller is made from (migration 064). Its check
+  // constraint rejects anything but a real PIN, so a bad one has to be caught
+  // here, where the applicant can still fix it.
+  const pickupPincode = String(body.pickup_address?.pincode ?? "").trim();
+  if (!isValidPincode(pickupPincode)) return { ok: false, reason: "invalid_pincode" };
+
+  // Everything above is a format check on what was sent. This one is not: a
+  // typed GSTIN counts for nothing until this account has proved it through
+  // GSTN's own OTP handshake, and the browser can send any 15 characters it
+  // likes. It sits after the cheap checks because it costs a database read,
+  // and an applicant with three other mistakes should hear about those first.
+  const verification = await getGstVerification(userId);
+  if (!verification || verification.gstin !== gst) return { ok: false, reason: "gst_not_verified" };
+  // A proof produced by the mock adapter must never open a real seller
+  // account; outside development it is treated as no proof at all.
+  if (!isTrustworthyVerification(verification)) return { ok: false, reason: "gst_verification_untrusted" };
 
   const sb = await supabaseServer();
   // Block double-submit while a pending app exists.
@@ -1349,9 +1467,12 @@ export async function submitSellerApplication(
     business_name: body.business_name,
     contact_phone: body.contact_phone,
     contact_email: body.contact_email.trim(),
-    gst_number: gst.length > 0 ? gst : null,
+    gst_number: gst,
+    // Stamped from the proof, so an admin reviewing this months later can tell
+    // a verified application from one that predates the rule.
+    gst_verified_at: verification.verified_at,
     pan_number: pan,
-    pickup_address: body.pickup_address,
+    pickup_address: { ...body.pickup_address, pincode: pickupPincode },
     reason: body.reason ?? null,
     referral_code: referral && referral.length > 0 ? referral : null,
     agreement_version: SELLER_AGREEMENT_VERSION,

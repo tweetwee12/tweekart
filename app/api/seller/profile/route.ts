@@ -30,6 +30,10 @@ export async function POST(req: Request) {
       "invalid_phone",
       "invalid_pan",
       "invalid_gst",
+      // The GSTIN lock (migration 070): a verified GSTIN cannot be changed or
+      // removed from here. The seller's route out is support, not this form.
+      "gst_locked",
+      "gst_locked_removal",
       "pan_gst_mismatch",
       "no_changes",
       "already_pending",
