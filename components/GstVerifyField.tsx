@@ -127,7 +127,12 @@ export function GstVerifyField({
 
 type Step = "intro" | "username" | "otp";
 
-function GstVerifyModal({
+/**
+ * Exported because an already-approved seller reaches this from their account
+ * page with a GSTIN already on record — there is no field for them to fill, so
+ * they get the modal on its own rather than through GstVerifyField.
+ */
+export function GstVerifyModal({
   gstin,
   onClose,
   onVerified

@@ -78,6 +78,56 @@ export async function getGstVerification(userId: string): Promise<GstVerificatio
   return (data as GstVerification | null) ?? null;
 }
 
+export type SellerGstStatus = {
+  /** The GSTIN this account proved with GSTN, or null if it never has. */
+  verified: string | null;
+  /** What the seller record says, proven or not. Null for a seller with none. */
+  recorded: string | null;
+  /** Business name GSTN gave at verification, for the "verified" confirmation. */
+  legal_name: string | null;
+  verified_at: string | null;
+};
+
+/**
+ * Whether an already-approved seller still owes us a GST verification.
+ *
+ * Sellers who signed up before migration 070 have a GSTIN nobody ever proved —
+ * it was typed into a form and eyeballed by an admin. The dashboard banner and
+ * the account page both need to know that, and neither needs the full profile
+ * (three queries), so this is the cheap version.
+ *
+ * `recorded` follows the same fallback as liveIdentity(): sellers.gst_number
+ * first, then the approved application, because migration 061's backfill leaves
+ * the column NULL for sellers who have never edited their details.
+ */
+export async function getSellerGstStatus(userId: string): Promise<SellerGstStatus> {
+  const sb = supabaseAdmin();
+  const [verification, { data: seller }, { data: app }] = await Promise.all([
+    getGstVerification(userId),
+    sb.from("sellers").select("gst_number").eq("user_id", userId).maybeSingle(),
+    sb
+      .from("seller_applications")
+      .select("gst_number")
+      .eq("user_id", userId)
+      .eq("status", "approved")
+      .order("reviewed_at", { ascending: false })
+      .limit(1)
+      .maybeSingle()
+  ]);
+
+  const recorded =
+    (seller as { gst_number?: string | null } | null)?.gst_number ??
+    (app as { gst_number?: string | null } | null)?.gst_number ??
+    null;
+
+  return {
+    verified: verification?.gstin ?? null,
+    recorded,
+    legal_name: verification?.legal_name ?? null,
+    verified_at: verification?.verified_at ?? null
+  };
+}
+
 /**
  * Has this exact GSTIN been proven by this user? The apply and profile paths
  * gate on this, so a seller cannot type one GSTIN into the verify modal and a

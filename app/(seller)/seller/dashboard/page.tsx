@@ -12,7 +12,9 @@ import {
 } from "lucide-react";
 import { requireSeller } from "@/features/seller/auth";
 import { countProductsMissingPackage, getDashboardSummary } from "@/features/seller/server";
+import { getSellerGstStatus } from "@/features/seller/gst";
 import { PackageSizeBanner } from "@/features/seller/components/PackageSizeBanner";
+import { GstVerificationBanner } from "@/features/seller/components/GstVerificationBanner";
 import { getSellerDashboardMetrics } from "@/features/seller/dashboard";
 import {
   DASHBOARD_RANGES,
@@ -42,10 +44,11 @@ export default async function SellerDashboard({
   const { range: rangeParam } = await searchParams;
   const range: DashboardRange = isDashboardRange(rangeParam) ? rangeParam : "7d";
 
-  const [summary, metrics, missingPackages] = await Promise.all([
+  const [summary, metrics, missingPackages, gstStatus] = await Promise.all([
     getDashboardSummary(auth.userId),
     getSellerDashboardMetrics(auth.userId, range),
-    countProductsMissingPackage(auth.userId)
+    countProductsMissingPackage(auth.userId),
+    getSellerGstStatus(auth.userId)
   ]);
   const previousLabel = `vs ${DASHBOARD_RANGE_PREVIOUS[range]}`;
   const needsAttention = summary.recent_rejections.length > 0 || summary.low_stock.length > 0;
@@ -81,6 +84,11 @@ export default async function SellerDashboard({
           </nav>
         }
       />
+
+      {/* Above the package banner: an unverified GSTIN is an identity gap on
+          the account itself, where a missing package size is a per-listing
+          fix. */}
+      <GstVerificationBanner status={gstStatus} />
 
       <PackageSizeBanner count={missingPackages} />
 

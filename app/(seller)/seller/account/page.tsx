@@ -1,19 +1,20 @@
 import { requireSeller } from "@/features/seller/auth";
 import { getSellerAccount } from "@/features/seller/server";
 import { getSellerBusinessProfile } from "@/features/seller/profile";
-import { getGstVerification } from "@/features/seller/gst";
+import { getSellerGstStatus } from "@/features/seller/gst";
 import { BankAccountCard } from "@/features/seller/components/BankAccountCard";
 import { BusinessProfileCard } from "@/features/seller/components/BusinessProfileCard";
+import { GstVerificationCard } from "@/features/seller/components/GstVerificationCard";
 
 export const dynamic = "force-dynamic";
 
 export default async function SellerAccountPage() {
   const auth = await requireSeller();
   if (!auth.ok) return null;
-  const [acct, profile, gstVerification] = await Promise.all([
+  const [acct, profile, gstStatus] = await Promise.all([
     getSellerAccount(auth.userId),
     getSellerBusinessProfile(auth.userId),
-    getGstVerification(auth.userId)
+    getSellerGstStatus(auth.userId)
   ]);
 
   return (
@@ -26,11 +27,12 @@ export default async function SellerAccountPage() {
         </p>
       </header>
 
-      <BusinessProfileCard
-        profile={profile}
-        suspended={auth.suspended}
-        gstVerified={gstVerification?.gstin ?? null}
-      />
+      {/* Above the profile card: until the GSTIN is proven, verifying it is the
+          one thing on this page that needs doing, and the profile card's GSTIN
+          field is the thing it unlocks/locks. */}
+      <GstVerificationCard status={gstStatus} />
+
+      <BusinessProfileCard profile={profile} suspended={auth.suspended} gstVerified={gstStatus.verified} />
 
       <section className="bg-white border border-ink-200 rounded-xl p-5">
         <h2 className="font-display font-extrabold text-base">Sign-in and status</h2>
