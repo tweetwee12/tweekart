@@ -5,6 +5,7 @@ import { Upload, X, Plus, Video as VideoIcon } from "lucide-react";
 import type { ProductDraft, ProductVariantDraft, SellerProduct, CatalogTemplate, VariationSource } from "../types";
 import { validateProductDraft } from "../types";
 import { VariantBuilder } from "./VariantBuilder";
+import { DeliveryEstimate } from "./DeliveryEstimate";
 import { ApparelSizeTabs } from "./ApparelSizeTabs";
 import { SearchableSelect } from "./SearchableSelect";
 import { imageUploadError } from "@/lib/upload-image-error";
@@ -122,9 +123,15 @@ type Props = {
   variationOf?: VariationSource;
   /** When provided, renders admin-only override toggles and sends them with PATCH. */
   adminFlags?: { cod_available: boolean; visible: boolean };
+  /**
+   * Where the package section asks for its delivery-charge estimate. Defaults
+   * to the seller route (the signed-in seller's pickup pincode); admin passes
+   * its own with the listing's seller. null hides the estimate.
+   */
+  estimateUrl?: string | null;
 };
 
-export function ProductForm({ existing, template, variationOf, createUrl, updateUrl, redirectTo, uploadUrl, submitLabel, helperText, adminFlags, brands, categories, taxonomy, allowNewBrand }: Props) {
+export function ProductForm({ existing, template, variationOf, createUrl, updateUrl, redirectTo, uploadUrl, submitLabel, helperText, adminFlags, brands, categories, taxonomy, allowNewBrand, estimateUrl = "/api/seller/shipping-estimate" }: Props) {
   const router = useRouter();
   const isResubmit = !!existing;
   // Add-variation mode. Only ever active for a brand-new listing.
@@ -1090,6 +1097,16 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
               height={Number(draft.package_height_cm) || 0}
               weight={Number(draft.package_weight_kg) || 0}
             />
+            {estimateUrl && (
+              <DeliveryEstimate
+                url={estimateUrl}
+                length={Number(draft.package_length_cm) || 0}
+                width={Number(draft.package_width_cm) || 0}
+                height={Number(draft.package_height_cm) || 0}
+                weight={Number(draft.package_weight_kg) || 0}
+                price={Number(draft.discount_price === "" ? draft.base_price : draft.discount_price) || 0}
+              />
+            )}
           </>
         ) : (
           <p className="col-span-2 text-[12px] text-ink-500 -mt-2">

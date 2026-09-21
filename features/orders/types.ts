@@ -73,4 +73,14 @@ export type CheckoutRevalidation = {
   // outcome (cart mode resolves the coupon silently from the stored cart code).
   items?: OrderItem[];
   coupon?: CouponResult;
+  /**
+   * Delivery is priced per seller's parcel at the courier's rate (067), which
+   * needs a delivery pincode. True when there is none yet: delivery_fee is 0
+   * only because it is still to be worked out, and must not be shown as free.
+   */
+  delivery_pending?: boolean;
+  /** How many parcels the order ships as — one per seller. */
+  delivery_parcels?: number;
+  /** When the last parcel should arrive, in days; null when unknown. */
+  delivery_eta_days?: number | null;
 };

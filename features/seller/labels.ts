@@ -4,6 +4,7 @@ import { computeTax } from "@/lib/pricing";
 import { variantSummary } from "@/lib/format";
 import { liveIdentity } from "./profile";
 import { listSellerOrdersFiltered } from "./server";
+import { effectiveStatus, parcelMoney } from "@/features/shipping/consignments";
 import type { OrderFilter, SellerOrderStatus } from "./types";
 
 /**
@@ -172,13 +173,14 @@ export async function getSellerShippingLabels(sellerId: string, req: LabelReques
     unit_price: number;
     line_total: number;
     variant_attributes: Record<string, string> | null;
+    fulfilment_status: string;
     order: OrderRow | OrderRow[];
   };
 
   const { data, error } = await sb
     .from("order_items")
     .select(`
-      id, order_id, product_id, name, qty, unit_price, line_total, variant_attributes,
+      id, order_id, product_id, name, qty, unit_price, line_total, variant_attributes, fulfilment_status,
       order:orders!inner(
         id, order_no, status, placed_at, payment_method,
         subtotal, discount, delivery_fee, address_snapshot
@@ -186,15 +188,18 @@ export async function getSellerShippingLabels(sellerId: string, req: LabelReques
     `)
     .eq("seller_id", sellerId)
     .in("order_id", orderIds)
-    .in("orders.status", LABELLABLE);
+    // This seller's parcel status (067); the order must be paid and live.
+    .in("fulfilment_status", LABELLABLE)
+    .not("orders.status", "in", "(pending_payment,cancelled,rejected)");
   if (error) throw error;
 
   const rows = (data ?? []) as unknown as ItemRow[];
   if (rows.length === 0) return { labels: [], pick_list: [], truncated };
 
-  const [catalog, origin] = await Promise.all([
+  const [catalog, origin, money] = await Promise.all([
     getCatalogDetails(rows.map(r => r.product_id)),
-    getSellerOrigin(sellerId)
+    getSellerOrigin(sellerId),
+    parcelMoney([...new Set(rows.map(r => r.order_id))], sellerId)
   ]);
 
   // Group this seller's lines by order — one label per order, however many of
@@ -225,14 +230,14 @@ export async function getSellerShippingLabels(sellerId: string, req: LabelReques
     });
 
     const subtotal = lines.reduce((s, l) => s + l.line_total, 0);
-    // Share of the order this parcel represents, by value. Clamped to 1 so a
-    // rounding artefact can never apportion more than the order actually charged.
     const orderSubtotal = order.subtotal > 0 ? order.subtotal : subtotal;
-    const share = orderSubtotal > 0 ? Math.min(1, subtotal / orderSubtotal) : 1;
     const apportioned = subtotal < orderSubtotal;
 
-    const discount = Math.round((order.discount ?? 0) * share);
-    const delivery_fee = Math.round((order.delivery_fee ?? 0) * share);
+    // This parcel's own delivery charge and its share of the discount — the
+    // same split the courier booking collects on (features/shipping/consignments.ts).
+    const parcel = money.get(order.id);
+    const discount = parcel?.discount ?? 0;
+    const delivery_fee = parcel?.delivery_fee ?? 0;
     const afterDiscount = Math.max(0, subtotal - discount);
     const tax = computeTax(afterDiscount);
     const total = afterDiscount + delivery_fee;
@@ -243,7 +248,7 @@ export async function getSellerShippingLabels(sellerId: string, req: LabelReques
       order_id: order.id,
       order_no: order.order_no,
       placed_at: order.placed_at,
-      status: order.status,
+      status: effectiveStatus(order.status, items[0]?.fulfilment_status),
       payment_method: order.payment_method,
       ship_to: {
         name: a?.name ?? null,
@@ -326,7 +331,11 @@ async function getCatalogDetails(productIds: Array<string | null>): Promise<Map<
 async function getSellerOrigin(sellerId: string): Promise<LabelOrigin> {
   const sb = await supabaseServer();
   const [{ data: seller }, { data: app }] = await Promise.all([
-    sb.from("sellers").select("business_name, seller_code, gst_number").eq("user_id", sellerId).maybeSingle(),
+    sb
+      .from("sellers")
+      .select("business_name, seller_code, gst_number, pickup_line1, pickup_city, pickup_state, pickup_pincode")
+      .eq("user_id", sellerId)
+      .maybeSingle(),
     sb
       .from("seller_applications")
       .select("gst_number, pickup_address")
@@ -336,14 +345,28 @@ async function getSellerOrigin(sellerId: string): Promise<LabelOrigin> {
       .maybeSingle()
   ]);
 
-  const pickup = (app?.pickup_address ?? null) as Record<string, string> | null;
+  const applied = (app?.pickup_address ?? null) as Record<string, string> | null;
+  const live = seller as {
+    seller_code?: string | null;
+    pickup_line1?: string | null;
+    pickup_city?: string | null;
+    pickup_state?: string | null;
+    pickup_pincode?: string | null;
+  } | null;
+  // The "from" address is the live pickup location (migration 064), the same
+  // origin the courier was quoted from, so the label and the quote can never
+  // name two different places. The application is only the fallback for a
+  // seller row that has none.
+  const pickup = live?.pickup_pincode
+    ? { line1: live.pickup_line1, city: live.pickup_city, state: live.pickup_state, pincode: live.pickup_pincode }
+    : applied;
   // Name and GSTIN come from the live seller record so an admin-verified change
   // (migration 061) reaches the next label printed, falling back to the
   // application for sellers who have never changed either.
   const identity = liveIdentity(seller, app);
   return {
     business_name: identity.business_name || "Seller",
-    seller_code: (seller as { seller_code?: string | null } | null)?.seller_code ?? null,
+    seller_code: live?.seller_code ?? null,
     gstin: identity.gst_number,
     line1: pickup?.line1 ?? null,
     city: pickup?.city ?? null,

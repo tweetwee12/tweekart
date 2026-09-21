@@ -8,10 +8,16 @@ import type { OrderItem, OrderTotals } from "@/features/orders/types";
 export function CheckoutOrderSummary({
   items,
   totals,
+  deliveryPending = false,
+  parcels = 0,
   className = ""
 }: {
   items: OrderItem[];
   totals: OrderTotals;
+  /** No address yet, so the courier charge is still to be worked out (067). */
+  deliveryPending?: boolean;
+  /** One parcel per seller; each is charged at its own courier rate. */
+  parcels?: number;
   className?: string;
 }) {
   // On mobile the summary is collapsible (total stays visible in the header);
@@ -76,11 +82,12 @@ export function CheckoutOrderSummary({
         <dl className="border-t border-ink-100 pt-3 flex flex-col gap-1.5 text-[13px]">
           <Row label="Subtotal" value={rupees(totals.subtotal)} />
           {totals.discount > 0 && <Row label="Discount" value={`−${rupees(totals.discount)}`} accent="success" />}
-          <Row label="GST (18%)" value={rupees(totals.tax)} />
+          {/* Prices include GST; shown for information, not added to the total. */}
+          <Row label="Incl. GST (18%)" value={rupees(totals.tax)} />
           <Row
-            label="Delivery"
-            value={totals.delivery_fee === 0 ? "FREE" : rupees(totals.delivery_fee)}
-            accent={totals.delivery_fee === 0 ? "success" : undefined}
+            label={parcels > 1 ? `Delivery · ${parcels} parcels` : "Delivery"}
+            value={deliveryPending ? "Added after address" : totals.delivery_fee === 0 ? "FREE" : rupees(totals.delivery_fee)}
+            accent={!deliveryPending && totals.delivery_fee === 0 ? "success" : undefined}
           />
         </dl>
         {/* Total row — desktop only; mobile shows it in the header above. */}

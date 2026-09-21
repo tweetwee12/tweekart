@@ -1,9 +1,10 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
+import { displayNameOf } from "@/lib/display-name";
 
 export type SellerAccess =
-  | { ok: true; userId: string; suspended: false; hasGoogleIdentity: boolean }
-  | { ok: true; userId: string; suspended: true; hasGoogleIdentity: boolean }      // logged in + role=seller but suspended — show banner, block writes
+  | { ok: true; userId: string; displayName: string; suspended: false; hasGoogleIdentity: boolean }
+  | { ok: true; userId: string; displayName: string; suspended: true; hasGoogleIdentity: boolean }      // logged in + role=seller but suspended — show banner, block writes
   | { ok: false; reason: "unauthenticated" | "not_seller" | "pending_application" | "rejected_application" };
 
 export async function requireSeller(): Promise<SellerAccess> {
@@ -38,7 +39,13 @@ export async function requireSeller(): Promise<SellerAccess> {
     return { ok: false, reason: "not_seller" };
   }
 
-  return { ok: true, userId, suspended: profile.status === "suspended", hasGoogleIdentity };
+  return {
+    ok: true,
+    userId,
+    displayName: displayNameOf(user, "Seller"),
+    suspended: profile.status === "suspended",
+    hasGoogleIdentity
+  };
 }
 
 export async function getSellerProfile(userId: string) {

@@ -1,5 +1,5 @@
 "use client";
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Tag, X } from "lucide-react";
@@ -48,58 +48,79 @@ function CheckoutInner() {
   // Buy-now coupon: `couponCode` is the submitted code, `couponDraft` the input text.
   const [couponCode, setCouponCode] = useState("");
   const [couponDraft, setCouponDraft] = useState("");
+  // Changing address or payment method re-prices delivery (COD costs more).
+  // Until the newest answer lands the total on screen is stale, so placing is
+  // held; and an older answer arriving late must not overwrite a newer one.
+  const [repricing, setRepricing] = useState(false);
+  const revalSeq = useRef(0);
 
   const refreshReval = useCallback(async () => {
-    if (isBuyNow) {
-      const revalRes = await fetch("/api/checkout/revalidate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          buy_now: { product_id: buyNowId, variant_id: buyNowVariantId, qty: buyNowQty },
-          coupon_code: couponCode || null
-        })
-      }).then(r => r.json() as Promise<CheckoutRevalidation>);
+    const seq = ++revalSeq.current;
+    const latest = () => seq === revalSeq.current;
+    setRepricing(true);
+    try {
+      if (isBuyNow) {
+        const revalRes = await fetch("/api/checkout/revalidate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            buy_now: { product_id: buyNowId, variant_id: buyNowVariantId, qty: buyNowQty },
+            coupon_code: couponCode || null,
+            address_id: addressId,
+            payment_method: payment
+          })
+        }).then(r => r.json() as Promise<CheckoutRevalidation>);
+        if (!latest()) return;
+        setReval(revalRes);
+        setItems(
+          (revalRes.items ?? []).map(i => ({
+            product_id: i.product_id,
+            name: i.name,
+            brand: i.brand ?? "",
+            condition: i.condition,
+            image: i.image,
+            unit_price: i.unit_price,
+            qty: i.qty,
+            line_total: i.line_total,
+            variant_attributes: i.variant_attributes ?? null
+          }))
+        );
+        if (!revalRes.cod_eligible && payment === "cod") setPayment("razorpay");
+        return;
+      }
+
+      const [revalRes, cartRes] = await Promise.all([
+        // Delivery is the courier's rate to this address, and COD changes it.
+        fetch("/api/checkout/revalidate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ address_id: addressId, payment_method: payment })
+        }).then(r => r.json() as Promise<CheckoutRevalidation>),
+        fetch("/api/cart").then(r => r.json())
+      ]);
+      if (!latest()) return;
       setReval(revalRes);
+      // Pull product names/images out of the cart for the right-rail summary.
       setItems(
-        (revalRes.items ?? []).map(i => ({
-          product_id: i.product_id,
-          name: i.name,
-          brand: i.brand ?? "",
-          condition: i.condition,
-          image: i.image,
-          unit_price: i.unit_price,
-          qty: i.qty,
-          line_total: i.line_total,
-          variant_attributes: i.variant_attributes ?? null
-        }))
+        (cartRes.lines ?? [])
+          .filter((l: { product?: unknown }) => !!l.product)
+          .map((l: { product_id: string; qty: number; line_total: number; product: { name: string; brand: string; condition: "new" | "refurbished"; image: string | null; price: number; variant_attributes?: Record<string, string> | null } }) => ({
+            product_id: l.product_id,
+            name: l.product.name,
+            brand: l.product.brand,
+            condition: l.product.condition,
+            image: l.product.image,
+            unit_price: l.product.price,
+            qty: l.qty,
+            line_total: l.line_total,
+            variant_attributes: l.product.variant_attributes ?? null
+          }))
       );
       if (!revalRes.cod_eligible && payment === "cod") setPayment("razorpay");
-      return;
+    } finally {
+      if (latest()) setRepricing(false);
     }
-
-    const [revalRes, cartRes] = await Promise.all([
-      fetch("/api/checkout/revalidate", { method: "POST" }).then(r => r.json() as Promise<CheckoutRevalidation>),
-      fetch("/api/cart").then(r => r.json())
-    ]);
-    setReval(revalRes);
-    // Pull product names/images out of the cart for the right-rail summary.
-    setItems(
-      (cartRes.lines ?? [])
-        .filter((l: { product?: unknown }) => !!l.product)
-        .map((l: { product_id: string; qty: number; line_total: number; product: { name: string; brand: string; condition: "new" | "refurbished"; image: string | null; price: number; variant_attributes?: Record<string, string> | null } }) => ({
-          product_id: l.product_id,
-          name: l.product.name,
-          brand: l.product.brand,
-          condition: l.product.condition,
-          image: l.product.image,
-          unit_price: l.product.price,
-          qty: l.qty,
-          line_total: l.line_total,
-          variant_attributes: l.product.variant_attributes ?? null
-        }))
-    );
-    if (!revalRes.cod_eligible && payment === "cod") setPayment("razorpay");
-  }, [isBuyNow, buyNowId, buyNowVariantId, buyNowQty, couponCode, payment]);
+  }, [isBuyNow, buyNowId, buyNowVariantId, buyNowQty, couponCode, payment, addressId]);
 
   useEffect(() => {
     void refreshReval();
@@ -342,6 +363,7 @@ function CheckoutInner() {
                 selectedId={addressId}
                 onSelect={setAddressId}
                 onContinue={() => setStep(3)}
+                items={items.map(i => ({ product_id: i.product_id, qty: i.qty }))}
               />
             )}
 
@@ -359,6 +381,7 @@ function CheckoutInner() {
                   codReason={reval?.cod_reason}
                   total={totals.total}
                   pending={pending}
+                  updating={repricing}
                   onBack={() => setStep(2)}
                   onPlace={placeOrder}
                 />
@@ -366,7 +389,13 @@ function CheckoutInner() {
             )}
           </div>
 
-          <CheckoutOrderSummary items={summaryItems} totals={totals} className="order-1 lg:order-2" />
+          <CheckoutOrderSummary
+            items={summaryItems}
+            totals={totals}
+            deliveryPending={reval?.delivery_pending ?? true}
+            parcels={reval?.delivery_parcels ?? 0}
+            className="order-1 lg:order-2"
+          />
         </div>
       </div>
     </main>

@@ -22,7 +22,15 @@ function defaultVariant(variants: ProductVariant[]): ProductVariant {
   return variants.find(v => v.stock > 0) ?? variants[0];
 }
 
-export function ProductPurchasePanel({ product: p, b2bStrip }: { product: Product; b2bStrip: ReactNode }) {
+export function ProductPurchasePanel({
+  product: p,
+  b2bStrip,
+  variationStrip
+}: {
+  product: Product;
+  b2bStrip: ReactNode;
+  variationStrip?: ReactNode;
+}) {
   const hasVariants = !!p.variants && p.variants.length > 0;
   const [selected, setSelected] = useState<ProductVariant | null>(
     hasVariants ? defaultVariant(p.variants!) : null
@@ -42,9 +50,16 @@ export function ProductPurchasePanel({ product: p, b2bStrip }: { product: Produc
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-[1.1fr_1fr] gap-5 md:gap-8">
-      {/* key remounts the gallery (resetting its internal slide index) whenever
-          the selected variant's own images take over. */}
-      <ProductGallery key={selected?.id ?? "base"} images={images} alt={p.name} isRefurb={p.condition === "refurbished"} />
+      {/* Gallery and the variation strip share one grid cell so the strip sits
+          directly under the carousel and above the title on mobile — the app
+          reference's order. As a bare grid child it would land in the second
+          column on desktop instead, between the gallery and the details. */}
+      <div>
+        {/* key remounts the gallery (resetting its internal slide index)
+            whenever the selected variant's own images take over. */}
+        <ProductGallery key={selected?.id ?? "base"} images={images} alt={p.name} isRefurb={p.condition === "refurbished"} />
+        {variationStrip}
+      </div>
 
       <div>
         <div className="text-xs font-bold text-ink-500 uppercase tracking-wider">{p.brand}</div>
@@ -69,11 +84,11 @@ export function ProductPurchasePanel({ product: p, b2bStrip }: { product: Produc
             </div>
           )}
 
-          <PincodeChecker />
+          <PincodeChecker productSlug={p.slug} />
 
           {hasVariants && (
             <div className="mt-4">
-              <VariantPicker variants={p.variants!} selected={selected!} onSelect={setSelected} />
+              <VariantPicker variants={p.variants!} selected={selected!} onSelect={setSelected} basePrice={p.price} />
             </div>
           )}
 
@@ -103,7 +118,9 @@ export function ProductPurchasePanel({ product: p, b2bStrip }: { product: Produc
             ...(warranty ? [{ Icon: CalendarCheck, t: warranty }] : []),
             { Icon: ShieldCheck, t: "Buyer protection" },
             { Icon: RotateCcw, t: `${RETURN_WINDOW_DAYS}-day replace` },
-            { Icon: Truck, t: "Free delivery" }
+            // Free only where the seller pays for it; otherwise the courier's
+            // rate is added at checkout (migration 067).
+            { Icon: Truck, t: p.free_delivery ? "Free delivery" : "Tracked delivery" }
           ].map(({ Icon, t }) => (
             <div key={t} className="flex gap-2 items-center px-3 py-2.5 border border-ink-200 rounded-md bg-white">
               <Icon size={18} strokeWidth={1.75} className="text-ink-600" />

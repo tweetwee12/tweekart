@@ -1,6 +1,5 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
-import { FREE_DELIVERY_THRESHOLD, DELIVERY_FEE } from "@/lib/pricing";
 import type { Cart, CartIssue, CartLine, Coupon, GuestLine } from "./types";
 
 type RawLine = { product_id: string; variant_id?: string | null; qty: number; price_at_add?: number | null };
@@ -50,7 +49,7 @@ export async function buildCart(rawLines: RawLine[], options: BuildCartOptions =
     return {
       lines: [],
       coupon: null,
-      summary: { subtotal: 0, savings: 0, discount: 0, delivery: 0, total: 0 },
+      summary: { subtotal: 0, savings: 0, discount: 0, delivery: 0, delivery_at_checkout: true, total: 0 },
       can_checkout: false
     };
   }
@@ -143,11 +142,10 @@ export async function buildCart(rawLines: RawLine[], options: BuildCartOptions =
   const coupon = options.resolveCoupon ? await options.resolveCoupon(subtotal) : options.coupon ?? null;
   const discount = coupon ? Math.min(coupon.discount, subtotal) : 0;
   const afterDiscount = Math.max(0, subtotal - discount);
-  const waivesDelivery = coupon?.waives_delivery ?? false;
-  const delivery = waivesDelivery || afterDiscount === 0 || afterDiscount >= FREE_DELIVERY_THRESHOLD
-    ? 0
-    : DELIVERY_FEE;
-  const total = afterDiscount + delivery;
+  // Delivery depends on the address (courier rate per seller's parcel, 067),
+  // which the cart does not have yet — checkout adds it.
+  const delivery = 0;
+  const total = afterDiscount;
 
   const can_checkout =
     lines.length > 0 && lines.every(l => !l.blocks_checkout);
@@ -155,7 +153,7 @@ export async function buildCart(rawLines: RawLine[], options: BuildCartOptions =
   return {
     lines,
     coupon,
-    summary: { subtotal, savings, discount, delivery, total },
+    summary: { subtotal, savings, discount, delivery, delivery_at_checkout: true, total },
     can_checkout
   };
 }

@@ -6,6 +6,13 @@ import { getSellerOrderDetail } from "@/features/seller/server";
 import { OrderStatusBadge } from "@/features/seller/components/StatusBadge";
 import { OrderTimeline } from "@/features/seller/components/OrderTimeline";
 import { OrderFulfillButton } from "@/features/seller/components/OrderFulfillButton";
+import { ShippingInfoCard } from "@/features/seller/components/ShippingInfoCard";
+import { ShipmentBookingCard } from "@/features/seller/components/ShipmentBookingCard";
+import { getOrderShippingQuote } from "@/features/shipping/server";
+import { getLiveShipment } from "@/features/shipping/booking";
+import { getOrderTracking } from "@/features/shipping/tracking";
+import { TrackingTimeline } from "@/features/shipping/components/TrackingTimeline";
+import { isEkartConfigured } from "@/lib/ekart";
 import { rupees, variantSummary } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -17,10 +24,16 @@ export default async function SellerOrderDetailPage({ params }: { params: Promis
   if (!auth.ok) return null;
 
   const { id } = await params;
+  // Tracking before the order: a stale parcel is refreshed from Ekart, which
+  // can move it on. Scoped to this seller's own parcel, so an order that is
+  // not theirs yields nothing here and a 404 below.
+  const [tracking] = await getOrderTracking(id, { sellerId: auth.userId, refresh: true });
   const order = await getSellerOrderDetail(auth.userId, id);
   if (!order) notFound();
 
   const hasOpenReturn = order.return_status !== "none" && order.return_status !== "rejected";
+  const courierManaged = isEkartConfigured();
+  const [shipping, booking] = await Promise.all([getOrderShippingQuote(id), getLiveShipment(id, auth.userId)]);
 
   return (
     <div className="space-y-5">
@@ -90,7 +103,7 @@ export default async function SellerOrderDetailPage({ params }: { params: Promis
           </table>
         </div>
 
-        {/* Right rail: timeline + action */}
+        {/* Right rail: progress, then the seller's next step, then the courier. */}
         <div className="space-y-4">
           <OrderTimeline order={order} />
           <div className="bg-white border border-ink-200 rounded-xl p-5">
@@ -100,16 +113,44 @@ export default async function SellerOrderDetailPage({ params }: { params: Promis
               status={order.status}
               returnStatus={order.return_status}
               suspended={auth.suspended}
+              courierManaged={courierManaged}
             />
             {order.status !== "cancelled" && (
               <Link
                 href={`/seller/orders/labels?ids=${order.order_id}`}
                 className="mt-3 h-10 w-full inline-flex items-center justify-center gap-1.5 rounded-md border border-ink-200 text-sm font-semibold text-ink-700 hover:bg-ink-100"
               >
-                <Printer size={16} strokeWidth={1.75} /> Shipping label
+                <Printer size={16} strokeWidth={1.75} /> {courierManaged ? "Packing slip" : "Shipping label"}
               </Link>
             )}
           </div>
+          <ShipmentBookingCard
+            orderId={order.order_id}
+            orderStatus={order.status}
+            booking={
+              booking && booking.status !== "cancelled"
+                ? {
+                    status: booking.status,
+                    awb_code: booking.awb_code,
+                    courier_name: booking.courier_name,
+                    pickup_scheduled_date: booking.pickup_scheduled_date,
+                    label_url: booking.label_url,
+                    last_error: booking.last_error,
+                    payment_mode: booking.payment_mode,
+                    collectable_amount: booking.collectable_amount
+                  }
+                : null
+            }
+            configured={courierManaged}
+            suspended={auth.suspended}
+          />
+          {tracking?.tracking_id && (
+            <div className="bg-white border border-ink-200 rounded-xl p-5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-ink-500 mb-3">Tracking</div>
+              <TrackingTimeline tracking={tracking} showEtd={order.status !== "delivered"} />
+            </div>
+          )}
+          <ShippingInfoCard result={shipping} sellerId={auth.userId} />
         </div>
       </div>
     </div>

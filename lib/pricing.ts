@@ -7,17 +7,16 @@
 // invoicing, never added on top. See the invoice page and order-detail
 // page for how this is surfaced.
 
-export const FREE_DELIVERY_THRESHOLD = 999;
-export const DELIVERY_FEE = 49;
+// Delivery (migration 067): the customer pays each seller's parcel at the
+// courier's rate, quoted per parcel by features/shipping/pricing.ts. There is
+// no free-delivery threshold. A parcel whose rate cannot be quoted is charged
+// FLAT_DELIVERY_FEE; order_delivery_parcels() in SQL caps a parcel's fee at
+// MAX_PARCEL_DELIVERY_FEE.
+export const FLAT_DELIVERY_FEE = 49;
+export const MAX_PARCEL_DELIVERY_FEE = 10000;
 export const COD_MAX = 30000;
 export const GST_RATE = 0.18;
 export const PENDING_ORDER_TTL_MIN = 15;
-
-export function computeDelivery(subtotalAfterDiscount: number, freeShipping = false): number {
-  if (freeShipping) return 0;
-  if (subtotalAfterDiscount <= 0 || subtotalAfterDiscount >= FREE_DELIVERY_THRESHOLD) return 0;
-  return DELIVERY_FEE;
-}
 
 // Extract the GST component from a tax-inclusive amount.
 // Example at 18%: 1180 → 180.

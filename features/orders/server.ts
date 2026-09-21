@@ -2,6 +2,10 @@ import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
 import { RETURN_WINDOW_DAYS } from "@/lib/policies";
 import { COMPANY } from "@/lib/company";
+import { trackingUrl } from "@/lib/shipment-tracking";
+import { effectiveStatus, listConsignments } from "@/features/shipping/consignments";
+import { listLiveShipments } from "@/features/shipping/booking";
+import { getOrderTracking, type ParcelTracking } from "@/features/shipping/tracking";
 
 /**
  * Slugs for products a customer can still open, keyed by product id.
@@ -135,6 +139,8 @@ export type UserOrder = {
   placed_at: string | null;
   created_at: string;
   items: UserOrderItem[];
+  /** The newest courier update on any of its parcels ("Out for Delivery"), once one is booked. */
+  latest_tracking: string | null;
 };
 
 export type UserOrderDetail = {
@@ -174,10 +180,32 @@ export type UserOrderDetail = {
     /** Set only while the listing is still open to customers — see getViewableProductSlugs. */
     slug: string | null;
   }>;
+  /**
+   * One per seller (migration 067): each ships separately, from its seller's
+   * own address, with its own status, delivery charge and tracking.
+   */
+  parcels: UserOrderParcel[];
   // UI-actionable flags
   can_cancel: boolean;
   return_status: "eligible" | "window_closed" | "already_requested" | "not_delivered";
   return_deadline_iso: string | null;
+};
+
+export type UserOrderParcel = {
+  seller_name: string;
+  status: string;
+  delivery_fee: number;
+  /** "seller" when the seller pays for this parcel's delivery. */
+  fee_source: string;
+  item_names: string[];
+  courier_name: string | null;
+  awb_code: string | null;
+  tracking_url: string | null;
+  tracking_status: string | null;
+  etd: string | null;
+  delivered_at: string | null;
+  /** The courier booking and its full tracking history, once booked. */
+  tracking: ParcelTracking | null;
 };
 
 export async function listUserOrders(userId: string, limit = 30): Promise<UserOrder[]> {
@@ -192,7 +220,25 @@ export async function listUserOrders(userId: string, limit = 30): Promise<UserOr
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) throw error;
-  return (data ?? []) as unknown as UserOrder[];
+  const orders = (data ?? []) as unknown as Array<Omit<UserOrder, "latest_tracking">>;
+  if (orders.length === 0) return [];
+
+  // One line of tracking per order for the list; the full history is on the order page.
+  const { data: bookings } = await sb
+    .from("order_shipments")
+    .select("order_id, tracking_status, tracking_updated_at")
+    .in(
+      "order_id",
+      orders.map(o => o.id)
+    )
+    .neq("status", "cancelled")
+    .not("tracking_status", "is", null)
+    .order("tracking_updated_at", { ascending: false });
+  const latest = new Map<string, string>();
+  for (const b of (bookings ?? []) as Array<{ order_id: string; tracking_status: string }>) {
+    if (!latest.has(b.order_id)) latest.set(b.order_id, b.tracking_status);
+  }
+  return orders.map(o => ({ ...o, latest_tracking: latest.get(o.id) ?? null }));
 }
 
 export async function countUserOrders(userId: string): Promise<number> {
@@ -217,11 +263,41 @@ export async function getUserOrderDetail(
     .maybeSingle();
   if (!row) return null;
 
-  const { data: items } = await sb
-    .from("order_items")
-    .select("product_id, name, brand, condition, image, unit_price, qty, line_total, variant_attributes")
-    .eq("order_id", orderId);
-  const itemRows = (items ?? []) as Array<Omit<UserOrderDetail["items"][number], "slug">>;
+  // Ownership checked above. A parcel whose tracking has gone quiet is asked
+  // about now, and that can move it (and so the order) on — read both after.
+  const tracking = await getOrderTracking(orderId, { refresh: true });
+  if (tracking.length > 0) {
+    const { data: fresh } = await sb.from("orders").select("status, delivered_at").eq("id", orderId).maybeSingle();
+    if (fresh) Object.assign(row, fresh);
+  }
+
+  const [{ data: items }, consignments, shipments] = await Promise.all([
+    sb
+      .from("order_items")
+      .select("product_id, name, brand, condition, image, unit_price, qty, line_total, variant_attributes, seller_id")
+      .eq("order_id", orderId),
+    listConsignments(orderId),
+    listLiveShipments(orderId)
+  ]);
+  const withSeller = (items ?? []) as Array<Omit<UserOrderDetail["items"][number], "slug"> & { seller_id: string | null }>;
+  const itemRows = withSeller.map(({ seller_id: _seller, ...rest }) => rest);
+  const parcels: UserOrderParcel[] = consignments.map(c => {
+    const booking = shipments.find(s => s.seller_id === c.seller_id && s.status !== "creating");
+    return {
+      seller_name: c.seller_name,
+      status: effectiveStatus(row.status as string, c.status),
+      delivery_fee: c.delivery_fee,
+      fee_source: c.fee_source,
+      item_names: withSeller.filter(i => i.seller_id === c.seller_id).map(i => i.name),
+      courier_name: booking?.courier_name ?? null,
+      awb_code: booking?.awb_code ?? null,
+      tracking_url: booking?.awb_code ? trackingUrl(booking.awb_code) : null,
+      tracking_status: booking?.tracking_status ?? null,
+      etd: booking?.etd ?? null,
+      delivered_at: c.delivered_at,
+      tracking: tracking.find(t => t.seller_id === c.seller_id && t.tracking_id) ?? null
+    };
+  });
   // Lets the page link each line back to the full product listing, where the
   // listing is still open. Snapshot fields stay the source of truth for what
   // was bought and what it cost.
@@ -268,6 +344,7 @@ export async function getUserOrderDetail(
     created_at: row.created_at,
     address_snapshot: row.address_snapshot,
     items: itemRows.map(it => ({ ...it, slug: slugById[it.product_id] ?? null })),
+    parcels,
     can_cancel,
     return_status,
     return_deadline_iso

@@ -17,6 +17,11 @@ type Row = {
   created_at: string;
   order_type: "b2c" | "b2b";
   sellers: string[];
+  // Cached courier quote (migration 063). Null when the order has not
+  // been quoted yet, or for B2B, which settles its own freight.
+  delivery_fee?: number | null;
+  shipping_cost?: number | null;
+  shipping_courier?: string | null;
 };
 
 const B2C_STATUSES = ["placed", "confirmed", "packed", "shipped", "delivered", "cancelled"] as const;
@@ -26,14 +31,25 @@ export function OrdersAdminTable({ rows }: { rows: Row[] }) {
   const router = useRouter();
   const [overrideTarget, setOverrideTarget] = useState<{ row: Row; next: string } | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   async function applyOverride(row: Row, next: string, reason: string) {
     setPendingId(row.id);
-    await fetch(`/api/admin/orders/${row.id}/status`, {
+    setNotice(null);
+    const res = await fetch(`/api/admin/orders/${row.id}/status`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ type: row.order_type, next, reason })
     });
+    const data = await res.json().catch(() => ({}));
+    // The order is cancelled either way; a courier booking Ekart would not
+    // cancel is left for someone to cancel by hand, so it must be said.
+    const failures = (data?.shipment_cancel_failures ?? []) as Array<{ message: string }>;
+    if (failures.length > 0) {
+      setNotice(
+        `${row.order_no} is cancelled, but ${failures.length === 1 ? "a courier booking" : `${failures.length} courier bookings`} could not be cancelled (${failures[0].message}). Cancel ${failures.length === 1 ? "it" : "them"} in the Ekart portal.`
+      );
+    }
     setPendingId(null);
     setOverrideTarget(null);
     router.refresh();
@@ -81,6 +97,11 @@ export function OrdersAdminTable({ rows }: { rows: Row[] }) {
 
   return (
     <>
+      {notice && (
+        <p className="mb-3 rounded-md border border-warning-500 bg-warning-50 px-3 py-2 text-[13px] font-semibold text-warning-700">
+          {notice}
+        </p>
+      )}
       {/* Mobile: stacked cards */}
       <DataCardList>
         {rows.length === 0 && (
@@ -114,6 +135,7 @@ export function OrdersAdminTable({ rows }: { rows: Row[] }) {
             <th className="text-left px-4 py-2.5">Status</th>
             <th className="text-left px-4 py-2.5">Payment</th>
             <th className="text-right px-4 py-2.5">Total</th>
+            <th className="text-right px-4 py-2.5">Shipping</th>
             <th className="text-left px-4 py-2.5">Placed</th>
             <th className="text-right px-4 py-2.5">Override</th>
           </tr>
@@ -121,7 +143,7 @@ export function OrdersAdminTable({ rows }: { rows: Row[] }) {
         <tbody className="divide-y divide-ink-100">
           {rows.length === 0 && (
             <tr>
-              <td colSpan={8} className="text-center py-6 text-sm text-ink-500">No orders.</td>
+              <td colSpan={9} className="text-center py-6 text-sm text-ink-500">No orders.</td>
             </tr>
           )}
           {rows.map(r => (
@@ -138,6 +160,7 @@ export function OrdersAdminTable({ rows }: { rows: Row[] }) {
                 <td className="px-4 py-3 text-right font-bold" style={{ fontVariantNumeric: "tabular-nums" }}>
                   {rupees(r.total)}
                 </td>
+                <td className="px-4 py-3 text-right">{shippingCell(r)}</td>
                 <td className="px-4 py-3 text-[12px] text-ink-600">
                   {r.placed_at ? new Date(r.placed_at).toLocaleDateString("en-IN") : "—"}
                 </td>
@@ -159,5 +182,35 @@ export function OrdersAdminTable({ rows }: { rows: Row[] }) {
         }}
       />
     </>
+  );
+}
+
+/**
+ * Courier cost for the row, with the margin against what the customer paid.
+ *
+ * Reads the CACHED quote (migration 063) and never calls the courier — the list
+ * renders up to sixty rows, and a round-trip each would make the page unusable
+ * and rate-limit the account. An unquoted order shows a dash; quoting happens
+ * when someone opens the order.
+ */
+function shippingCell(r: Row) {
+  if (r.order_type === "b2b") return <span className="text-ink-400 text-[12px]">—</span>;
+  if (r.shipping_cost == null) {
+    return (
+      <span className="text-ink-400 text-[12px]" title="Not quoted yet — open the order to quote it">
+        —
+      </span>
+    );
+  }
+  const charged = r.delivery_fee ?? 0;
+  const margin = charged - r.shipping_cost;
+  const losing = margin < 0;
+  return (
+    <div style={{ fontVariantNumeric: "tabular-nums" }}>
+      <div className="text-[13px] font-semibold text-ink-800">{rupees(r.shipping_cost)}</div>
+      <div className={`text-[11px] font-bold ${losing ? "text-danger-700" : "text-success-700"}`}>
+        {losing ? `− ${rupees(Math.abs(margin))}` : `+${rupees(margin)}`}
+      </div>
+    </div>
   );
 }

@@ -8,8 +8,22 @@ import { OrderStatusBadge } from "./StatusBadge";
 import { rupees, variantSummary } from "@/lib/format";
 import { DataCard, DataCardList, DataCardHeader, DataCardRow, DataCardActions } from "@/components/DataCard";
 
-const NEXT_BY_STATUS: Record<SellerOrderStatus, { next: SellerOrderStatus; label: string } | null> = {
-  placed: { next: "confirmed", label: "Confirm" },
+type Step = { next: SellerOrderStatus; label: string } | null;
+
+// Mirrors sellerTransitions() (features/shipping/consignments.ts). With Ekart
+// connected only accepting is manual here; "Ready to ship" opens the order,
+// where the Ekart booking, its label and any refusal are shown.
+const COURIER_MANAGED: Record<SellerOrderStatus, Step> = {
+  placed: { next: "confirmed", label: "Accept" },
+  confirmed: null,
+  packed: null,
+  shipped: null,
+  delivered: null,
+  cancelled: null
+};
+
+const MANUAL: Record<SellerOrderStatus, Step> = {
+  placed: { next: "confirmed", label: "Accept" },
   confirmed: { next: "packed", label: "Mark as packed" },
   packed: { next: "shipped", label: "Mark as shipped" },
   shipped: null,
@@ -26,8 +40,18 @@ const RETURN_COPY: Record<SellerReturnStatus, { label: string; tone: string } | 
   rejected:  { label: "Return rejected",  tone: "bg-ink-100 text-ink-700" }
 };
 
-export function OrdersTable({ items, suspended }: { items: SellerOrder[]; suspended: boolean }) {
+export function OrdersTable({
+  items,
+  suspended,
+  courierManaged = false
+}: {
+  items: SellerOrder[];
+  suspended: boolean;
+  /** Ekart is connected: past "accepted", the courier moves the parcel. */
+  courierManaged?: boolean;
+}) {
   const router = useRouter();
+  const NEXT_BY_STATUS = courierManaged ? COURIER_MANAGED : MANUAL;
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
@@ -100,9 +124,22 @@ export function OrdersTable({ items, suspended }: { items: SellerOrder[]; suspen
     );
   };
 
+  // Accepted, not yet booked: the next step is the Ekart booking on the order page.
+  const readyToShip = (o: SellerOrder) =>
+    courierManaged && o.status === "confirmed" && (o.return_status === "none" || o.return_status === "rejected") ? (
+      <Link
+        href={`/seller/orders/${o.order_id}`}
+        className="px-3 h-9 inline-flex items-center rounded-md bg-orange-500 text-white text-[13px] font-bold shadow-orange hover:bg-orange-600"
+      >
+        Ready to ship
+      </Link>
+    ) : null;
+
   const actionButton = (o: SellerOrder) => {
     const action = NEXT_BY_STATUS[o.status];
     const blockedByReturn = o.return_status !== "none" && o.return_status !== "rejected";
+    const ship = readyToShip(o);
+    if (ship) return ship;
     if (!action || blockedByReturn) return <span className="text-[12px] text-ink-500">—</span>;
     return (
       <button
@@ -121,9 +158,11 @@ export function OrdersTable({ items, suspended }: { items: SellerOrder[]; suspen
   return (
     <>
       {/* Bulk action bar. Sticky rather than fixed so it rides above the list
-          while the seller works down a long day's orders, ticking as they go. */}
+          while the seller works down a long day's orders, ticking as they go.
+          top-20 parks it just under the panel's 64px top bar, which is sticky
+          too — anything less and the bar slides behind it. */}
       {selectedIds.length > 0 && (
-        <div className="sticky top-2 z-20 flex flex-wrap items-center justify-between gap-3 bg-navy-800 text-white rounded-xl px-4 py-2.5 shadow-md">
+        <div className="sticky top-20 z-20 flex flex-wrap items-center justify-between gap-3 bg-navy-800 text-white rounded-xl px-4 py-2.5 shadow-md">
           <span className="text-[13px] font-semibold">
             {selectedIds.length} {selectedIds.length === 1 ? "order" : "orders"} selected
           </span>
@@ -289,7 +328,7 @@ export function OrdersTable({ items, suspended }: { items: SellerOrder[]; suspen
                   </td>
                   <td className="px-4 py-3 text-ink-700">{o.buyer_city}</td>
                   <td className="px-4 py-3 text-right">
-                    {action && !blockedByReturn ? (
+                    {readyToShip(o) ?? (action && !blockedByReturn ? (
                       <button
                         type="button"
                         disabled={suspended || isPending}
@@ -300,7 +339,7 @@ export function OrdersTable({ items, suspended }: { items: SellerOrder[]; suspen
                       </button>
                     ) : (
                       <span className="text-[12px] text-ink-500">—</span>
-                    )}
+                    ))}
                   </td>
                 </tr>
                 {isOpen && o.items.length > 1 && (

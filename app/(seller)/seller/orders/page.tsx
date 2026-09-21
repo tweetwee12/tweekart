@@ -6,6 +6,7 @@ import { OrdersTable } from "@/features/seller/components/OrdersTable";
 import { OrdersToolbar } from "@/features/seller/components/OrdersToolbar";
 import { Pagination } from "@/features/seller/components/Pagination";
 import type { SellerOrderStatus } from "@/features/seller/types";
+import { isEkartConfigured } from "@/lib/ekart";
 
 export const dynamic = "force-dynamic";
 
@@ -79,7 +80,7 @@ export default async function SellerOrdersPage({
         </div>
       ) : (
         <>
-          <OrdersTable items={result.rows} suspended={auth.suspended} />
+          <OrdersTable items={result.rows} suspended={auth.suspended} courierManaged={isEkartConfigured()} />
           <Pagination
             basePath="/seller/orders"
             params={params}

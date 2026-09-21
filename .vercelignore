@@ -1,0 +1,21 @@
+# `vercel deploy` uploads the working directory and does not read .gitignore.
+# Keep local secrets and test artefacts out of the deployment source.
+
+# Local build output. Vercel builds from source on its own machines, so this is
+# dead weight at best — and a local dev server or a half-finished `next build`
+# leaves it in a state that has no business being uploaded.
+.next
+
+# Database runner scripts and conn.json (database credentials)
+_dbtools
+
+# Local env files — production values live in Vercel's environment settings
+.env
+.env.*
+
+# Playwright: saved test-account sessions, reports, audit screenshots
+playwright/.auth
+playwright/mobile-audit
+playwright/.cache
+test-results
+playwright-report

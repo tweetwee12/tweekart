@@ -195,19 +195,15 @@ const PRINT_CSS = `
 @media print {
   @page { size: A4 portrait; margin: 10mm; }
 
-  /* The seller chrome is screen furniture — off the paper. These selectors reach
-     out into the (seller) layout and the root tab bar on purpose: this
-     stylesheet only exists while the label sheet is on screen, so it cannot
-     leak into any other page's print output. */
+  /* The panel rail and top bar are hidden globally (globals.css); what is left
+     here is the root tab bar and the sheet's own geometry. */
   body { background: #fff; }
-  nav[aria-label="Seller navigation"],
   nav[aria-label="Primary"] { display: none !important; }
-  main { min-height: 0 !important; background: #fff !important; }
-  main > div {
+  [data-panel-content] {
     display: block !important;
-    max-width: none !important;
+    min-height: 0 !important;
+    background: #fff !important;
     margin: 0 !important;
-    padding: 0 !important;
     gap: 0 !important;
   }
   .tk-label-sheet { margin: 0; padding: 0; }

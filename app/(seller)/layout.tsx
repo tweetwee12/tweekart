@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { requireSeller } from "@/features/seller/auth";
-import { SellerSidebar } from "@/features/seller/components/SellerSidebar";
+import { SellerPanel } from "@/features/seller/components/SellerPanel";
 import { SuspendedBanner } from "@/features/seller/components/SuspendedBanner";
 import { ClaimAccountBanner } from "@/features/seller/components/ClaimAccountBanner";
 
@@ -13,16 +13,20 @@ export default async function SellerLayout({ children }: { children: React.React
     if (auth.reason === "not_seller") redirect("/seller/apply");
   }
 
+  const banners = auth.ok && (auth.suspended || !auth.hasGoogleIdentity);
+
+  // SellerPanel owns the page chrome, including the <main> landmark.
   return (
-    <main className="min-h-screen bg-[var(--bg-page)]">
-      <div className="max-w-[1280px] mx-auto px-4 md:px-6 py-6 grid grid-cols-1 md:grid-cols-[240px_1fr] gap-6 items-start">
-        <SellerSidebar />
-        <div>
+    <SellerPanel user={{ name: auth.ok ? auth.displayName : "Seller", role: "Seller" }}>
+      {banners && (
+        // The banners sit above every seller page, so they carry their own
+        // bottom margin rather than relying on the page's own spacing stack.
+        <div className="space-y-3 mb-5 print:hidden">
           {auth.ok && auth.suspended && <SuspendedBanner />}
           {auth.ok && !auth.hasGoogleIdentity && <ClaimAccountBanner />}
-          {children}
         </div>
-      </div>
-    </main>
+      )}
+      {children}
+    </SellerPanel>
   );
 }

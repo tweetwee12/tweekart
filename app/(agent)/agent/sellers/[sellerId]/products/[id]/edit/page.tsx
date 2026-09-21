@@ -75,6 +75,7 @@ export default async function AgentEditReferredProductPage({
         brands={brands}
         categories={categories}
         taxonomy={taxonomy}
+        estimateUrl={null}
         existing={{
           id: product.id,
           slug: product.slug,

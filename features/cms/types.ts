@@ -91,6 +91,15 @@ export type B2BPromoBannerItem = {
 
 export type B2BPromoPayload = { banners: B2BPromoBannerItem[] };
 
+// The "show all products on the home page" switch. Stored as a config row in
+// cms_sections (surface 'home', kind 'home_mode') and never rendered as a
+// section — see features/cms/home-mode.ts for the whole contract.
+export type HomeModePayload = {
+  enabled: boolean;
+  title?: string;                     // heading above the feed
+  sort?: "relevance" | "newest";      // feed order
+};
+
 export type FooterColumn = {
   heading: string;
   links: Array<{ label: string; href: string }>;

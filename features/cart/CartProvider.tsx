@@ -15,7 +15,7 @@ import type { Cart } from "./types";
 const EMPTY_CART: Cart = {
   lines: [],
   coupon: null,
-  summary: { subtotal: 0, savings: 0, discount: 0, delivery: 0, total: 0 },
+  summary: { subtotal: 0, savings: 0, discount: 0, delivery: 0, delivery_at_checkout: true, total: 0 },
   can_checkout: false
 };
 

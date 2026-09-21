@@ -157,15 +157,16 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
             <span className="text-ink-900 font-semibold">{p.brand}</span>
           </nav>
 
+          {/* Variation siblings (migration 051) — separate listings, so these
+              are links to other pages. Handed to the panel rather than placed
+              after it so it renders under the gallery and above the title:
+              which variation you are looking at is the first decision, not
+              supporting detail like the product details table. */}
           <ProductPurchasePanel
             product={p}
             b2bStrip={hasVariants ? null : <B2BPriceStrip productId={p.id} productSlug={p.slug} />}
+            variationStrip={p.siblings?.length ? <SimilarProducts siblings={p.siblings} /> : null}
           />
-
-          {/* Variation siblings (migration 051) — separate listings, so these are
-              links to other pages. Sits directly under the purchase panel:
-              it is a buying decision, not supporting detail like specs. */}
-          {p.siblings?.length ? <SimilarProducts siblings={p.siblings} /> : null}
 
           {/* Description — the seller-authored copy. Rendered with
               whitespace-pre-line so the line breaks they typed in the seller
@@ -213,7 +214,7 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
           <section className="mt-10 mb-12">
             <h2 className="font-display font-extrabold text-xl mb-3">Delivery</h2>
             <div className="bg-white border border-ink-200 rounded-lg p-6 text-sm text-ink-600">
-              {p.free_delivery ? "Free delivery" : "Standard delivery charges apply"} ·{" "}
+              {p.free_delivery ? "Free delivery" : "Courier charges added at checkout"} ·{" "}
               {p.cod_available ? "COD available" : "Prepaid only"} ·{" "}
               {p.delivery_eta_days != null
                 ? `Arrives in ${p.delivery_eta_days} day${p.delivery_eta_days === 1 ? "" : "s"}`

@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { requireSeller } from "@/features/seller/auth";
-import { listSellerProductsPage } from "@/features/seller/server";
+import { countProductsMissingPackage, listSellerProductsPage } from "@/features/seller/server";
+import { PackageSizeBanner } from "@/features/seller/components/PackageSizeBanner";
 import { ProductsTable } from "@/features/seller/components/ProductsTable";
 import { ProductsToolbar } from "@/features/seller/components/ProductsToolbar";
 import { Pagination } from "@/features/seller/components/Pagination";
@@ -25,14 +26,19 @@ export default async function SellerProductsPage({
   const statusRaw = str("status");
   const status = (APPROVAL.has(statusRaw) ? statusRaw : "all") as SellerApprovalStatus | "all";
   const page = Math.max(1, Number(str("page")) || 1);
+  const missingPackage = str("package") === "missing";
 
-  const result = await listSellerProductsPage(auth.userId, { q, status, page });
+  const [result, missingCount] = await Promise.all([
+    listSellerProductsPage(auth.userId, { q, status, page, missingPackage }),
+    countProductsMissingPackage(auth.userId)
+  ]);
   const disabled = auth.suspended;
-  const hasFilters = q !== "" || status !== "all";
+  const hasFilters = q !== "" || status !== "all" || missingPackage;
 
   const params: Record<string, string> = {};
   if (q) params.q = q;
   if (status !== "all") params.status = status;
+  if (missingPackage) params.package = "missing";
 
   return (
     <div className="space-y-5">
@@ -49,7 +55,20 @@ export default async function SellerProductsPage({
         </Link>
       </div>
 
-      <ProductsToolbar />
+      <PackageSizeBanner count={missingCount} showLink={!missingPackage} />
+
+      {missingPackage ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-ink-700">
+          <span>
+            Showing products with <b>no package size</b>. Open each one, pick its box size and enter the packed weight.
+          </span>
+          <Link href="/seller/products" className="font-semibold text-orange-600 hover:text-orange-700">
+            Show all products
+          </Link>
+        </div>
+      ) : (
+        <ProductsToolbar />
+      )}
 
       {result.rows.length === 0 ? (
         <div className="bg-white border border-ink-200 rounded-xl p-8 text-center">

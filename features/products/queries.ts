@@ -7,6 +7,11 @@ import { MAX_VARIANT_GROUP_SIZE } from "@/lib/variant-group";
 
 export const PAGE_SIZE = 24;
 
+// Upper bound on a caller-supplied `pageSize`. Anyone can hit /api/products,
+// so the page size is clamped rather than trusted; 50 is what the homepage
+// all-products feed loads per scroll (ALL_PRODUCTS_PAGE_SIZE).
+export const MAX_PAGE_SIZE = 50;
+
 const SELECT = `
   id, slug, name, condition, price, mrp, stock, images, specs, processor,
   rating_avg, rating_count, review_count,
@@ -132,8 +137,12 @@ export async function listProducts(filters: ListingFilters): Promise<{ items: Pr
   if (filters.priceMin != null) q = q.gte("price", filters.priceMin);
   if (filters.priceMax != null) q = q.lte("price", filters.priceMax);
 
-  const page = Math.max(1, filters.page ?? 1);
-  const from = (page - 1) * PAGE_SIZE;
+  // Both come from a query string in the end (?page=, ?pageSize=), so they're
+  // clamped and NaN-guarded here rather than trusted — a non-numeric value
+  // would otherwise poison the .range() arithmetic.
+  const page = clampInt(filters.page, 1, 1, Number.MAX_SAFE_INTEGER);
+  const size = clampInt(filters.pageSize, PAGE_SIZE, 1, MAX_PAGE_SIZE);
+  const from = (page - 1) * size;
 
   // Relevance ranking for the default sort on a keyword search: a DB query can't
   // order by "how well does this match", so fetch the top-rated matches and
@@ -145,7 +154,7 @@ export async function listProducts(filters: ListingFilters): Promise<{ items: Pr
     const scored = ((data ?? []) as unknown as Row[])
       .map(mapRow)
       .sort((a, b) => relevance(b, qLower, tokens) - relevance(a, qLower, tokens) || b.rating_avg - a.rating_avg || b.review_count - a.review_count);
-    return { items: scored.slice(from, from + PAGE_SIZE), total: count ?? scored.length };
+    return { items: scored.slice(from, from + size), total: count ?? scored.length };
   }
 
   switch (filters.sort) {
@@ -166,11 +175,24 @@ export async function listProducts(filters: ListingFilters): Promise<{ items: Pr
       q = q.order("rating_avg", { ascending: false });
   }
 
-  q = q.range(from, from + PAGE_SIZE - 1);
+  // Stable tiebreaker. Every sort key above has duplicates (many products share
+  // a rating or a price), and Postgres gives no guaranteed order between equal
+  // rows — so without this, consecutive pages of the same listing can repeat a
+  // product or skip one. Matters most for the homepage all-products feed, which
+  // pages through the whole catalogue as the shopper scrolls.
+  q = q.order("id", { ascending: true });
+
+  q = q.range(from, from + size - 1);
 
   const { data, count, error } = await q;
   if (error) throw error;
   return { items: ((data ?? []) as unknown as Row[]).map(mapRow), total: count ?? 0 };
+}
+
+function clampInt(value: number | undefined, fallback: number, min: number, max: number): number {
+  const n = Math.floor(Number(value));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
 }
 
 // How many top-rated matches to pull for in-memory relevance re-ranking. ~10

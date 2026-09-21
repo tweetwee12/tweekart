@@ -34,6 +34,12 @@ export type SellerProduct = {
   // which is most of them.
   variant_group_id: string | null;
   variant_label: string | null;
+  /**
+   * No package size and weight stated: checkout can only charge the flat
+   * fee and Ekart cannot be booked. Every listing needs one (the form has
+   * required it since mid-September; older listings may predate that).
+   */
+  package_missing?: boolean;
 };
 
 export type DashboardSummary = {
@@ -188,6 +194,8 @@ export type ProductFilter = {
   q?: string; // case-insensitive name match
   status?: SellerApprovalStatus | "all";
   page?: number;
+  /** Only listings with no package size/weight stated. */
+  missingPackage?: boolean;
 };
 
 export type OrderFilter = {
@@ -521,6 +529,34 @@ export type CatalogTemplate = {
   is_catalog_template: boolean;
 };
 
+export type PackageDraft = Pick<
+  ProductDraft,
+  "package_size" | "package_length_cm" | "package_width_cm" | "package_height_cm" | "package_weight_kg"
+>;
+
+/** The four package fields' problems, by field; empty when they are all good. */
+export function packageErrors(d: Partial<PackageDraft>): Record<string, string> {
+  const errors: Record<string, string> = {};
+  if (!isPackageSize(d.package_size)) {
+    errors.package_size = "Pick the package size you will ship in";
+  }
+  for (const [key, label] of [
+    ["package_length_cm", "Length"],
+    ["package_width_cm", "Width"],
+    ["package_height_cm", "Height"]
+  ] as const) {
+    const cm = d[key];
+    if (typeof cm !== "number" || !Number.isFinite(cm) || cm < MIN_PACKAGE_CM || cm > MAX_PACKAGE_CM) {
+      errors[key] = `${label} must be between ${MIN_PACKAGE_CM} and ${MAX_PACKAGE_CM} cm`;
+    }
+  }
+  const weightKg = d.package_weight_kg;
+  if (typeof weightKg !== "number" || !Number.isFinite(weightKg) || weightKg < MIN_PACKAGE_KG || weightKg > MAX_PACKAGE_KG) {
+    errors.package_weight_kg = `Enter a weight between ${MIN_PACKAGE_KG} and ${MAX_PACKAGE_KG} kg`;
+  }
+  return errors;
+}
+
 export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; value: ProductDraft } | { ok: false; errors: Record<string, string> } {
   const errors: Record<string, string> = {};
   if (!d.name?.trim()) errors.name = "Required";
@@ -558,23 +594,7 @@ export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; valu
   // cannot be shipped — and a listing that can't ship has no business being
   // approved. The form pre-fills the dimensions from the chosen size, so this
   // costs the seller one tap plus the weight.
-  if (!isPackageSize(d.package_size)) {
-    errors.package_size = "Pick the package size you will ship in";
-  }
-  for (const [key, label] of [
-    ["package_length_cm", "Length"],
-    ["package_width_cm", "Width"],
-    ["package_height_cm", "Height"]
-  ] as const) {
-    const cm = d[key];
-    if (typeof cm !== "number" || !Number.isFinite(cm) || cm < MIN_PACKAGE_CM || cm > MAX_PACKAGE_CM) {
-      errors[key] = `${label} must be between ${MIN_PACKAGE_CM} and ${MAX_PACKAGE_CM} cm`;
-    }
-  }
-  const weightKg = d.package_weight_kg;
-  if (typeof weightKg !== "number" || !Number.isFinite(weightKg) || weightKg < MIN_PACKAGE_KG || weightKg > MAX_PACKAGE_KG) {
-    errors.package_weight_kg = `Enter a weight between ${MIN_PACKAGE_KG} and ${MAX_PACKAGE_KG} kg`;
-  }
+  Object.assign(errors, packageErrors(d));
 
   // Warranty (migration 058). Only the range is checked: whether the question
   // is asked at all depends on the category's PARENT, which this validator

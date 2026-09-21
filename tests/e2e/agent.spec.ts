@@ -3,9 +3,11 @@ import { storageStatePath } from "./helpers/auth";
 
 test.use({ storageState: storageStatePath("agent") });
 
+// The referred-sellers list lives at /agent/sellers; there has never been an
+// /agent/referrals page, which this list asserted until 2026-09-17.
 const PAGES = [
   "/agent/dashboard",
-  "/agent/referrals",
+  "/agent/sellers",
   "/agent/earnings",
   "/agent/withdrawals",
   "/agent/account"

@@ -25,7 +25,7 @@ export async function listAdminOrders(opts: { status?: string; type?: "b2c" | "b
   const b2cPromise = type === "b2b" ? Promise.resolve({ data: [] as Array<Record<string, unknown>> }) :
     sb
       .from("orders")
-      .select("id, order_no, status, payment_status, payment_method, total, placed_at, created_at, user_id")
+      .select("id, order_no, status, payment_status, payment_method, total, placed_at, created_at, user_id, delivery_fee, shipping_cost, shipping_courier")
       .order("created_at", { ascending: false })
       .limit(60)
       .then(async res => {

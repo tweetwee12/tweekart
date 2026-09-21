@@ -1,0 +1,217 @@
+"use client";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { AlertTriangle, Download, PackageCheck, Truck } from "lucide-react";
+import { rupees } from "@/lib/format";
+import type { SellerOrderStatus } from "../types";
+
+const tnum = { fontVariantNumeric: "tabular-nums" as const };
+
+export type BookingView = {
+  status: "creating" | "created" | "awb_assigned" | "pickup_scheduled";
+  awb_code: string | null;
+  courier_name: string | null;
+  pickup_scheduled_date: string | null;
+  label_url: string | null;
+  last_error: string | null;
+  payment_mode: "COD" | "Prepaid";
+  collectable_amount: number;
+};
+
+/**
+ * "Ready to ship": book Ekart for THIS seller's consignment, from their own
+ * pickup address. Booking marks the parcel packed; from then on Ekart's
+ * tracking, not the seller, moves it to shipped and delivered.
+ *
+ * Booking is resumable (features/shipping/booking.ts): when a step fails the
+ * card shows Ekart's reason and the same button carries on from where it
+ * stopped, so a retry never books a second courier.
+ */
+export function ShipmentBookingCard({
+  orderId,
+  orderStatus,
+  booking,
+  configured,
+  suspended
+}: {
+  orderId: string;
+  orderStatus: SellerOrderStatus;
+  booking: BookingView | null;
+  configured: boolean;
+  suspended: boolean;
+}) {
+  const router = useRouter();
+  const [pending, setPending] = useState<"book" | "cancel" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+
+  const collected = orderStatus === "shipped" || orderStatus === "delivered";
+
+  async function call(method: "POST" | "DELETE") {
+    setPending(method === "POST" ? "book" : "cancel");
+    setError(null);
+    const res = await fetch(`/api/seller/orders/${orderId}/shipment`, { method });
+    const data = await res.json().catch(() => ({ ok: false }));
+    setPending(null);
+    setConfirmCancel(false);
+    if (!data.ok) setError(data.message ?? "Something went wrong. Try again.");
+    router.refresh();
+  }
+
+  if (!configured && !booking) {
+    return (
+      <Shell>
+        <p className="text-[13px] text-ink-500">Courier booking isn&apos;t set up yet.</p>
+      </Shell>
+    );
+  }
+
+  if (!booking) {
+    const canBook = orderStatus === "confirmed" || orderStatus === "packed";
+    return (
+      <Shell>
+        {canBook ? (
+          <>
+            <p className="text-[13px] text-ink-600 leading-snug">
+              Packed and ready? Ekart will collect it from your pickup address. You&apos;ll get the tracking number
+              and the label to stick on the box, and the order tracks itself from here.
+            </p>
+            <button
+              type="button"
+              disabled={suspended || pending !== null}
+              onClick={() => call("POST")}
+              className="mt-3 h-11 w-full px-4 inline-flex items-center justify-center gap-1.5 rounded-md bg-orange-500 text-white text-sm font-bold shadow-orange disabled:opacity-50 disabled:cursor-not-allowed hover:bg-orange-600"
+            >
+              <Truck size={16} strokeWidth={1.75} />
+              {pending === "book" ? "Booking Ekart pickup…" : "Ready to ship"}
+            </button>
+          </>
+        ) : (
+          <p className="text-[13px] text-ink-500">
+            {orderStatus === "placed"
+              ? "Accept the order first. Then, once it is packed, press “Ready to ship”."
+              : "No courier was booked for this order through Tweekart."}
+          </p>
+        )}
+        {error && <ErrorLine text={error} />}
+      </Shell>
+    );
+  }
+
+  const done = booking.status === "pickup_scheduled";
+  // A 'creating' booking is retryable too: the server tells a live one apart
+  // from one whose request died, and only resumes the latter.
+  const stuck = !done;
+
+  return (
+    <Shell>
+      {done ? (
+        <div className="flex items-center gap-1.5 text-[13px] font-semibold text-success-700">
+          <PackageCheck size={15} strokeWidth={1.75} /> Pickup booked
+        </div>
+      ) : booking.status === "creating" ? (
+        <p className="text-[13px] text-ink-600">Booking in progress…</p>
+      ) : (
+        <p className="text-[13px] font-semibold text-warning-700">Booking not finished</p>
+      )}
+
+      <dl className="mt-3 space-y-1 text-[12px]">
+        {booking.courier_name && <Line label="Courier" value={booking.courier_name} />}
+        {booking.awb_code && <Line label="Tracking ID" value={booking.awb_code} mono />}
+        {booking.pickup_scheduled_date && <Line label="Pickup" value={booking.pickup_scheduled_date} />}
+        <Line
+          label={booking.payment_mode === "COD" ? "Courier collects" : "Payment"}
+          value={booking.payment_mode === "COD" ? rupees(booking.collectable_amount) : "Prepaid"}
+        />
+      </dl>
+
+      {booking.last_error && <ErrorLine text={booking.last_error} />}
+
+      {booking.label_url ? (
+        <a
+          href={booking.label_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-3 h-11 w-full inline-flex items-center justify-center gap-1.5 rounded-md bg-orange-500 text-white text-sm font-bold shadow-orange hover:bg-orange-600"
+        >
+          <Download size={16} strokeWidth={1.75} /> Download Ekart label
+        </a>
+      ) : (
+        (stuck || done) && (
+          <button
+            type="button"
+            disabled={suspended || pending !== null}
+            onClick={() => call("POST")}
+            className="mt-3 h-11 w-full inline-flex items-center justify-center rounded-md bg-orange-500 text-white text-sm font-bold shadow-orange disabled:opacity-50 disabled:cursor-not-allowed hover:bg-orange-600"
+          >
+            {pending === "book" ? "Retrying…" : done ? "Get courier label" : "Retry booking"}
+          </button>
+        )
+      )}
+
+      {!collected &&
+        (confirmCancel ? (
+          <div className="mt-2 flex gap-2">
+            <button
+              type="button"
+              disabled={pending !== null}
+              onClick={() => call("DELETE")}
+              className="flex-1 h-10 rounded-md border border-danger-500 text-danger-700 text-[13px] font-bold disabled:opacity-50 hover:bg-danger-50"
+            >
+              {pending === "cancel" ? "Cancelling…" : "Yes, cancel pickup"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmCancel(false)}
+              className="flex-1 h-10 rounded-md border border-ink-200 text-[13px] font-semibold text-ink-700 hover:bg-ink-100"
+            >
+              Keep it
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={suspended || pending !== null}
+            onClick={() => setConfirmCancel(true)}
+            className="mt-2 h-10 w-full rounded-md border border-ink-200 text-[13px] font-semibold text-ink-700 disabled:opacity-50 hover:bg-ink-100"
+          >
+            Cancel pickup
+          </button>
+        ))}
+
+      {/* A failed step is already on screen as last_error after the refresh. */}
+      {error && error !== booking.last_error && <ErrorLine text={error} />}
+    </Shell>
+  );
+}
+
+function Shell({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="bg-white border border-ink-200 rounded-xl p-5">
+      <div className="text-[11px] font-bold uppercase tracking-wider text-ink-500 mb-3 flex items-center gap-1.5">
+        <Truck size={13} strokeWidth={1.75} className="text-ink-400" /> Ekart pickup
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function ErrorLine({ text }: { text: string }) {
+  return (
+    <p className="mt-2.5 flex items-start gap-1.5 text-[12px] font-semibold text-danger-700 leading-snug">
+      <AlertTriangle size={13} strokeWidth={2} className="shrink-0 mt-0.5" />
+      <span>{text}</span>
+    </p>
+  );
+}
+
+function Line({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
+  return (
+    <div className="flex justify-between gap-3">
+      <dt className="text-ink-500 shrink-0">{label}</dt>
+      <dd className={`text-ink-700 text-right ${mono ? "font-mono" : ""}`} style={tnum}>
+        {value}
+      </dd>
+    </div>
+  );
+}

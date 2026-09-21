@@ -194,7 +194,7 @@ function LoginForm() {
           <ul className="mt-7 space-y-4">
             {[
               { Icon: BadgeCheck, text: "Tested and certified, with warranty." },
-              { Icon: Truck, text: "Free delivery and easy 7-day returns." },
+              { Icon: Truck, text: "Tracked delivery and easy 7-day returns." },
               { Icon: ShieldCheck, text: "Secure checkout — Razorpay or cash on delivery." }
             ].map(({ Icon, text }) => (
               <li key={text} className="flex items-center gap-3">

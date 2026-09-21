@@ -1,20 +1,27 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Pause, Play } from "lucide-react";
+import { MapPin, Pause, Play } from "lucide-react";
 import { RejectionDialog } from "./RejectionDialog";
+import { PickupAddressDialog } from "./PickupAddressDialog";
 import { DataCard, DataCardList, DataCardHeader, DataCardActions } from "@/components/DataCard";
 
 type Row = {
   user_id: string;
   business_name: string;
   commission_pct: number;
+  pickup_line1: string | null;
+  pickup_city: string | null;
+  pickup_state: string | null;
+  pickup_pincode: string | null;
+  ekart_pickup_alias: string | null;
   profile: { status: "active" | "suspended" } | null;
 };
 
 export function SellersTable({ sellers }: { sellers: Row[] }) {
   const router = useRouter();
   const [suspendTarget, setSuspendTarget] = useState<Row | null>(null);
+  const [pickupTarget, setPickupTarget] = useState<Row | null>(null);
 
   async function toggleSuspend(userId: string, suspend: boolean, reason?: string) {
     await fetch(`/api/admin/sellers/${userId}/suspend`, {
@@ -32,6 +39,28 @@ export function SellersTable({ sellers }: { sellers: Row[] }) {
     }`}>
       {suspended ? "Suspended" : "Active"}
     </span>
+  );
+
+  // Where couriers collect this seller's parcels. A missing pincode is called
+  // out, because no courier can be quoted or booked without one.
+  const pickupCell = (s: Row) => (
+    <button
+      type="button"
+      onClick={() => setPickupTarget(s)}
+      className="inline-flex items-start gap-1 text-left text-[13px] hover:text-ink-900"
+    >
+      <MapPin size={14} strokeWidth={1.75} className="text-ink-400 shrink-0 mt-0.5" />
+      {s.pickup_pincode ? (
+        <span>
+          <span className="text-ink-700">{[s.pickup_city, s.pickup_pincode].filter(Boolean).join(" · ")}</span>
+          <span className="block text-[11px] text-ink-500">
+            {s.ekart_pickup_alias ? `Ekart: ${s.ekart_pickup_alias}` : "Not on Ekart yet"}
+          </span>
+        </span>
+      ) : (
+        <span className="font-semibold text-danger-700">No pickup address</span>
+      )}
+    </button>
   );
 
   const actionCell = (s: Row, suspended: boolean) =>
@@ -68,6 +97,7 @@ export function SellersTable({ sellers }: { sellers: Row[] }) {
                 <div className="font-semibold">{s.business_name}</div>
                 <div className="font-mono text-[11px] text-ink-500 break-all">{s.user_id}</div>
               </DataCardHeader>
+              <div className="py-1">{pickupCell(s)}</div>
               <DataCardActions>{actionCell(s, suspended)}</DataCardActions>
             </DataCard>
           );
@@ -76,10 +106,11 @@ export function SellersTable({ sellers }: { sellers: Row[] }) {
 
       {/* Desktop: table */}
       <div className="hidden md:block bg-white border border-ink-200 rounded-xl overflow-x-auto">
-      <table className="w-full min-w-[640px] text-sm">
+      <table className="w-full min-w-[760px] text-sm">
         <thead className="bg-ink-100 text-[12px] uppercase tracking-wider text-ink-600">
           <tr>
             <th className="text-left px-4 py-2.5">Seller</th>
+            <th className="text-left px-4 py-2.5">Pickup</th>
             <th className="text-left px-4 py-2.5">Status</th>
             <th className="text-right px-4 py-2.5">Actions</th>
           </tr>
@@ -87,7 +118,7 @@ export function SellersTable({ sellers }: { sellers: Row[] }) {
         <tbody className="divide-y divide-ink-100">
           {sellers.length === 0 && (
             <tr>
-              <td colSpan={3} className="text-center py-6 text-sm text-ink-500">
+              <td colSpan={4} className="text-center py-6 text-sm text-ink-500">
                 No sellers yet.
               </td>
             </tr>
@@ -100,6 +131,7 @@ export function SellersTable({ sellers }: { sellers: Row[] }) {
                   <div className="font-semibold">{s.business_name}</div>
                   <div className="font-mono text-[12px] text-ink-500">{s.user_id}</div>
                 </td>
+                <td className="px-4 py-3">{pickupCell(s)}</td>
                 <td className="px-4 py-3">{statusBadge(suspended)}</td>
                 <td className="px-4 py-3 text-right">{actionCell(s, suspended)}</td>
               </tr>
@@ -108,6 +140,23 @@ export function SellersTable({ sellers }: { sellers: Row[] }) {
         </tbody>
       </table>
       </div>
+      <PickupAddressDialog
+        open={!!pickupTarget}
+        sellerId={pickupTarget?.user_id ?? ""}
+        sellerName={pickupTarget?.business_name ?? ""}
+        initial={{
+          line1: pickupTarget?.pickup_line1 ?? "",
+          city: pickupTarget?.pickup_city ?? "",
+          state: pickupTarget?.pickup_state ?? "",
+          pincode: pickupTarget?.pickup_pincode ?? "",
+          pickup_alias: pickupTarget?.ekart_pickup_alias ?? ""
+        }}
+        onClose={() => setPickupTarget(null)}
+        onSaved={() => {
+          setPickupTarget(null);
+          router.refresh();
+        }}
+      />
       <RejectionDialog
         open={!!suspendTarget}
         title={`Suspend ${suspendTarget?.business_name ?? ""}?`}

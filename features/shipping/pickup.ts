@@ -1,0 +1,190 @@
+import "server-only";
+import { supabaseAdmin } from "@/lib/supabase/admin";
+import { addAddress } from "@/lib/ekart";
+import { isValidPincode } from "@/lib/pincode";
+import { buildPickupAddress } from "@/lib/shipment-booking";
+
+/**
+ * A seller's pickup location, on our side and on Ekart's.
+ *
+ * `sellers.pickup_*` (migration 064) is the address; `ekart_pickup_alias` (068)
+ * is the alias Ekart files it under (POST /api/v2/address). A shipment names
+ * its pickup and return location by alias, so the two have to be linked before
+ * a seller's first parcel can go out. That link is made lazily, at first
+ * booking: registering every seller up front would fill the Ekart account with
+ * addresses for sellers who may never ship.
+ *
+ * Service-role client throughout: callers have already passed requireSeller()
+ * or requireAdmin(), and these columns are not for client roles.
+ */
+
+export type EnsurePickupResult =
+  | { ok: true; alias: string }
+  | { ok: false; reason: "no_pickup_address" | "not_configured" | "rejected" | "unreachable"; message: string };
+
+const FIELD_LABEL: Record<string, string> = {
+  address: "street address",
+  city: "city",
+  state: "state",
+  pincode: "pincode",
+  phone: "mobile number"
+};
+
+export async function ensureEkartPickup(sellerId: string): Promise<EnsurePickupResult> {
+  const sb = supabaseAdmin();
+  const [{ data: seller }, { data: app }] = await Promise.all([
+    sb
+      .from("sellers")
+      .select(
+        "user_id, business_name, seller_code, contact_phone, pickup_line1, pickup_city, pickup_state, pickup_pincode, ekart_pickup_alias"
+      )
+      .eq("user_id", sellerId)
+      .maybeSingle(),
+    // Phone falls back to the application, the same way the live identity does
+    // (features/seller/profile.ts).
+    sb
+      .from("seller_applications")
+      .select("contact_phone")
+      .eq("user_id", sellerId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle()
+  ]);
+
+  const s = seller as {
+    user_id: string;
+    business_name: string;
+    seller_code: string | null;
+    contact_phone: string | null;
+    pickup_line1: string | null;
+    pickup_city: string | null;
+    pickup_state: string | null;
+    pickup_pincode: string | null;
+    ekart_pickup_alias: string | null;
+  } | null;
+  if (!s) return { ok: false, reason: "no_pickup_address", message: "No seller record." };
+  if (s.ekart_pickup_alias) return { ok: true, alias: s.ekart_pickup_alias };
+
+  const a = app as { contact_phone: string | null } | null;
+  const built = buildPickupAddress(
+    {
+      seller_id: s.user_id,
+      seller_code: s.seller_code,
+      business_name: s.business_name,
+      line1: s.pickup_line1,
+      city: s.pickup_city,
+      state: s.pickup_state,
+      pincode: s.pickup_pincode,
+      phone: s.contact_phone ?? a?.contact_phone ?? null
+    },
+    Date.now()
+  );
+  if (!built.ok) {
+    return {
+      ok: false,
+      reason: "no_pickup_address",
+      message: `The pickup details are missing a valid ${built.missing.map(m => FIELD_LABEL[m]).join(", ")}.`
+    };
+  }
+
+  const res = await addAddress(built.address);
+  if (!res.ok) return res;
+
+  // Only link it if nobody else did in the meantime; a concurrent booking may
+  // have registered its own copy, and either alias names the same address.
+  const { data: linked } = await sb
+    .from("sellers")
+    .update({ ekart_pickup_alias: res.data.alias, ekart_pickup_synced_at: new Date().toISOString() })
+    .eq("user_id", sellerId)
+    .is("ekart_pickup_alias", null)
+    .select("ekart_pickup_alias")
+    .maybeSingle();
+  if (linked) return { ok: true, alias: res.data.alias };
+
+  const { data: current } = await sb.from("sellers").select("ekart_pickup_alias").eq("user_id", sellerId).maybeSingle();
+  const alias = (current as { ekart_pickup_alias: string | null } | null)?.ekart_pickup_alias;
+  return { ok: true, alias: alias ?? res.data.alias };
+}
+
+export type PickupDraft = {
+  line1: string;
+  city: string;
+  state: string;
+  pincode: string;
+  /**
+   * Omitted: decide automatically (a changed address unlinks, an unchanged one
+   * keeps its link). A string: link that Ekart pickup alias, as registered in
+   * the Ekart portal; an empty string unlinks.
+   */
+  pickup_alias?: string;
+};
+
+export type UpdatePickupResult =
+  | { ok: true; changed: boolean }
+  | { ok: false; reason: "invalid"; field: keyof PickupDraft; message: string }
+  | { ok: false; reason: "not_found" | "failed"; message: string };
+
+/**
+ * Admin edit of a seller's pickup address.
+ *
+ * Changing the address unlinks the Ekart alias, so the next booking registers
+ * the new address instead of sending couriers to the old one. Parcels already
+ * booked keep the address they were booked from.
+ */
+export async function updateSellerPickup(sellerId: string, draft: PickupDraft): Promise<UpdatePickupResult> {
+  const line1 = (draft.line1 ?? "").trim();
+  const city = (draft.city ?? "").trim();
+  const state = (draft.state ?? "").trim();
+  const pincode = (draft.pincode ?? "").trim();
+  const explicitLink = typeof draft.pickup_alias === "string";
+  const linkName = (draft.pickup_alias ?? "").trim();
+
+  if (line1.length < 5) return { ok: false, reason: "invalid", field: "line1", message: "Enter the street address" };
+  if (!city) return { ok: false, reason: "invalid", field: "city", message: "Enter the city" };
+  if (!state) return { ok: false, reason: "invalid", field: "state", message: "Enter the state" };
+  if (!isValidPincode(pincode)) {
+    return { ok: false, reason: "invalid", field: "pincode", message: "Enter a valid 6-digit pincode" };
+  }
+  if (linkName.length > 36) {
+    return { ok: false, reason: "invalid", field: "pickup_alias", message: "Ekart pickup aliases are at most 36 characters" };
+  }
+
+  const sb = supabaseAdmin();
+  const { data: current } = await sb
+    .from("sellers")
+    .select("pickup_line1, pickup_city, pickup_state, pickup_pincode, ekart_pickup_alias")
+    .eq("user_id", sellerId)
+    .maybeSingle();
+  if (!current) return { ok: false, reason: "not_found", message: "Seller not found" };
+  const c = current as {
+    pickup_line1: string | null;
+    pickup_city: string | null;
+    pickup_state: string | null;
+    pickup_pincode: string | null;
+    ekart_pickup_alias: string | null;
+  };
+
+  const addressChanged =
+    c.pickup_line1 !== line1 || c.pickup_city !== city || c.pickup_state !== state || c.pickup_pincode !== pincode;
+  // An explicitly given alias always wins. Otherwise a moved address drops the
+  // old link — couriers must not be sent to the old address — and an unchanged
+  // one keeps it.
+  const nextLink = explicitLink ? linkName || null : addressChanged ? null : c.ekart_pickup_alias;
+  if (!addressChanged && nextLink === c.ekart_pickup_alias) return { ok: true, changed: false };
+
+  const linkChanged = nextLink !== c.ekart_pickup_alias;
+  const { error } = await sb
+    .from("sellers")
+    .update({
+      pickup_line1: line1,
+      pickup_city: city,
+      pickup_state: state,
+      pickup_pincode: pincode,
+      ...(linkChanged
+        ? { ekart_pickup_alias: nextLink, ekart_pickup_synced_at: nextLink ? new Date().toISOString() : null }
+        : {})
+    })
+    .eq("user_id", sellerId);
+  if (error) return { ok: false, reason: "failed", message: error.message };
+  return { ok: true, changed: true };
+}

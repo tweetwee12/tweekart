@@ -1,9 +1,10 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, MapPin } from "lucide-react";
+import { ArrowLeft, MapPin, Truck } from "lucide-react";
 import { getAuthUserId } from "@/features/cart/server";
 import { getUserOrderDetail } from "@/features/orders/server";
 import { rupees, variantSummary } from "@/lib/format";
+import { TrackingTimeline } from "@/features/shipping/components/TrackingTimeline";
 import { OrderActions } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -17,6 +18,26 @@ const statusBadge: Record<string, string> = {
   delivered:       "bg-success-50 text-success-700",
   cancelled:       "bg-danger-50 text-danger-700"
 };
+
+/** What is happening to a parcel before the courier's own updates say it better. */
+const PARCEL_NOTE: Record<string, string> = {
+  placed: "Waiting for the seller to accept your order.",
+  confirmed: "The seller has accepted your order and is packing it.",
+  packed: "Packed and ready. Ekart will collect it from the seller.",
+  shipped: "On its way with Ekart."
+};
+
+/** Courier statuses arrive in any case ("OUT FOR DELIVERY"); the UI speaks in sentence case. */
+function sentenceCase(s: string): string {
+  const lower = s.toLowerCase().replace(/_/g, " ");
+  return lower.charAt(0).toUpperCase() + lower.slice(1);
+}
+
+/** An ETA arrives as an ISO timestamp, "2026-09-19 18:00:00", or "Sep 19, 2026". */
+function formatEtd(etd: string): string {
+  const d = new Date(etd.replace(" ", "T"));
+  return Number.isNaN(d.getTime()) ? etd : d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}
 
 export default async function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const userId = await getAuthUserId();
@@ -72,6 +93,95 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           returnDeadline={returnDeadline}
         />
       </header>
+
+      {order.parcels.length > 0 && order.status !== "pending_payment" && (
+        <section id="tracking" className="bg-white border border-ink-200 rounded-xl p-5 scroll-mt-24">
+          <h2 className="font-display font-extrabold text-base">
+            {order.parcels.length > 1 ? `Arriving in ${order.parcels.length} parcels` : "Your parcel"}
+          </h2>
+          {order.parcels.length > 1 && (
+            <p className="text-[12px] text-ink-500 mt-1">
+              Items from different sellers ship separately and may arrive on different days.
+            </p>
+          )}
+          <ul className="mt-3 space-y-3">
+            {order.parcels.map((p, i) => (
+              <li key={i} className="border border-ink-200 rounded-lg p-3.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-semibold text-ink-900">
+                      {order.parcels.length > 1 ? `Parcel ${i + 1} · ` : ""}Sold by {p.seller_name}
+                    </div>
+                    <div className="text-[12px] text-ink-500 mt-0.5 line-clamp-2">{p.item_names.join(", ")}</div>
+                  </div>
+                  <span
+                    className={`shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-pill ${statusBadge[p.status] ?? "bg-ink-100 text-ink-700"}`}
+                  >
+                    {p.status.replace("_", " ")}
+                  </span>
+                </div>
+                <dl className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1 text-[12px]">
+                  <dt className="text-ink-500">Delivery charge</dt>
+                  <dd className="text-right text-ink-700 tabular-nums">
+                    {p.delivery_fee === 0 ? (p.fee_source === "seller" ? "Free (paid by seller)" : "Free") : rupees(p.delivery_fee)}
+                  </dd>
+                  {/* A booked parcel's courier, ETA and history are in its timeline below. */}
+                  {!p.tracking && p.courier_name && (
+                    <>
+                      <dt className="text-ink-500">Courier</dt>
+                      <dd className="text-right text-ink-700">{p.courier_name}</dd>
+                    </>
+                  )}
+                  {!p.tracking && p.awb_code && (
+                    <>
+                      <dt className="text-ink-500">Tracking number</dt>
+                      <dd className="text-right text-ink-700 font-mono">{p.awb_code}</dd>
+                    </>
+                  )}
+                  {!p.tracking && p.tracking_status && p.status !== "delivered" && (
+                    <>
+                      <dt className="text-ink-500">Latest update</dt>
+                      <dd className="text-right text-ink-700">{sentenceCase(p.tracking_status)}</dd>
+                    </>
+                  )}
+                  {!p.tracking && p.etd && p.status !== "delivered" && (
+                    <>
+                      <dt className="text-ink-500">Expected by</dt>
+                      <dd className="text-right text-ink-700">{formatEtd(p.etd)}</dd>
+                    </>
+                  )}
+                  {p.delivered_at && (
+                    <>
+                      <dt className="text-ink-500">Delivered</dt>
+                      <dd className="text-right text-ink-700">
+                        {new Date(p.delivered_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+                      </dd>
+                    </>
+                  )}
+                </dl>
+                {PARCEL_NOTE[p.status] && !p.tracking?.events.some(e => e.source === "ekart") && (
+                  <p className="mt-2.5 text-[12px] text-ink-600">{PARCEL_NOTE[p.status]}</p>
+                )}
+                {p.tracking && (
+                  <div className="mt-3 pt-3 border-t border-ink-100">
+                    <TrackingTimeline tracking={p.tracking} showEtd={p.status !== "delivered"} />
+                  </div>
+                )}
+                {!p.tracking && p.tracking_url && p.status !== "delivered" && (
+                  <a
+                    href={p.tracking_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-2.5 inline-flex items-center gap-1 text-[13px] font-bold text-orange-600 hover:text-orange-700"
+                  >
+                    <Truck size={14} strokeWidth={2} /> Track this parcel
+                  </a>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="bg-white border border-ink-200 rounded-xl p-5">
         <div className="flex items-center justify-between mb-3">
@@ -136,7 +246,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           <Row label="Subtotal" value={rupees(order.subtotal)} />
           {order.discount > 0 && <Row label="Discount" value={`− ${rupees(order.discount)}`} muted />}
           <Row label="Delivery" value={order.delivery_fee === 0 ? "Free" : rupees(order.delivery_fee)} />
-          <Row label="GST" value={rupees(order.tax)} />
+          <Row label="Incl. GST" value={rupees(order.tax)} />
           <div className="flex justify-between items-baseline pt-2 mt-2 border-t border-ink-100">
             <span className="font-bold">Total</span>
             <span className="font-display font-extrabold text-xl tabular-nums">{rupees(order.total)}</span>

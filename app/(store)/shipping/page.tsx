@@ -30,17 +30,21 @@ export default function ShippingPage() {
 
       <Section id="charges" title="Delivery charges">
         <p>
-          Charges, if any, are calculated at checkout based on your address and order value. Many
-          orders above the free-delivery threshold ship at no extra cost.
+          Tweekart is a marketplace, so items from different sellers ship separately, each from its
+          seller&apos;s own location. Each parcel is charged at the courier&apos;s rate for its weight,
+          size and route to your address, and the total is shown at checkout before you pay. Cash on
+          delivery can add to the courier&apos;s charge. Items marked &ldquo;Free delivery&rdquo; ship at the
+          seller&apos;s cost.
         </p>
       </Section>
 
       <Section id="tracking" title="Tracking your order">
         <p>
-          You&apos;ll get status updates as your order moves through{" "}
-          <span className="font-semibold text-ink-900">Placed → Confirmed → Packed → Shipped → Delivered</span>.
-          Track it any time from{" "}
-          <Link href="/account/orders" className="text-orange-600 hover:underline">your orders</Link>.
+          You&apos;ll get status updates as each parcel moves through{" "}
+          <span className="font-semibold text-ink-900">Placed → Confirmed → Packed → Shipped → Delivered</span>,
+          with the courier and tracking number once it is booked. An order with items from several
+          sellers arrives in several parcels, which may come on different days. Track them any time
+          from <Link href="/account/orders" className="text-orange-600 hover:underline">your orders</Link>.
         </p>
       </Section>
 

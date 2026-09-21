@@ -4,7 +4,7 @@
  * A listing has to say how big and how heavy the parcel is before anything can
  * ship it: couriers quote on the greater of actual and VOLUMETRIC weight, so
  * dimensions are not decoration — a 40 × 40 × 40 cm box of pillows costs the
- * same to move as a 12.8 kg parcel however light it actually is. Shiprocket
+ * same to move as a 12.8 kg parcel however light it actually is. Ekart
  * (lib/serviceability.ts) wants exactly these four numbers per shipment.
  *
  * The seller picks a package SIZE first and the dimensions follow, pre-filled
@@ -75,6 +75,14 @@ export const PACKAGE_SIZES: readonly PackageSizeOption[] = [
 
 export type PackageSize = (typeof PACKAGE_SIZES)[number]["value"];
 
+/**
+ * PostgREST `.or()` filter for a product missing any of its four package
+ * fields — the listings charged the flat delivery fee and not bookable with
+ * Ekart. Shared by the seller and admin product lists.
+ */
+export const PACKAGE_MISSING_FILTER =
+  "package_weight_kg.is.null,package_length_cm.is.null,package_width_cm.is.null,package_height_cm.is.null";
+
 /** Runtime guard — the API takes this off the wire, so it cannot trust the type. */
 export function isPackageSize(value: unknown): value is PackageSize {
   return typeof value === "string" && PACKAGE_SIZES.some(p => p.value === value);
@@ -94,7 +102,7 @@ export const MAX_PACKAGE_KG = 50;
 
 /**
  * Divisor couriers use to turn cm³ into kg. 5000 is the standard for Indian
- * surface and air freight (Shiprocket, Delhivery, Bluedart all quote on it).
+ * surface and air freight (Ekart, Delhivery, Bluedart all quote on it).
  */
 export const VOLUMETRIC_DIVISOR = 5000;
 

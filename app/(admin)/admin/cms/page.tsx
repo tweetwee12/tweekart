@@ -7,7 +7,9 @@ import { CategoryStripManager } from "@/features/admin/components/CategoryStripM
 import { HeroSlidesManager } from "@/features/admin/components/HeroSlidesManager";
 import { PromoBannerManager } from "@/features/admin/components/PromoBannerManager";
 import { B2BPromoManager } from "@/features/admin/components/B2BPromoManager";
+import { HomeModeManager } from "@/features/admin/components/HomeModeManager";
 import { B2B_PROMO_KIND } from "@/features/b2b/promo";
+import { HOME_MODE_KIND, isKeptKind, normalizeHomeMode } from "@/features/cms/home-mode";
 import type { HeroPayload, CategoryCardsPayload, B2BPromoPayload, DualBannerPayload } from "@/features/cms/types";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +36,13 @@ export default async function AdminCmsPage() {
   const rails = homeSections.filter(s => s.kind === "category_products") as Parameters<
     typeof CategoryRailsManager
   >[0]["initial"];
+  // The home_mode row is a setting, not a section: it gets its own card below
+  // and is kept out of the order/visibility list, where a "home_mode" row with
+  // a Visible checkbox would only invite someone to switch the wrong thing off.
+  const homeModeRow = homeSections.find(s => s.kind === HOME_MODE_KIND);
+  const homeMode = normalizeHomeMode(homeModeRow?.payload);
+  const orderableSections = homeSections.filter(s => s.kind !== HOME_MODE_KIND);
+  const hiddenByHomeMode = orderableSections.filter(s => s.active && !isKeptKind(s.kind)).length;
 
   return (
     <div className="space-y-6">
@@ -43,6 +52,11 @@ export default async function AdminCmsPage() {
           Homepage slider, section order, and visibility. Changes are audit-logged.
         </p>
       </header>
+      <HomeModeManager
+        sectionId={homeModeRow?.id ?? null}
+        payload={homeMode}
+        hiddenCount={hiddenByHomeMode}
+      />
       <HeroSlidesManager sectionId={hero?.id ?? null} payload={hero?.payload ?? {}} />
       {promos.length === 0 ? (
         <PromoBannerManager sectionId={null} payload={{ banners: [] }} />
@@ -60,7 +74,12 @@ export default async function AdminCmsPage() {
       <CategoryRailsManager initial={rails} categories={categories} />
       <CmsSectionManager
         surface="home"
-        initial={homeSections as Parameters<typeof CmsSectionManager>[0]["initial"]}
+        initial={orderableSections as Parameters<typeof CmsSectionManager>[0]["initial"]}
+        notice={
+          homeMode.enabled
+            ? "\u201CShow all products on the home page\u201D is on, so only the banners and the category tiles below render right now. Order and visibility are still saved for when it is switched off."
+            : undefined
+        }
       />
       <B2BPromoManager sectionId={b2bPromo?.id ?? null} banners={b2bPromo?.payload?.banners ?? []} />
       <section className="bg-white border border-ink-200 rounded-xl p-5">

@@ -22,6 +22,7 @@ export default async function NewAdminProductPage() {
         categories={categories}
         taxonomy={taxonomy}
         allowNewBrand
+        estimateUrl="/api/admin/shipping-estimate"
       />
     </div>
   );

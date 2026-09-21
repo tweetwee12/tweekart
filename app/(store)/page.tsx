@@ -1,5 +1,6 @@
-import { getHomeSections } from "@/features/cms/queries";
+import { getHomePage } from "@/features/cms/queries";
 import { CmsRenderer } from "@/features/cms/components/CmsRenderer";
+import { AllProductsSection } from "@/features/cms/components/AllProductsSection";
 import { JsonLd } from "@/components/JsonLd";
 import { SITE_URL, SITE_NAME, absoluteUrl } from "@/lib/seo";
 
@@ -28,11 +29,15 @@ const websiteLd = {
 };
 
 export default async function HomePage() {
-  const sections = await getHomeSections();
+  // `mode.enabled` is the CMS switch "Show all products on the home page":
+  // getHomePage() has already reduced `sections` to the kept kinds, and
+  // the flat product feed goes below them. See features/cms/home-mode.ts.
+  const { mode, sections } = await getHomePage();
   return (
     <div className="pb-12">
       <JsonLd data={[organizationLd, websiteLd]} />
       <CmsRenderer sections={sections} />
+      {mode.enabled && <AllProductsSection mode={mode} />}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/features/admin/auth";
-import { AdminSidebar } from "@/features/admin/components/AdminSidebar";
+import { AdminPanel } from "@/features/admin/components/AdminPanel";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const auth = await requireAdmin();
@@ -8,12 +8,6 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     if (auth.reason === "unauthenticated") redirect("/login?next=/admin");
     redirect("/");
   }
-  return (
-    <main className="min-h-screen bg-[var(--bg-page)]">
-      <div className="max-w-[1440px] mx-auto px-4 md:px-6 py-6 grid grid-cols-1 md:grid-cols-[240px_1fr] gap-6 items-start">
-        <AdminSidebar />
-        <div>{children}</div>
-      </div>
-    </main>
-  );
+  // AdminPanel owns the page chrome, including the <main> landmark.
+  return <AdminPanel user={{ name: auth.displayName, role: "Administrator" }}>{children}</AdminPanel>;
 }

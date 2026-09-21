@@ -206,7 +206,10 @@ export function SearchBox() {
 
   return (
     <div ref={boxRef} className="order-3 md:order-2 w-full md:w-auto md:basis-[560px] md:shrink relative">
-      <form onSubmit={onSubmit} role="search">
+      {/* tk-search-glow paints the travelling orange beam on the pill's border
+          (globals.css). It lives on the form because that box is exactly the
+          input's box, so the ring lands on the border rather than beside it. */}
+      <form onSubmit={onSubmit} role="search" className="tk-search-glow relative rounded-pill">
         <Search size={16} strokeWidth={1.75} className="absolute left-4 top-1/2 -translate-y-1/2 text-ink-500 pointer-events-none" />
         <input
           type="search"

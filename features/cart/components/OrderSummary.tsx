@@ -35,11 +35,8 @@ export function OrderSummary({ s }: { s: CartSummary }) {
       {s.discount > 0 && (
         <Row label="Coupon discount" value={`−${rupees(s.discount)}`} tone="success" />
       )}
-      <Row
-        label="Delivery"
-        value={s.delivery === 0 ? "FREE" : rupees(s.delivery)}
-        tone={s.delivery === 0 ? "success" : undefined}
-      />
+      {/* Priced per seller's parcel at the courier's rate once there is an address. */}
+      <Row label="Delivery" value="Added at checkout" tone="muted" />
     </div>
   );
 }

@@ -24,7 +24,7 @@ export default async function AdminEditProductPage({ params }: { params: Promise
       b2b_moq, b2b_available, b2c_available, sku, hsn_code,
       package_size, package_length_cm, package_width_cm, package_height_cm, package_weight_kg,
       warranty_months,
-      rejection_reason, submitted_at, rejected_at,
+      rejection_reason, submitted_at, rejected_at, seller_id,
       category:categories(slug, name), brand:brands(slug, name)
     `)
     .eq("id", id)
@@ -43,6 +43,7 @@ export default async function AdminEditProductPage({ params }: { params: Promise
     price: number; mrp: number; stock: number; images: string[]; videos: string[]; specs: Record<string, string>;
     approval_status: "pending" | "approved" | "rejected"; visible: boolean; cod_available: boolean; is_catalog_template: boolean;
     rejection_reason: string | null; submitted_at: string | null; rejected_at: string | null;
+    seller_id: string | null;
     b2b_moq: number | null;
     b2b_available: boolean;
     b2c_available: boolean;
@@ -77,6 +78,7 @@ export default async function AdminEditProductPage({ params }: { params: Promise
         categories={categories}
         taxonomy={taxonomy}
         allowNewBrand
+        estimateUrl={`/api/admin/shipping-estimate${product.seller_id ? `?seller_id=${product.seller_id}` : ""}`}
         existing={{
           id: product.id,
           slug: product.slug,

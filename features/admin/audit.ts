@@ -61,7 +61,8 @@ export type AuditAction =
   | "attribute_delete"
   | "category_create"
   | "category_update"
-  | "category_delete";
+  | "category_delete"
+  | "pickup_address_update";
 
 // Single entry point for every admin mutation's audit trail.
 // Every approve/reject/suspend/override route MUST call this in the same handler.

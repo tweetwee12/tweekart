@@ -64,6 +64,7 @@ export function ProductsTable({ products }: { products: SellerProduct[] }) {
                   <div className="text-[12px] text-ink-500 mt-0.5">{meta(p)}</div>
                   <Codes p={p} />
                   <VariantChip p={p} />
+                  <PackageChip p={p} />
                   {p.approval_status === "rejected" && p.rejection_reason && (
                     <p className="mt-1 text-[12px] text-danger-700 bg-danger-50 inline-block px-2 py-0.5 rounded">
                       Reason: {p.rejection_reason}
@@ -118,6 +119,7 @@ export function ProductsTable({ products }: { products: SellerProduct[] }) {
                       <div className="text-[12px] text-ink-500 mt-0.5">{meta(p)}</div>
                       <Codes p={p} />
                       <VariantChip p={p} />
+                      <PackageChip p={p} />
                       {p.approval_status === "rejected" && p.rejection_reason && (
                         <p className="mt-1 text-[12px] text-danger-700 bg-danger-50 inline-block px-2 py-0.5 rounded">
                           Reason: {p.rejection_reason}
@@ -155,5 +157,21 @@ export function ProductsTable({ products }: { products: SellerProduct[] }) {
         </table>
       </div>
     </>
+  );
+}
+
+/**
+ * A listing with no package size: delivery can only be charged at the flat
+ * fee and Ekart cannot be booked for it. Links straight to the fix.
+ */
+function PackageChip({ p }: { p: SellerProduct }) {
+  if (!p.package_missing || p.approval_status === "rejected") return null;
+  return (
+    <Link
+      href={`/seller/products/package#p-${p.id}`}
+      className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-pill bg-warning-50 text-warning-700 hover:underline"
+    >
+      No package size — add it
+    </Link>
   );
 }

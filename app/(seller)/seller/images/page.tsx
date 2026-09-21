@@ -36,7 +36,8 @@ export default async function SellerImagesPage() {
         <BulkImageUpload suspended={auth.suspended} />
 
         {/* Not-allowed guidance */}
-        <aside className="bg-white border border-ink-200 rounded-xl p-5 lg:sticky lg:top-6">
+        {/* top-20 clears the panel's sticky 64px top bar. */}
+        <aside className="bg-white border border-ink-200 rounded-xl p-5 lg:sticky lg:top-20">
           <div className="flex items-center gap-2 mb-3">
             <Ban size={18} strokeWidth={2} className="text-danger-600" />
             <h2 className="font-display font-extrabold text-base">Image types not allowed</h2>

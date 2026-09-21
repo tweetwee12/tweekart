@@ -11,7 +11,8 @@ import {
   Wallet
 } from "lucide-react";
 import { requireSeller } from "@/features/seller/auth";
-import { getDashboardSummary } from "@/features/seller/server";
+import { countProductsMissingPackage, getDashboardSummary } from "@/features/seller/server";
+import { PackageSizeBanner } from "@/features/seller/components/PackageSizeBanner";
 import { getSellerDashboardMetrics } from "@/features/seller/dashboard";
 import {
   DASHBOARD_RANGES,
@@ -22,6 +23,7 @@ import {
 } from "@/features/seller/types";
 import { MetricCard } from "@/features/seller/components/MetricCard";
 import { TrafficChart } from "@/features/seller/components/TrafficChart";
+import { PageHeader } from "@/components/panel/PageHeader";
 import { rupees } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -40,39 +42,47 @@ export default async function SellerDashboard({
   const { range: rangeParam } = await searchParams;
   const range: DashboardRange = isDashboardRange(rangeParam) ? rangeParam : "7d";
 
-  const [summary, metrics] = await Promise.all([
+  const [summary, metrics, missingPackages] = await Promise.all([
     getDashboardSummary(auth.userId),
-    getSellerDashboardMetrics(auth.userId, range)
+    getSellerDashboardMetrics(auth.userId, range),
+    countProductsMissingPackage(auth.userId)
   ]);
   const previousLabel = `vs ${DASHBOARD_RANGE_PREVIOUS[range]}`;
   const needsAttention = summary.recent_rejections.length > 0 || summary.low_stock.length > 0;
+  // The cards' sparklines come off the same series the chart below draws, so
+  // the shape beside a figure and the shape under it can never disagree.
+  const spark = {
+    views: metrics.series.map(p => p.views),
+    clicks: metrics.series.map(p => p.clicks),
+    orders: metrics.series.map(p => p.orders)
+  };
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="font-display font-extrabold text-3xl tracking-tight">Dashboard</h1>
-          <p className="text-sm text-ink-600 mt-1">
-            How many people saw your listings, opened them, and bought — measured against the{" "}
-            {DASHBOARD_RANGE_PREVIOUS[range]}.
-          </p>
-        </div>
-        <nav aria-label="Date range" className="inline-flex rounded-md border border-ink-200 bg-white p-1 gap-1">
-          {DASHBOARD_RANGES.map(r => (
-            <Link
-              key={r}
-              href={`/seller/dashboard?range=${r}`}
-              scroll={false}
-              aria-current={r === range ? "page" : undefined}
-              className={`h-8 px-3 inline-flex items-center rounded text-[13px] font-bold ${
-                r === range ? "bg-navy-800 text-white" : "text-ink-600 hover:bg-ink-100"
-              }`}
-            >
-              {DASHBOARD_RANGE_LABELS[r]}
-            </Link>
-          ))}
-        </nav>
-      </div>
+      <PageHeader
+        eyebrow="Overview"
+        title="Dashboard"
+        description={`How many people saw your listings, opened them, and bought — measured against the ${DASHBOARD_RANGE_PREVIOUS[range]}.`}
+        actions={
+          <nav aria-label="Date range" className="inline-flex rounded-md border border-ink-200 bg-white p-1 gap-1">
+            {DASHBOARD_RANGES.map(r => (
+              <Link
+                key={r}
+                href={`/seller/dashboard?range=${r}`}
+                scroll={false}
+                aria-current={r === range ? "page" : undefined}
+                className={`h-8 px-3 inline-flex items-center rounded text-[13px] font-bold ${
+                  r === range ? "bg-navy-800 text-white" : "text-ink-600 hover:bg-ink-100"
+                }`}
+              >
+                {DASHBOARD_RANGE_LABELS[r]}
+              </Link>
+            ))}
+          </nav>
+        }
+      />
+
+      <PackageSizeBanner count={missingPackages} />
 
       {metrics.traffic_unavailable && (
         <div className="bg-warning-50 rounded-xl px-4 py-3 text-sm text-warning-700 font-semibold">
@@ -90,6 +100,7 @@ export default async function SellerDashboard({
           value={num(metrics.views.current)}
           metric={metrics.views}
           previousLabel={previousLabel}
+          spark={spark.views}
         />
         <MetricCard
           icon={MousePointerClick}
@@ -97,6 +108,7 @@ export default async function SellerDashboard({
           value={num(metrics.clicks.current)}
           metric={metrics.clicks}
           previousLabel={previousLabel}
+          spark={spark.clicks}
         />
         <MetricCard
           icon={Users}
@@ -107,6 +119,7 @@ export default async function SellerDashboard({
         />
         <MetricCard
           icon={Percent}
+          tone="info"
           label="Conversion"
           value={metrics.conversion_pct == null ? "—" : `${metrics.conversion_pct}%`}
           previousLabel={previousLabel}
@@ -125,6 +138,7 @@ export default async function SellerDashboard({
           value={num(metrics.orders.current)}
           metric={metrics.orders}
           previousLabel={previousLabel}
+          spark={spark.orders}
         />
         <MetricCard
           icon={Boxes}
@@ -135,6 +149,7 @@ export default async function SellerDashboard({
         />
         <MetricCard
           icon={IndianRupee}
+          tone="success"
           label="Net revenue"
           value={rupees(metrics.revenue.current)}
           metric={metrics.revenue}
@@ -143,6 +158,7 @@ export default async function SellerDashboard({
         />
         <MetricCard
           icon={Wallet}
+          tone="success"
           label="Pending payouts"
           value={rupees(summary.pending_payouts)}
           previousLabel={previousLabel}

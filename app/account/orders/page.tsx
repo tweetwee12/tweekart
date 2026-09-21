@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { Truck } from "lucide-react";
 import { getAuthUserId } from "@/features/cart/server";
 import { listUserOrders } from "@/features/orders/server";
 import { rupees, variantSummary } from "@/lib/format";
+import { statusLabel } from "@/lib/shipment-tracking";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +16,9 @@ const statusBadge: Record<string, string> = {
   delivered:       "bg-success-50 text-success-700",
   cancelled:       "bg-danger-50 text-danger-700"
 };
+
+/** Orders there is something to track on: paid (or COD) and not cancelled. */
+const TRACKABLE = new Set(["placed", "confirmed", "packed", "shipped", "delivered"]);
 
 export default async function AccountOrdersPage() {
   const userId = await getAuthUserId();
@@ -37,15 +42,23 @@ export default async function AccountOrdersPage() {
           {orders.map(o => {
             const firstItem = o.items[0];
             const moreCount = Math.max(0, o.items.length - 1);
+            const trackable = TRACKABLE.has(o.status);
             return (
-              <Link
+              // The whole card opens the order (the order number's link is
+              // stretched over it); "Track order" sits above that link and
+              // jumps straight to the parcel tracking.
+              <div
                 key={o.id}
-                href={`/account/orders/${o.id}`}
-                className="block bg-white border border-ink-200 rounded-xl p-5 hover:shadow-md hover:border-orange-200 transition-all"
+                className="relative bg-white border border-ink-200 rounded-xl p-5 hover:shadow-md hover:border-orange-200 transition-all"
               >
                 <header className="flex items-center justify-between gap-4">
                   <div>
-                    <div className="font-bold font-mono text-sm">{o.order_no}</div>
+                    <Link
+                      href={`/account/orders/${o.id}`}
+                      className="font-bold font-mono text-sm after:absolute after:inset-0 after:content-['']"
+                    >
+                      {o.order_no}
+                    </Link>
                     <div className="text-[12px] text-ink-500">
                       {o.placed_at ? new Date(o.placed_at).toLocaleString("en-IN") : "draft"}
                     </div>
@@ -76,7 +89,28 @@ export default async function AccountOrdersPage() {
                     )}
                   </div>
                 </div>
-              </Link>
+                {trackable && (
+                  <div className="mt-3 pt-3 border-t border-ink-100 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[12px] text-ink-600 min-w-0">
+                      {o.latest_tracking ? (
+                        <>
+                          Latest: <b className="font-semibold text-ink-800">{statusLabel(o.latest_tracking)}</b>
+                        </>
+                      ) : o.status === "delivered" ? (
+                        "Delivered"
+                      ) : (
+                        "Tracking starts once the seller hands it to Ekart"
+                      )}
+                    </span>
+                    <Link
+                      href={`/account/orders/${o.id}#tracking`}
+                      className="relative z-10 h-9 px-3.5 inline-flex items-center gap-1.5 rounded-md bg-orange-500 text-white text-[13px] font-bold shadow-orange hover:bg-orange-600"
+                    >
+                      <Truck size={15} strokeWidth={2} /> Track order
+                    </Link>
+                  </div>
+                )}
+              </div>
             );
           })}
         </div>

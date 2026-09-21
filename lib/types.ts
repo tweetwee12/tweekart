@@ -95,4 +95,8 @@ export type ListingFilters = {
   category?: string;
   sort?: "relevance" | "price-asc" | "price-desc" | "discount" | "new";
   page?: number;
+  // Rows per page. Defaults to PAGE_SIZE (the paginated listing grid); the
+  // homepage all-products feed asks for ALL_PRODUCTS_PAGE_SIZE per scroll.
+  // Clamped to MAX_PAGE_SIZE in listProducts.
+  pageSize?: number;
 };

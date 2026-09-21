@@ -9,7 +9,9 @@ export async function listAdminSellers() {
   // to user_profiles.user_id, so PostgREST embedding returns PGRST200.
   const { data: sellers, error } = await sb
     .from("sellers")
-    .select("user_id, business_name, commission_pct")
+    .select(
+      "user_id, business_name, commission_pct, pickup_line1, pickup_city, pickup_state, pickup_pincode, ekart_pickup_alias"
+    )
     .order("business_name", { ascending: true });
   if (error) throw error;
   const rows = sellers ?? [];

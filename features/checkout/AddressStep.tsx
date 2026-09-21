@@ -1,4 +1,5 @@
 "use client";
+import { DeliverabilityNote } from "./DeliverabilityNote";
 import { useEffect, useState } from "react";
 import { Plus, ArrowRight } from "lucide-react";
 import type { Address } from "@/features/addresses/types";
@@ -7,11 +8,14 @@ import { validateAddress } from "@/features/addresses/types";
 export function AddressStep({
   selectedId,
   onSelect,
-  onContinue
+  onContinue,
+  items
 }: {
   selectedId: string | null;
   onSelect: (id: string) => void;
   onContinue: () => void;
+  /** What is being shipped, so the delivery check is made from each seller's own pickup pincode. */
+  items?: Array<{ product_id: string; qty: number }>;
 }) {
   const [addresses, setAddresses] = useState<Address[] | null>(null);
   const [adding, setAdding] = useState(false);
@@ -72,6 +76,11 @@ export function AddressStep({
                 <div className="text-[12px] text-ink-500 mt-1">{a.phone}</div>
               </div>
             </label>
+            {checked && !adding && (
+              <div className="mb-2.5 pl-1">
+                <DeliverabilityNote pincode={a.pincode} items={items} />
+              </div>
+            )}
           </div>
         );
       })}
@@ -86,7 +95,7 @@ export function AddressStep({
           Add new address
         </button>
       )}
-      {adding && <AddressForm onSaved={(a) => { setAdding(false); refresh(); onSelect(a.id); }} onCancel={() => setAdding(false)} />}
+      {adding && <AddressForm items={items} onSaved={(a) => { setAdding(false); refresh(); onSelect(a.id); }} onCancel={() => setAdding(false)} />}
 
       <button
         type="button"
@@ -101,7 +110,15 @@ export function AddressStep({
   );
 }
 
-function AddressForm({ onSaved, onCancel }: { onSaved: (a: Address) => void; onCancel: () => void }) {
+function AddressForm({
+  onSaved,
+  onCancel,
+  items
+}: {
+  onSaved: (a: Address) => void;
+  onCancel: () => void;
+  items?: Array<{ product_id: string; qty: number }>;
+}) {
   const [draft, setDraft] = useState({
     label: "Home",
     name: "",
@@ -160,6 +177,7 @@ function AddressForm({ onSaved, onCancel }: { onSaved: (a: Address) => void; onC
         <Field label="Pincode" error={errors.pincode}>
           <input value={draft.pincode} onChange={e => set("pincode", e.target.value)} className={input(!!errors.pincode)} maxLength={6} inputMode="numeric" />
         </Field>
+        <DeliverabilityNote pincode={draft.pincode} items={items} />
         <Field label="Address line 1" error={errors.line1} span={2}>
           <input value={draft.line1} onChange={e => set("line1", e.target.value)} className={input(!!errors.line1)} />
         </Field>

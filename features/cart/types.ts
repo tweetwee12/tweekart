@@ -38,7 +38,13 @@ export type CartSummary = {
   subtotal: number;       // sum of line_total for non-blocking lines
   savings: number;        // sum of (mrp - price) * qty
   discount: number;       // coupon discount
+  /**
+   * Always 0 in the cart: delivery is priced per seller's parcel at the
+   * courier's rate once there is an address (migration 067), so it is added
+   * at checkout. `total` excludes it.
+   */
   delivery: number;
+  delivery_at_checkout: true;
   total: number;
 };
 

@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
-import { Check, X } from "lucide-react";
+import Link from "next/link";
+import { Check, PackageX, X } from "lucide-react";
 import { rupees } from "@/lib/format";
 import { RejectionDialog } from "./RejectionDialog";
 
@@ -20,17 +21,26 @@ type Product = {
   rejection_reason: string | null;
   seller: { user_id: string; business_name: string } | null;
   category: { name: string } | null;
+  /** No box size/weight: cannot be approved until someone adds them. */
+  package_missing?: boolean;
 };
 
 export function ProductReviewCard({ product }: { product: Product }) {
   const router = useRouter();
   const [pending, setPending] = useState<"approve" | "reject" | null>(null);
   const [showReject, setShowReject] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function approve() {
     setPending("approve");
-    await fetch(`/api/admin/products/${product.id}/approve`, { method: "POST" });
+    setError(null);
+    const res = await fetch(`/api/admin/products/${product.id}/approve`, { method: "POST" });
+    const data = await res.json().catch(() => ({ ok: false }));
     setPending(null);
+    if (!data.ok) {
+      setError(data.message ?? "Couldn't approve this product.");
+      return;
+    }
     router.refresh();
   }
 
@@ -94,7 +104,7 @@ export function ProductReviewCard({ product }: { product: Product }) {
         <button
           type="button"
           onClick={approve}
-          disabled={!!pending}
+          disabled={!!pending || product.package_missing}
           className="h-11 px-4 rounded-md bg-success-500 text-white font-bold disabled:opacity-50 hover:bg-success-700 inline-flex items-center justify-center gap-2"
         >
           <Check size={16} strokeWidth={2} />
@@ -109,6 +119,21 @@ export function ProductReviewCard({ product }: { product: Product }) {
           <X size={16} strokeWidth={2} />
           Reject…
         </button>
+        {product.package_missing && (
+          <div className="text-[12px] text-warning-700 bg-warning-50 rounded-md p-2 leading-snug">
+            <b className="inline-flex items-center gap-1">
+              <PackageX size={13} strokeWidth={2} /> No package size
+            </b>
+            <p className="mt-0.5">
+              Every product needs its box size and weight before it can go live.{" "}
+              <Link href={`/admin/products/${product.id}/edit`} className="font-bold underline">
+                Add them
+              </Link>{" "}
+              or reject and ask the seller to.
+            </p>
+          </div>
+        )}
+        {error && <p className="text-[12px] font-semibold text-danger-700">{error}</p>}
         {product.approval_status === "rejected" && product.rejection_reason && (
           <p className="text-[12px] text-danger-700 bg-danger-50 rounded-md p-2 mt-1">
             <b>Previous reason:</b> {product.rejection_reason}

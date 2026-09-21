@@ -117,7 +117,7 @@ export function CartDrawer() {
             <footer className="px-5 py-4 border-t border-ink-200 bg-white">
               <OrderSummary s={cart.summary} />
               <div className="flex justify-between items-baseline mt-3 mb-3.5">
-                <span className="font-bold text-[15px]">Total</span>
+                <span className="font-bold text-[15px]">Total before delivery</span>
                 <span
                   className="font-display font-extrabold text-success-600 text-2xl tracking-tight"
                   style={{ fontVariantNumeric: "tabular-nums" }}

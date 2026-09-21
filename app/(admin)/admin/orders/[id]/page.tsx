@@ -2,6 +2,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Mail, MapPin, Phone, Store } from "lucide-react";
 import { getAdminOrderDetail } from "@/features/admin/server";
+import { getOrderShippingQuote } from "@/features/shipping/server";
+import { ShippingCostCard, type AdminBooking, type AdminParcel } from "@/features/admin/components/ShippingCostCard";
+import { listLiveShipments } from "@/features/shipping/booking";
+import { listConsignments } from "@/features/shipping/consignments";
+import { getOrderTracking } from "@/features/shipping/tracking";
+import { TrackingTimeline } from "@/features/shipping/components/TrackingTimeline";
 import { rupees, variantSummary } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -32,8 +38,40 @@ export default async function AdminOrderDetailPage({
   const sp = await searchParams;
   const type = sp.type === "b2b" ? "b2b" : "b2c";
 
+  // B2C tracking first: a parcel gone quiet is refreshed from Ekart, which can
+  // move it — and the order — on before either is read below.
+  const tracking = type === "b2c" ? await getOrderTracking(id, { refresh: true }) : [];
   const order = await getAdminOrderDetail(id, type);
   if (!order) notFound();
+
+  // B2C only: B2B orders are a different table and settle their own freight.
+  const [shipping, liveBookings, consignments] =
+    type === "b2c"
+      ? await Promise.all([getOrderShippingQuote(id), listLiveShipments(id), listConsignments(id)])
+      : [null, [], []];
+  const parcels: Record<string, AdminParcel> = Object.fromEntries(
+    consignments.map(c => [
+      c.seller_id,
+      {
+        status: c.status,
+        delivery_fee: c.delivery_fee,
+        fee_source: c.fee_source,
+        seller_shipping_charge: c.seller_shipping_charge
+      }
+    ])
+  );
+  const bookings: Record<string, AdminBooking> = {};
+  for (const b of liveBookings) {
+    if (b.status === "cancelled") continue;
+    bookings[b.seller_id] = {
+      status: b.status,
+      awb_code: b.awb_code,
+      courier_name: b.courier_name,
+      pickup_scheduled_date: b.pickup_scheduled_date,
+      label_url: b.label_url,
+      last_error: b.last_error
+    };
+  }
 
   return (
     <div className="space-y-5">
@@ -110,12 +148,52 @@ export default async function AdminOrderDetailPage({
             <Row label="Subtotal" value={rupees(order.subtotal)} />
             {order.discount > 0 && <Row label="Discount" value={`− ${rupees(order.discount)}`} />}
             <Row label="Delivery" value={order.delivery_fee === 0 ? "Free" : rupees(order.delivery_fee)} />
-            <Row label="GST" value={rupees(order.tax)} />
+            <Row label="Incl. GST" value={rupees(order.tax)} />
             <div className="flex justify-between items-baseline pt-2 mt-2 border-t border-ink-100">
               <span className="font-bold">Total</span>
               <span className="font-display font-extrabold text-lg" style={tnum}>{rupees(order.total)}</span>
             </div>
           </div>
+
+          {/* Each seller's parcel: its own status and Ekart tracking history. */}
+          {consignments.length > 0 && (
+            <div className="border-t border-ink-200 p-4 md:p-5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-ink-500 mb-3">
+                {consignments.length > 1 ? `Tracking · ${consignments.length} parcels` : "Tracking"}
+              </div>
+              <ul className="space-y-4">
+                {consignments.map(c => {
+                  const t = tracking.find(x => x.seller_id === c.seller_id && x.tracking_id);
+                  return (
+                    <li key={c.seller_id} className="border border-ink-200 rounded-lg p-3.5">
+                      <div className="flex items-center justify-between gap-3 mb-2">
+                        <span className="text-[13px] font-semibold text-ink-900 inline-flex items-center gap-1.5 min-w-0">
+                          <Store size={13} strokeWidth={1.75} className="text-ink-400 shrink-0" />
+                          <span className="truncate">{c.seller_name}</span>
+                        </span>
+                        <span
+                          className={`shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-pill capitalize ${STATUS_BADGE[c.status] ?? "bg-ink-100 text-ink-700"}`}
+                        >
+                          {c.status}
+                        </span>
+                      </div>
+                      {t ? (
+                        <TrackingTimeline tracking={t} showEtd={c.status !== "delivered"} />
+                      ) : (
+                        <p className="text-[12px] text-ink-500">
+                          {c.status === "placed"
+                            ? "Waiting for the seller to accept."
+                            : c.status === "confirmed"
+                              ? "Accepted. Waiting for the seller to press “Ready to ship” (books Ekart)."
+                              : "No Ekart booking on this parcel."}
+                        </p>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
         </div>
 
         {/* Right rail: customer + address + payment */}
@@ -142,6 +220,8 @@ export default async function AdminOrderDetailPage({
               <div>{order.address_snapshot.city}, {order.address_snapshot.state} {order.address_snapshot.pincode}</div>
             </div>
           </div>
+
+          {shipping && <ShippingCostCard result={shipping} bookings={bookings} parcels={parcels} />}
 
           <div className="bg-white border border-ink-200 rounded-xl p-5">
             <div className="text-[11px] font-bold uppercase tracking-wider text-ink-500 mb-3">Payment</div>

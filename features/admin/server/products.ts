@@ -2,6 +2,7 @@ import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
 import { resolveOrCreateBrand, resolveBrandIdBySlug, generateProductCode, saveProductVariants } from "../reference-data";
 import { generateNextSellerCode } from "./sellers";
+import { PACKAGE_MISSING_FILTER } from "@/lib/shipping-package";
 
 // ----------- Products ----------------------------------------------------
 
@@ -31,7 +32,7 @@ async function hydrateSellersAndCategories<T extends { seller_id: string | null;
   }));
 }
 
-export async function listAdminProducts(status: "pending" | "approved" | "rejected" | "all" | "hidden") {
+export async function listAdminProducts(status: "pending" | "approved" | "rejected" | "all" | "hidden" | "no_package") {
   const sb = await supabaseServer();
   let q = sb
     .from("products")
@@ -39,16 +40,44 @@ export async function listAdminProducts(status: "pending" | "approved" | "reject
       id, slug, name, condition, price, mrp, stock, images, specs, description,
       approval_status, visible, cod_available, b2b_available, b2b_moq, sku, hsn_code,
       is_catalog_template, rejection_reason, submitted_at, rejected_at,
+      package_weight_kg, package_length_cm, package_width_cm, package_height_cm,
       seller_id, category_id, created_at
     `)
     .order("created_at", { ascending: false })
     .limit(1000);
   // "hidden" = approved but not visible to buyers (e.g. bulk-imported, awaiting a price).
   if (status === "hidden") q = q.eq("approval_status", "approved").eq("visible", false);
+  // "no_package" = still sellable (not rejected) but with no box size/weight:
+  // charged the flat delivery fee and impossible to book with Ekart.
+  else if (status === "no_package") q = q.neq("approval_status", "rejected").or(PACKAGE_MISSING_FILTER);
   else if (status !== "all") q = q.eq("approval_status", status);
   const { data, error } = await q;
   if (error) throw error;
-  return hydrateSellersAndCategories(sb, (data ?? []) as Array<{ seller_id: string | null; category_id: string | null }>);
+  const rows = (data ?? []) as Array<{
+    seller_id: string | null;
+    category_id: string | null;
+    package_weight_kg: unknown;
+    package_length_cm: unknown;
+    package_width_cm: unknown;
+    package_height_cm: unknown;
+  }>;
+  const withFlag = rows.map(r => ({
+    ...r,
+    package_missing: [r.package_weight_kg, r.package_length_cm, r.package_width_cm, r.package_height_cm].some(v => v == null)
+  }));
+  return hydrateSellersAndCategories(sb, withFlag);
+}
+
+/** True when a product has its box size and weight — required to approve it. */
+export async function productHasPackage(id: string): Promise<boolean | null> {
+  const sb = await supabaseServer();
+  const { data } = await sb
+    .from("products")
+    .select("package_weight_kg, package_length_cm, package_width_cm, package_height_cm")
+    .eq("id", id)
+    .maybeSingle();
+  if (!data) return null;
+  return Object.values(data).every(v => v != null && Number(v) > 0);
 }
 
 export async function getAdminProduct(id: string) {

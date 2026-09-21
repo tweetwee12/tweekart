@@ -4,12 +4,8 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { getAuthUserId, getAuthUserIdFromRequest } from "@/features/cart/server";
 import { getAddress } from "@/features/addresses/server";
 import { resolveStoredCoupon, validateCoupon, errorCopy } from "@/features/coupons/server";
-import {
-  COD_MAX,
-  PENDING_ORDER_TTL_MIN,
-  computeDelivery,
-  computeTax
-} from "@/lib/pricing";
+import { COD_MAX, PENDING_ORDER_TTL_MIN, computeTax } from "@/lib/pricing";
+import { checkoutPincode, quoteDelivery, type DeliveryQuote } from "@/features/shipping/pricing";
 import type {
   CheckoutRevalidation,
   CouponResult,
@@ -101,7 +97,49 @@ async function fetchProducts(ids: string[]): Promise<Map<string, ProductRow>> {
 // a per-line issue list. The PRD §14.2 trust boundary check.
 export type BuyNowInput = { productId: string; variantId?: string | null; qty: number; couponCode?: string | null };
 
-export async function revalidateForCheckout(userId: string | null, buyNow?: BuyNowInput): Promise<CheckoutRevalidation> {
+/**
+ * Where and how the order will be paid for — both change the delivery charge.
+ * Without an address the customer's default one is used; with none at all the
+ * charge is reported as pending rather than as a misleading zero.
+ */
+export type DeliveryContext = { addressId?: string | null; paymentMethod?: PaymentMethod | null };
+
+type DeliveryTotals = { fee: number; pending: boolean; parcels: number; eta_days: number | null };
+
+async function priceDelivery(
+  userId: string,
+  lines: Array<{ product_id: string; qty: number }>,
+  ctx: DeliveryContext,
+  waivesDelivery: boolean
+): Promise<DeliveryTotals> {
+  if (lines.length === 0) return { fee: 0, pending: false, parcels: 0, eta_days: null };
+  const pincode = await checkoutPincode(userId, ctx.addressId);
+  if (!pincode) return { fee: 0, pending: true, parcels: 0, eta_days: null };
+  const quote = await quoteDelivery(lines, pincode, ctx.paymentMethod === "cod");
+  return {
+    // A free-shipping coupon waives every parcel; seller-paid parcels are free anyway.
+    fee: waivesDelivery ? 0 : quote.fee,
+    pending: false,
+    parcels: quote.parcels.length,
+    eta_days: quote.eta_days
+  };
+}
+
+/** The server's delivery quote in the shape the order RPCs take as p_delivery. */
+function toRpcDelivery(quote: DeliveryQuote) {
+  return quote.parcels.map(p => ({
+    seller_id: p.seller_id,
+    fee: p.fee,
+    courier_quote: p.courier_quote,
+    source: p.source
+  }));
+}
+
+export async function revalidateForCheckout(
+  userId: string | null,
+  buyNow?: BuyNowInput,
+  ctx: DeliveryContext = {}
+): Promise<CheckoutRevalidation> {
   if (!userId) {
     return {
       valid: false,
@@ -111,7 +149,7 @@ export async function revalidateForCheckout(userId: string | null, buyNow?: BuyN
       cod_reason: "Sign in to check out"
     };
   }
-  if (buyNow) return revalidateBuyNow(userId, buyNow);
+  if (buyNow) return revalidateBuyNow(userId, buyNow, ctx);
   const { cartId, lines, couponCode } = await readUserCart(userId);
   if (!cartId || lines.length === 0) {
     return {
@@ -203,7 +241,8 @@ export async function revalidateForCheckout(userId: string | null, buyNow?: BuyN
   }
 
   const afterDiscount = Math.max(0, subtotal - discount);
-  const delivery_fee = computeDelivery(afterDiscount, freeShipping);
+  const delivery = await priceDelivery(userId, items, ctx, freeShipping);
+  const delivery_fee = delivery.fee;
   // Prices are GST-inclusive — extract the embedded tax for display, do NOT
   // add it on top of afterDiscount.
   const tax = computeTax(afterDiscount);
@@ -219,13 +258,22 @@ export async function revalidateForCheckout(userId: string | null, buyNow?: BuyN
     ? `COD limit is ₹${COD_MAX.toLocaleString("en-IN")}`
     : undefined;
 
-  return { valid, totals, issues, cod_eligible, cod_reason };
+  return {
+    valid,
+    totals,
+    issues,
+    cod_eligible,
+    cod_reason,
+    delivery_pending: delivery.pending,
+    delivery_parcels: delivery.parcels,
+    delivery_eta_days: delivery.eta_days
+  };
 }
 
 // Buy-now revalidation: validates a single product (no cart) and returns the
 // same shape as cart revalidation, plus the single line item and an explicit
 // coupon outcome the buy-now checkout can surface.
-async function revalidateBuyNow(userId: string, input: BuyNowInput): Promise<CheckoutRevalidation> {
+async function revalidateBuyNow(userId: string, input: BuyNowInput, ctx: DeliveryContext): Promise<CheckoutRevalidation> {
   const empty: OrderTotals = { subtotal: 0, discount: 0, delivery_fee: 0, tax: 0, total: 0 };
   const product = (await fetchProducts([input.productId])).get(input.productId);
   const issues: RevalidationIssue[] = [];
@@ -287,7 +335,8 @@ async function revalidateBuyNow(userId: string, input: BuyNowInput): Promise<Che
   }
 
   const afterDiscount = Math.max(0, subtotal - discount);
-  const delivery_fee = computeDelivery(afterDiscount, freeShipping);
+  const delivery = await priceDelivery(userId, [item], ctx, freeShipping);
+  const delivery_fee = delivery.fee;
   // GST-inclusive — extract embedded tax, do not add on top.
   const tax = computeTax(afterDiscount);
   const total = afterDiscount + delivery_fee;
@@ -300,7 +349,18 @@ async function revalidateBuyNow(userId: string, input: BuyNowInput): Promise<Che
     ? `COD limit is ₹${COD_MAX.toLocaleString("en-IN")}`
     : undefined;
 
-  return { valid: true, totals, issues, items: [item], coupon, cod_eligible, cod_reason };
+  return {
+    valid: true,
+    totals,
+    issues,
+    items: [item],
+    coupon,
+    cod_eligible,
+    cod_reason,
+    delivery_pending: delivery.pending,
+    delivery_parcels: delivery.parcels,
+    delivery_eta_days: delivery.eta_days
+  };
 }
 
 // Atomic single-product order creation. Sibling of createOrderFromCart that
@@ -320,6 +380,14 @@ export async function createBuyNowOrder(
   const address = await getAddress(userId, addressId);
   if (!address) return { ok: false, reason: "address_not_found" };
 
+  // Priced here, from the order's own address and payment method — never
+  // taken from the client (067).
+  const delivery = await quoteDelivery(
+    [{ product_id: productId, qty: Math.max(1, Math.floor(qty) || 1) }],
+    address.pincode,
+    paymentMethod === "cod"
+  );
+
   const sb = await supabaseServer();
   const { data, error } = await sb.rpc("place_buy_now_order", {
     p_user_id: userId,
@@ -338,7 +406,8 @@ export async function createBuyNowOrder(
     p_payment_method: paymentMethod,
     p_coupon_code: couponCode ?? null,
     p_expires_in_minutes: PENDING_ORDER_TTL_MIN,
-    p_variant_id: variantId ?? null
+    p_variant_id: variantId ?? null,
+    p_delivery: toRpcDelivery(delivery)
   });
 
   if (error) return { ok: false, reason: normalizeRpcError(error.message) };
@@ -364,7 +433,12 @@ export async function createOrderFromCart(
   const address = await getAddress(userId, addressId);
   if (!address) return { ok: false, reason: "address_not_found" };
 
-  const { couponCode } = await readUserCart(userId);
+  const { couponCode, lines } = await readUserCart(userId);
+  const delivery = await quoteDelivery(
+    lines.map(l => ({ product_id: l.product_id, qty: l.qty })),
+    address.pincode,
+    paymentMethod === "cod"
+  );
 
   const sb = await supabaseServer();
   const { data, error } = await sb.rpc("place_order", {
@@ -381,7 +455,8 @@ export async function createOrderFromCart(
     },
     p_payment_method: paymentMethod,
     p_coupon_code: couponCode,
-    p_expires_in_minutes: PENDING_ORDER_TTL_MIN
+    p_expires_in_minutes: PENDING_ORDER_TTL_MIN,
+    p_delivery: toRpcDelivery(delivery)
   });
 
   if (error) {

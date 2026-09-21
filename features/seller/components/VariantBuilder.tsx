@@ -182,17 +182,19 @@ export function VariantBuilder({
 
       {error && <p className="text-danger-700 text-xs font-semibold">{error}</p>}
 
+      {/* Six columns don't fit a phone, and the price fields are the last two —
+          without the horizontal scroll a seller on mobile cannot reach them. */}
       {variants.length > 0 && (
-        <div className="border border-ink-200 rounded-md overflow-hidden">
-          <table className="w-full text-sm">
+        <div className="border border-ink-200 rounded-md overflow-x-auto">
+          <table className="w-full text-sm min-w-[720px]">
             <thead className="bg-ink-100 text-[11px] uppercase tracking-wider text-ink-600">
               <tr>
                 <th className="text-left px-3 py-2">Variant</th>
                 <th className="text-left px-3 py-2">Image (optional)</th>
                 <th className="text-left px-3 py-2 w-28">Stock</th>
                 <th className="text-left px-3 py-2 w-32">SKU (optional)</th>
-                <th className="text-left px-3 py-2 w-32">Price override</th>
-                <th className="text-left px-3 py-2 w-32">MRP override</th>
+                <th className="text-left px-3 py-2 w-36">Price</th>
+                <th className="text-left px-3 py-2 w-36">MRP</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-ink-100">
@@ -282,6 +284,11 @@ export function VariantBuilder({
       <p className="text-[11px] text-ink-500">
         Every row needs its own stock count. A photo is only worth adding where the option actually looks different —
         one colour against another. Sizes of the same thing share the listing photos.
+      </p>
+      <p className="text-[11px] text-ink-500">
+        <b className="text-ink-600">Price and MRP are per option.</b> Leave them blank and the option sells at the
+        listing price you set below. Fill them in where an option genuinely costs more or less — a 2XL kurti, a bigger
+        pack — and buyers see that price under the option on the product page, and pay it at checkout.
       </p>
     </div>
   );

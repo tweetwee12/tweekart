@@ -14,7 +14,17 @@ type Section = {
 
 // No drag-and-drop dep — just position numbers + up/down buttons.
 // Position-number inputs let a curator type any value, "Save order" persists.
-export function CmsSectionManager({ initial, surface }: { initial: Section[]; surface: string }) {
+export function CmsSectionManager({
+  initial,
+  surface,
+  notice
+}: {
+  initial: Section[];
+  surface: string;
+  // Shown above the list when something outside it overrides what renders —
+  // currently the "show all products on the home page" switch.
+  notice?: string;
+}) {
   const router = useRouter();
   const [items, setItems] = useState(() => [...initial].sort((a, b) => a.position - b.position));
   const [pending, setPending] = useState(false);
@@ -61,6 +71,11 @@ export function CmsSectionManager({ initial, surface }: { initial: Section[]; su
           {pending ? "Saving…" : saved ? "Saved" : "Save order"}
         </button>
       </header>
+      {notice && (
+        <p className="mx-5 mt-4 text-[12px] text-ink-600 bg-ink-50 border border-ink-200 rounded-md px-3.5 py-2.5">
+          {notice}
+        </p>
+      )}
       <ul className="divide-y divide-ink-100">
         {items
           .map((it, idx) => ({ it, idx }))

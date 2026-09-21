@@ -43,7 +43,7 @@ export const DEFAULT_FOOTER: FooterPayload = {
         { label: "Returns", href: "/returns" },
         { label: "Shipping", href: "/shipping" },
         { label: "Buyer protection", href: "/buyer-protection" },
-        { label: "Track order", href: "/account/orders" }
+        { label: "Track order", href: "/track-order" }
       ]
     },
     {

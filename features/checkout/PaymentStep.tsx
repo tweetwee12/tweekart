@@ -10,11 +10,13 @@ type Props = {
   codReason?: string;
   total: number;
   pending: boolean;
+  /** The total is being re-priced (e.g. COD just chosen); the one shown is stale. */
+  updating?: boolean;
   onBack: () => void;
   onPlace: () => void;
 };
 
-export function PaymentStep({ selected, onSelect, codEligible, codReason, total, pending, onBack, onPlace }: Props) {
+export function PaymentStep({ selected, onSelect, codEligible, codReason, total, pending, updating = false, onBack, onPlace }: Props) {
   return (
     <section className="bg-white border border-ink-200 rounded-xl p-5 md:p-6">
       <h2 className="font-display font-extrabold text-lg mb-4">Payment method</h2>
@@ -31,7 +33,11 @@ export function PaymentStep({ selected, onSelect, codEligible, codReason, total,
       <MethodOption
         id="cod"
         title="Cash on delivery"
-        subtitle={codEligible ? "Pay when your order arrives" : codReason ?? "Not eligible for this order"}
+        subtitle={
+          codEligible
+            ? "Pay when your order arrives · courier delivery costs a little more"
+            : codReason ?? "Not eligible for this order"
+        }
         Icon={Banknote}
         selected={selected === "cod"}
         onSelect={() => onSelect("cod")}
@@ -56,11 +62,11 @@ export function PaymentStep({ selected, onSelect, codEligible, codReason, total,
         <button
           type="button"
           onClick={onPlace}
-          disabled={pending}
+          disabled={pending || updating}
           className="flex-1 h-12 px-5 rounded-md bg-orange-500 text-white font-semibold shadow-orange disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 hover:bg-orange-600"
         >
-          {pending ? "Placing…" : `Place order · ${rupees(total)}`}
-          {!pending && <ArrowRight size={16} strokeWidth={1.75} />}
+          {pending ? "Placing…" : updating ? "Updating total…" : `Place order · ${rupees(total)}`}
+          {!pending && !updating && <ArrowRight size={16} strokeWidth={1.75} />}
         </button>
       </div>
     </section>

@@ -2,12 +2,20 @@
 import { useCallback, useEffect, useState } from "react";
 import { MapPin, Loader2 } from "lucide-react";
 
+// The API also quotes delivery charges and COD; the product page shows only
+// whether the item can be delivered — payment options come at checkout.
 type Result = {
   serviceable: boolean;
   pincode: string;
   eta_days: number | null;
-  cod_available: boolean;
-  reason?: "invalid_pincode" | "not_configured" | "lookup_failed" | "not_serviceable";
+  in_stock?: boolean;
+  reason?:
+    | "invalid_pincode"
+    | "not_configured"
+    | "lookup_failed"
+    | "not_serviceable"
+    | "product_not_found"
+    | "package_not_stated";
 };
 
 const STORAGE_KEY = "tweekart_pincode";
@@ -18,39 +26,68 @@ function reasonCopy(reason: Result["reason"]): string {
       return "Enter a valid 6-digit pincode";
     case "not_serviceable":
       return "Delivery not available to this pincode";
+    // Both of these are our problem, not the buyer's, and neither is something
+    // they can act on — so they get the same neutral line rather than an
+    // internal explanation about missing package data or API credentials.
+    case "package_not_stated":
     case "not_configured":
-      return "Delivery check is unavailable right now";
+      return "Delivery check is unavailable for this item";
+    case "product_not_found":
+      return "This item is no longer available";
     default:
       return "Couldn't check delivery — try again";
   }
 }
 
-export function PincodeChecker() {
+/**
+ * "Do you deliver this to my pincode, and when?"
+ *
+ * `productSlug` makes the answer specific to this listing: it is checked
+ * against the product's real weight and box, so a heavy item correctly reports
+ * as undeliverable to a pincode a small one reaches. Without it the component
+ * falls back to the generic site-wide serviceability check.
+ */
+export function PincodeChecker({ productSlug }: { productSlug?: string }) {
   const [pincode, setPincode] = useState("");
   const [editing, setEditing] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const check = useCallback(async (pin: string) => {
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/serviceability?pincode=${encodeURIComponent(pin)}`);
-      const data = (await res.json()) as Result;
-      setResult(data);
-      if (data.serviceable) {
-        window.localStorage.setItem(STORAGE_KEY, pin);
-        setEditing(false);
+  const check = useCallback(
+    async (pin: string) => {
+      setLoading(true);
+      try {
+        const qs = new URLSearchParams({ pincode: pin });
+        if (productSlug) qs.set("slug", productSlug);
+        const res = await fetch(`/api/serviceability?${qs}`);
+        const data = (await res.json()) as Result;
+        setResult(data);
+        if (data.serviceable) {
+          try {
+            window.localStorage.setItem(STORAGE_KEY, pin);
+          } catch {
+            // Private browsing or blocked storage — the check still worked.
+          }
+          setEditing(false);
+        }
+      } catch {
+        setResult(null);
+      } finally {
+        setLoading(false);
       }
-    } catch {
-      setResult(null);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    },
+    [productSlug]
+  );
 
-  // Restore + re-check the saved pincode on mount.
+  // Restore + re-check the saved pincode on mount. Re-checked rather than
+  // trusted: it is a different product than the one it was saved on.
   useEffect(() => {
-    const saved = window.localStorage.getItem(STORAGE_KEY);
+    let saved: string | null = null;
+    try {
+      saved = window.localStorage.getItem(STORAGE_KEY);
+    } catch {
+      saved = null;
+    }
     if (saved) {
       setPincode(saved);
       void check(saved);
@@ -86,7 +123,7 @@ export function PincodeChecker() {
             <span className="ml-auto text-success-700 font-semibold">
               {result!.eta_days != null
                 ? `Delivery in ${result!.eta_days} day${result!.eta_days === 1 ? "" : "s"}`
-                : "Serviceable"}
+                : "Delivery available"}
             </span>
           </>
         ) : (
@@ -97,7 +134,7 @@ export function PincodeChecker() {
               inputMode="numeric"
               maxLength={6}
               value={pincode}
-              onChange={(e) => setPincode(e.target.value.replace(/\D/g, ""))}
+              onChange={e => setPincode(e.target.value.replace(/\D/g, ""))}
               placeholder="Pincode"
               aria-label="Delivery pincode"
               className="w-24 h-8 px-2 border border-ink-300 rounded text-sm outline-none focus:border-orange-500 transition-colors"
@@ -114,18 +151,12 @@ export function PincodeChecker() {
         )}
       </div>
 
-      {/* COD note when serviceable */}
-      {showResultRow && (
-        <div className="mt-1.5 text-[12px] text-ink-500 pl-6">
-          {result!.cod_available ? "Cash on delivery available" : "Prepaid only at this pincode"}
-        </div>
+      {showResultRow && result!.in_stock === false && (
+        <div className="mt-1 text-[12px] text-danger-700 font-semibold pl-6">Out of stock</div>
       )}
 
-      {/* Error / unavailable note */}
       {!loading && result && !result.serviceable && (
-        <div className="mt-1.5 text-[12px] text-danger-700 font-semibold pl-6">
-          {reasonCopy(result.reason)}
-        </div>
+        <div className="mt-1.5 text-[12px] text-danger-700 font-semibold pl-6">{reasonCopy(result.reason)}</div>
       )}
     </div>
   );

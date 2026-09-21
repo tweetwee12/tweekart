@@ -110,6 +110,7 @@ export default function B2BCheckoutPage() {
                   selectedId={addressId}
                   onSelect={setAddressId}
                   onContinue={placeOrder}
+                  items={cart?.lines.map(l => ({ product_id: l.product_id, qty: l.qty }))}
                 />
                 {pending && (
                   <p className="text-[13px] text-ink-500 font-semibold">Creating your order…</p>
