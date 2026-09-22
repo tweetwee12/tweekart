@@ -98,13 +98,13 @@ export function Gstr8ReadMe({ hasCollectorGstin }: { hasCollectorGstin: boolean 
             GSTR8 JSON File&rdquo; to import it. If every row lands in the right column, the format is right.
           </li>
           <li>
-            <strong>TCS is not withheld from payouts.</strong> The figures on GST &amp; TCS are a liability worked
-            out from orders, not tax already held.
+            <strong>TCS is withheld from seller settlements</strong> at 0.5% of taxable value, stamped on each
+            parcel when its lines land. The figures on GST &amp; TCS are tax actually held, not an estimate.
           </li>
           <li>
-            <strong>Returns are not in the numbers.</strong> A return is recorded against an order, not a seller,
-            so returned value cannot be netted off a seller&apos;s row. Net amounts are overstated by whatever came
-            back.
+            <strong>A return still covers a whole order.</strong> Its refund is split across that order&apos;s
+            lines by value and nets off the right seller, but there is no item picker on the customer side yet,
+            so a partial return cannot be expressed.
           </li>
         </ul>
       </div>

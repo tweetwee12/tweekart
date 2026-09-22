@@ -5,12 +5,13 @@ import { posLabel, stateCodeFromGstin, stateCodeFromName } from "@/lib/gst-state
 import { round2, splitTcs, tcsRateForPeriod } from "@/lib/tcs";
 
 /**
- * The GSTR-8 Table 3 working sheet, derived from orders.
+ * The GSTR-8 Table 3 working sheet.
  *
- * WHAT THIS IS NOT: a record of tax collected. Nothing in the app withholds
- * TCS today, so every figure here is a LIABILITY derived from order data —
- * what GSTR-8 would report if the return were filed for this period. It is a
- * working sheet for the finance team and a readiness check, not a ledger.
+ * Since migration 075 this reports tax that is actually WITHHELD, not an
+ * estimate: `order_consignments.tcs_amount` is stamped when a parcel's lines
+ * land and deducted from the seller's settlement, and returns are attributed
+ * per seller through `return_items`. The figures here and the money held are
+ * the same number.
  *
  * Choices this derivation makes, each of which an accountant may want changed:
  *
@@ -36,7 +37,7 @@ import { round2, splitTcs, tcsRateForPeriod } from "@/lib/tcs";
 const COUNTED_STATUSES = ["placed", "confirmed", "packed", "shipped", "delivered"] as const;
 
 export const RETURNS_CAVEAT =
-  "Returns are recorded per ORDER, not per seller or per item (`returns.refund_amount`). An order split across several sellers gives no way to say whose supply came back, so returned value cannot be attributed to a seller's row. The returns columns below are therefore zero, and the net is overstated by the value of anything returned.";
+  "Returns are attributed per seller and line (`return_items`, migration 075), so returned value nets off the row whose goods came back. A return still covers the whole order — there is no item picker on the customer side yet — so its refund is split across that order's lines in proportion to their value.";
 
 export type Gstr8Row = {
   seller_id: string;
@@ -127,19 +128,32 @@ export async function getGstr8Working(year: number, month: number): Promise<Gstr
     posByOrder.set(o.id, stateCodeFromName(state));
   }
 
-  // Line values per seller. Chunked: `in` with thousands of ids is refused.
-  const items: { order_id: string; seller_id: string | null; line_total: number }[] = [];
+  // Taxable value per parcel, as stamped at order time (migration 075). Read
+  // rather than recomputed from line totals: this is the figure TCS was
+  // actually withheld on, so the return and the money agree by construction.
+  // Chunked because `in` with thousands of ids is refused.
+  const parcels: { order_id: string; seller_id: string; tcs_taxable_value: number }[] = [];
+  const returnLines: { order_id: string; seller_id: string; amount: number }[] = [];
   const ids = [...posByOrder.keys()];
   for (let i = 0; i < ids.length; i += 500) {
-    const { data, error: itemsErr } = await sb
-      .from("order_items")
-      .select("order_id, seller_id, line_total")
-      .in("order_id", ids.slice(i, i + 500));
-    if (itemsErr) throw itemsErr;
-    items.push(...((data ?? []) as typeof items));
+    const chunk = ids.slice(i, i + 500);
+    const [{ data: cons, error: consErr }, { data: rets, error: retsErr }] = await Promise.all([
+      sb.from("order_consignments").select("order_id, seller_id, tcs_taxable_value").in("order_id", chunk),
+      // A rejected return is not a return: the goods stayed with the customer,
+      // so its value must not come off the seller's supplies.
+      sb
+        .from("return_items")
+        .select("order_id, seller_id, amount, returns!inner(status)")
+        .in("order_id", chunk)
+        .neq("returns.status", "rejected")
+    ]);
+    if (consErr) throw consErr;
+    if (retsErr) throw retsErr;
+    parcels.push(...((cons ?? []) as typeof parcels));
+    returnLines.push(...((rets ?? []) as unknown as typeof returnLines));
   }
 
-  const sellerIds = [...new Set(items.map(i => i.seller_id).filter((s): s is string => !!s))];
+  const sellerIds = [...new Set(parcels.map(p => p.seller_id).filter((s): s is string => !!s))];
   const [sellers, verifications] = await Promise.all([
     sellerNames(sellerIds),
     verifiedGstins(sellerIds)
@@ -147,7 +161,12 @@ export async function getGstr8Working(year: number, month: number): Promise<Gstr
 
   // Group by (seller, POS) — the row key GSTR-8 Table 3 uses.
   const acc = new Map<string, Gstr8Row & { orderIds: Set<string> }>();
-  for (const item of items) {
+  const rowFor = (sellerId: string, orderId: string) => {
+    const pos = posByOrder.get(orderId) ?? null;
+    return acc.get(`${sellerId}|${pos ?? "?"}`);
+  };
+
+  for (const item of parcels) {
     if (!item.seller_id) continue;
     const pos = posByOrder.get(item.order_id) ?? null;
     const key = `${item.seller_id}|${pos ?? "?"}`;
@@ -177,9 +196,21 @@ export async function getGstr8Working(year: number, month: number): Promise<Gstr
       };
       acc.set(key, row);
     }
-    // TCS is on the taxable value; line_total is GST-inclusive.
-    row.gross_unregistered = round2(row.gross_unregistered + taxableValue(item.line_total));
+    // Already the taxable value — extracted from the GST-inclusive prices when
+    // the parcel was stamped, not re-derived here.
+    row.gross_unregistered = round2(row.gross_unregistered + Number(item.tcs_taxable_value ?? 0));
     row.orderIds.add(item.order_id);
+  }
+
+  // Returned value comes off the seller whose goods came back. `amount` is
+  // GST-inclusive like a line total, so the taxable part is extracted to sit on
+  // the same footing as the gross above.
+  for (const line of returnLines) {
+    const row = rowFor(line.seller_id, line.order_id);
+    // A return against an order outside this period has no row to reduce; it
+    // belongs to the period the supply was made in, not this one.
+    if (!row) continue;
+    row.returns_unregistered = round2(row.returns_unregistered + taxableValue(Number(line.amount ?? 0)));
   }
 
   const rows: Gstr8Row[] = [];

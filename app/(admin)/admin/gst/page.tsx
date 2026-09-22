@@ -23,8 +23,9 @@ const rupees = (n: number) =>
  * Two things live here: whether we *can* file (sellers' GSTINs proven, the
  * platform's own TCS registration configured), and what the numbers *would be*
  * for a given month. The second is a working sheet derived from orders, not a
- * ledger of tax collected — nothing withholds TCS yet, and the page says so
- * rather than letting a total be mistaken for money held.
+ * ledger. Since migration 075 it is both: TCS is stamped per parcel and
+ * deducted from the seller's settlement, so the figures here and the money
+ * withheld are the same number.
  */
 export default async function AdminGstPage({
   searchParams
@@ -139,8 +140,8 @@ export default async function AdminGstPage({
             </h2>
             <p className="text-[13px] text-ink-600 mt-1 max-w-3xl">
               One row per seller GSTIN and place of supply, as the return is keyed. Derived from orders placed in
-              the month &mdash; <strong>this is a liability, not tax held</strong>: nothing withholds TCS from
-              payouts yet.
+              the month. <strong>TCS shown here is withheld from seller settlements</strong> and reported in this
+              return (migration 075).
             </p>
           </div>
           <PeriodPicker year={year} month={month} />
@@ -240,7 +241,7 @@ export default async function AdminGstPage({
         <h2 className="font-display font-extrabold text-base">How these figures are derived</h2>
         <ul className="mt-3 space-y-2 text-[13px] text-ink-700 list-disc pl-5">
           <li>
-            <strong>Returns are missing.</strong> {RETURNS_CAVEAT}
+            <strong>Returns net off per seller.</strong> {RETURNS_CAVEAT}
           </li>
           <li>
             <strong>Counted when placed.</strong> Value is taken from orders placed in the month, excluding
