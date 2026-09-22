@@ -14,6 +14,8 @@ import {
 import { errorIndex, validateDraft, type CellError } from "@/lib/gstr8/validate";
 import { GST_STATES } from "@/lib/gst-state-codes";
 import { Gstr8MasterSheet } from "./Gstr8MasterSheet";
+import { Gstr8ReadMe } from "./Gstr8ReadMe";
+import { Gstr8MasterData } from "./Gstr8MasterData";
 import type { MasterSupplier } from "@/features/admin/server/gstr8Suppliers";
 
 /**
@@ -112,8 +114,11 @@ const SHEETS: { key: Gstr8SheetKey; label: string; columns: ColumnSpec[]; empty:
 
 type RowBag = Record<string, string>;
 
-/** The tab strip: the four data sheets, then the two master lists. */
-type TabKey = Gstr8SheetKey | "masterRd" | "masterUnrd";
+/**
+ * The tab strip, in the workbook's own sheet order: Read Me, the four data
+ * sheets, the two supplier lists, then Master sheet.
+ */
+type TabKey = Gstr8SheetKey | "readMe" | "masterRd" | "masterUnrd" | "masterData";
 
 export function Gstr8Utility({
   initialDraft,
@@ -130,8 +135,13 @@ export function Gstr8Utility({
   // the data sheets without a reload.
   const [rd, setRd] = useState<MasterSupplier[]>(initialRd);
   const [unrd, setUnrd] = useState<MasterSupplier[]>(initialUnrd);
-  const isMaster = tab === "masterRd" || tab === "masterUnrd";
-  const sheet: Gstr8SheetKey = isMaster ? "tcs" : (tab as Gstr8SheetKey);
+  // Anything that is not one of the four data sheets: Read Me, the two supplier
+  // lists and Master sheet. Only the grid is withheld on these — the Home bar
+  // stays, because the period and Save belong to the page rather than to one
+  // sheet, and the workbook's own Home is a sheet only because a spreadsheet
+  // has no other place to put it.
+  const isReference = tab === "readMe" || tab === "masterRd" || tab === "masterUnrd" || tab === "masterData";
+  const sheet: Gstr8SheetKey = isReference ? "tcs" : (tab as Gstr8SheetKey);
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState<null | "prefill" | "load">(null);
   const [note, setNote] = useState<string | null>(null);
@@ -319,6 +329,18 @@ export function Gstr8Utility({
           lists sit after a divider: they are reference data, not part of the
           return, and they do not carry row counts from the draft. */}
       <div className="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setTab("readMe")}
+          className={`h-9 px-3.5 rounded-md text-[13px] font-bold ${
+            tab === "readMe" ? "bg-navy-900 text-white" : "bg-white border border-ink-200 text-ink-700 hover:bg-ink-100"
+          }`}
+        >
+          Read Me
+        </button>
+
+        <span className="w-px h-6 bg-ink-200 mx-1" aria-hidden />
+
         {SHEETS.map(s => {
           const count = validation.sheets.find(v => v.sheet === s.key)?.errors.length ?? 0;
           const rowCount = (draft[s.key] as unknown[]).length;
@@ -358,7 +380,22 @@ export function Gstr8Utility({
             <span className={`text-[11px] ${tab === key ? "text-white/70" : "text-ink-500"}`}>{count}</span>
           </button>
         ))}
+
+        <button
+          type="button"
+          onClick={() => setTab("masterData")}
+          className={`h-9 px-3.5 rounded-md text-[13px] font-bold ${
+            tab === "masterData"
+              ? "bg-navy-900 text-white"
+              : "bg-white border border-ink-200 text-ink-700 hover:bg-ink-100"
+          }`}
+        >
+          Master sheet
+        </button>
       </div>
+
+      {tab === "readMe" && <Gstr8ReadMe hasCollectorGstin={!!draft.gstin.trim()} />}
+      {tab === "masterData" && <Gstr8MasterData />}
 
       {tab === "masterRd" && (
         <Gstr8MasterSheet kind="rd" initialRows={rd} onChanged={setRd} />
@@ -370,7 +407,7 @@ export function Gstr8Utility({
       {/* The grid. Not rendered at all on a master tab rather than hidden with
           CSS: two grids in the DOM means two tables and two datalists with the
           same ids, which confuses assistive tech and anything walking the page. */}
-      {!isMaster && (
+      {!isReference && (
       <section className="bg-white border border-ink-200 rounded-xl p-5">
         <div className="flex items-center justify-between gap-3 mb-3">
           <h2 className="font-display font-extrabold text-base">{active.label}</h2>
