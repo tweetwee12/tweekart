@@ -1,0 +1,361 @@
+import "server-only";
+import { supabaseAdmin } from "@/lib/supabase/admin";
+import { GST_RATE } from "@/lib/pricing";
+import { posLabel, stateCodeFromGstin, stateCodeFromName } from "@/lib/gst-state-codes";
+import { round2, splitTcs, tcsRateForPeriod } from "@/lib/tcs";
+
+/**
+ * The GSTR-8 Table 3 working sheet, derived from orders.
+ *
+ * WHAT THIS IS NOT: a record of tax collected. Nothing in the app withholds
+ * TCS today, so every figure here is a LIABILITY derived from order data —
+ * what GSTR-8 would report if the return were filed for this period. It is a
+ * working sheet for the finance team and a readiness check, not a ledger.
+ *
+ * Choices this derivation makes, each of which an accountant may want changed:
+ *
+ * - **Supplies are counted when the order is placed**, on `placed_at`, not when
+ *   it ships or is delivered. GSTR-8 reports supplies made in the period.
+ *   Orders still `pending_payment`, and cancelled ones, are excluded.
+ * - **Every B2C customer counts as an unregistered person.** The storefront
+ *   never collects a customer GSTIN, so there is no basis to call any of them
+ *   registered. That puts all B2C value in the "unregistered" columns.
+ * - **B2B orders are excluded entirely.** There Tweekart is the supplier of
+ *   record rather than the operator (see lib/company.ts), and section 52 TCS
+ *   applies to supplies made by OTHER suppliers through the platform.
+ * - **Taxable value is extracted from the GST-inclusive line total**, at the
+ *   flat platform rate. TCS is on the taxable value, not on what the customer
+ *   paid. A per-HSN rate would change these numbers.
+ * - **Delivery is not part of the supply value.** It is the operator's charge
+ *   to the customer, not the seller's supply.
+ *
+ * Returns are the known gap — see `RETURNS_CAVEAT`.
+ */
+
+/** Order states whose value counts as a supply made. */
+const COUNTED_STATUSES = ["placed", "confirmed", "packed", "shipped", "delivered"] as const;
+
+export const RETURNS_CAVEAT =
+  "Returns are recorded per ORDER, not per seller or per item (`returns.refund_amount`). An order split across several sellers gives no way to say whose supply came back, so returned value cannot be attributed to a seller's row. The returns columns below are therefore zero, and the net is overstated by the value of anything returned.";
+
+export type Gstr8Row = {
+  seller_id: string;
+  business_name: string;
+  gstin: string | null;
+  gstin_verified: boolean;
+  pos_code: string | null;
+  pos_label: string;
+  /** Rupees, taxable value (GST extracted), supplies to unregistered persons. */
+  gross_unregistered: number;
+  gross_registered: number;
+  returns_unregistered: number;
+  returns_registered: number;
+  net: number;
+  igst: number;
+  cgst: number;
+  sgst: number;
+  orders: number;
+  /** Why this row cannot go into a return as-is. Empty means it can. */
+  issues: string[];
+};
+
+export type Gstr8Working = {
+  year: number;
+  month: number;
+  rate: number;
+  straddlesChange: boolean;
+  rows: Gstr8Row[];
+  totals: {
+    net: number;
+    igst: number;
+    cgst: number;
+    sgst: number;
+    tcs: number;
+    orders: number;
+    /**
+     * Net value on rows that got NO tax split, because their POS could not be
+     * mapped or the collector GSTIN is unset. `tcs` excludes it, so without
+     * this number the headline silently understates the liability.
+     */
+    unsplitNet: number;
+  };
+  /** Rows that cannot be filed until something is fixed. */
+  blockedRows: number;
+  collectorStateCode: string | null;
+};
+
+/** The operator's own TCS registration, from env. Decides intra vs inter-state. */
+export function collectorGstin(): string | null {
+  return process.env.COMPANY_GSTIN?.trim().toUpperCase() || null;
+}
+
+export async function getGstr8Working(year: number, month: number): Promise<Gstr8Working> {
+  const sb = supabaseAdmin();
+  const from = new Date(Date.UTC(year, month - 1, 1)).toISOString();
+  const to = new Date(Date.UTC(year, month, 1)).toISOString();
+  const { rate, straddlesChange } = tcsRateForPeriod(year, month);
+  const collectorState = stateCodeFromGstin(collectorGstin());
+
+  const { data: orders, error } = await sb
+    .from("orders")
+    .select("id, address_snapshot, placed_at, status")
+    .gte("placed_at", from)
+    .lt("placed_at", to)
+    .in("status", COUNTED_STATUSES as unknown as string[]);
+  if (error) throw error;
+
+  const orderRows = (orders ?? []) as { id: string; address_snapshot: Record<string, unknown> | null }[];
+  if (orderRows.length === 0) {
+    return emptyWorking(year, month, rate, straddlesChange, collectorState);
+  }
+
+  // POS per order, off the address snapshot taken at order time.
+  const posByOrder = new Map<string, string | null>();
+  for (const o of orderRows) {
+    const state = typeof o.address_snapshot?.state === "string" ? (o.address_snapshot.state as string) : null;
+    posByOrder.set(o.id, stateCodeFromName(state));
+  }
+
+  // Line values per seller. Chunked: `in` with thousands of ids is refused.
+  const items: { order_id: string; seller_id: string | null; line_total: number }[] = [];
+  const ids = [...posByOrder.keys()];
+  for (let i = 0; i < ids.length; i += 500) {
+    const { data, error: itemsErr } = await sb
+      .from("order_items")
+      .select("order_id, seller_id, line_total")
+      .in("order_id", ids.slice(i, i + 500));
+    if (itemsErr) throw itemsErr;
+    items.push(...((data ?? []) as typeof items));
+  }
+
+  const sellerIds = [...new Set(items.map(i => i.seller_id).filter((s): s is string => !!s))];
+  const [sellers, verifications] = await Promise.all([
+    sellerNames(sellerIds),
+    verifiedGstins(sellerIds)
+  ]);
+
+  // Group by (seller, POS) — the row key GSTR-8 Table 3 uses.
+  const acc = new Map<string, Gstr8Row & { orderIds: Set<string> }>();
+  for (const item of items) {
+    if (!item.seller_id) continue;
+    const pos = posByOrder.get(item.order_id) ?? null;
+    const key = `${item.seller_id}|${pos ?? "?"}`;
+    let row = acc.get(key);
+    if (!row) {
+      const seller = sellers.get(item.seller_id);
+      const gstin = seller?.gstin ?? null;
+      row = {
+        seller_id: item.seller_id,
+        business_name: seller?.business_name ?? "Unknown seller",
+        gstin,
+        gstin_verified: verifications.get(item.seller_id) === gstin && !!gstin,
+        pos_code: pos,
+        pos_label: pos ? posLabel(pos) : "Unmapped state",
+        gross_unregistered: 0,
+        gross_registered: 0,
+        returns_unregistered: 0,
+        returns_registered: 0,
+        net: 0,
+        igst: 0,
+        cgst: 0,
+        sgst: 0,
+        orders: 0,
+        issues: [],
+        orderIds: new Set<string>()
+      };
+      acc.set(key, row);
+    }
+    // TCS is on the taxable value; line_total is GST-inclusive.
+    row.gross_unregistered = round2(row.gross_unregistered + taxableValue(item.line_total));
+    row.orderIds.add(item.order_id);
+  }
+
+  const rows: Gstr8Row[] = [];
+  for (const row of acc.values()) {
+    row.orders = row.orderIds.size;
+    row.gross_unregistered = round2(row.gross_unregistered);
+    row.net = round2(
+      row.gross_unregistered + row.gross_registered - row.returns_unregistered - row.returns_registered
+    );
+    // Place of supply decides the heads. With no collector GSTIN configured we
+    // cannot tell intra from inter, so the split is left empty and flagged
+    // rather than guessed — guessing would put tax under the wrong head.
+    if (collectorState && row.pos_code) {
+      const split = splitTcs(row.net, rate, row.pos_code !== collectorState);
+      row.igst = split.igst;
+      row.cgst = split.cgst;
+      row.sgst = split.sgst;
+    }
+    if (!row.gstin) row.issues.push("No GSTIN on the seller record");
+    else if (!row.gstin_verified) row.issues.push("GSTIN not verified with the GST department");
+    if (!row.pos_code) row.issues.push("Delivery state could not be mapped to a POS code");
+    if (!collectorState) row.issues.push("Platform TCS GSTIN not configured");
+    const { orderIds: _drop, ...clean } = row;
+    rows.push(clean);
+  }
+
+  // The return is keyed on (GSTIN, POS) and the portal refuses a repeat: "POS
+  // for same GSTIN cannot be repeated in a tax-period". Two seller ACCOUNTS
+  // sharing one GSTIN produce exactly that the moment both ship to the same
+  // state, so it is caught here rather than at upload — and it is the concrete
+  // harm behind the one-account-per-GSTIN rule, not a theoretical one.
+  const seen = new Map<string, Gstr8Row[]>();
+  for (const row of rows) {
+    if (!row.gstin || !row.pos_code) continue;
+    const key = `${row.gstin}|${row.pos_code}`;
+    const list = seen.get(key) ?? [];
+    list.push(row);
+    seen.set(key, list);
+  }
+  for (const [, list] of seen) {
+    if (list.length < 2) continue;
+    const names = list.map(r => r.business_name).join(" and ");
+    for (const row of list) {
+      row.issues.push(`Same GSTIN and POS as ${list.length - 1} other row (${names}) — the return cannot hold both`);
+    }
+  }
+
+  rows.sort((a, b) => b.net - a.net || a.business_name.localeCompare(b.business_name));
+
+  const totals = rows.reduce(
+    (t, r) => ({
+      net: round2(t.net + r.net),
+      igst: round2(t.igst + r.igst),
+      cgst: round2(t.cgst + r.cgst),
+      sgst: round2(t.sgst + r.sgst),
+      tcs: round2(t.tcs + r.igst + r.cgst + r.sgst),
+      orders: t.orders + r.orders,
+      // A row with value but no tax split is value the total cannot speak for.
+      unsplitNet: round2(t.unsplitNet + (r.igst + r.cgst + r.sgst === 0 ? r.net : 0))
+    }),
+    { net: 0, igst: 0, cgst: 0, sgst: 0, tcs: 0, orders: 0, unsplitNet: 0 }
+  );
+
+  return {
+    year,
+    month,
+    rate,
+    straddlesChange,
+    rows,
+    totals,
+    blockedRows: rows.filter(r => r.issues.length > 0).length,
+    collectorStateCode: collectorState
+  };
+}
+
+/** Taxable value inside a GST-inclusive amount: 1180 at 18% → 1000. */
+function taxableValue(inclusive: number): number {
+  return round2(inclusive / (1 + GST_RATE));
+}
+
+function emptyWorking(
+  year: number,
+  month: number,
+  rate: number,
+  straddlesChange: boolean,
+  collectorStateCode: string | null
+): Gstr8Working {
+  return {
+    year,
+    month,
+    rate,
+    straddlesChange,
+    rows: [],
+    totals: { net: 0, igst: 0, cgst: 0, sgst: 0, tcs: 0, orders: 0, unsplitNet: 0 },
+    blockedRows: 0,
+    collectorStateCode
+  };
+}
+
+async function sellerNames(ids: string[]): Promise<Map<string, { business_name: string; gstin: string | null }>> {
+  const out = new Map<string, { business_name: string; gstin: string | null }>();
+  if (ids.length === 0) return out;
+  const sb = supabaseAdmin();
+  const [{ data: sellers }, { data: apps }] = await Promise.all([
+    sb.from("sellers").select("user_id, business_name, gst_number").in("user_id", ids),
+    sb.from("seller_applications").select("user_id, gst_number").in("user_id", ids).eq("status", "approved")
+  ]);
+  // Same fallback as liveIdentity(): migration 061's backfill leaves
+  // sellers.gst_number NULL for anyone who never edited their details.
+  const appGstin = new Map(
+    ((apps ?? []) as { user_id: string; gst_number: string | null }[]).map(a => [a.user_id, a.gst_number])
+  );
+  for (const s of (sellers ?? []) as { user_id: string; business_name: string; gst_number: string | null }[]) {
+    out.set(s.user_id, {
+      business_name: s.business_name,
+      gstin: s.gst_number ?? appGstin.get(s.user_id) ?? null
+    });
+  }
+  return out;
+}
+
+async function verifiedGstins(ids: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (ids.length === 0) return out;
+  const sb = supabaseAdmin();
+  const { data } = await sb.from("gst_verifications").select("user_id, gstin").in("user_id", ids);
+  for (const v of (data ?? []) as { user_id: string; gstin: string }[]) out.set(v.user_id, v.gstin);
+  return out;
+}
+
+// --- Readiness -------------------------------------------------------------
+
+export type GstReadiness = {
+  sellers: number;
+  verified: number;
+  unverifiedWithGstin: number;
+  noGstin: number;
+  /** GSTINs claimed by more than one seller account — only one can ever verify. */
+  sharedGstins: { gstin: string; sellers: { business_name: string; seller_code: string | null }[] }[];
+  collectorGstinSet: boolean;
+  providerConfigured: boolean;
+};
+
+/**
+ * What stands between today and being able to file. Every number here is a
+ * count of something a person has to act on, not a metric.
+ */
+export async function getGstReadiness(): Promise<GstReadiness> {
+  const sb = supabaseAdmin();
+  const [{ data: sellers }, { data: apps }, { data: verifications }] = await Promise.all([
+    sb.from("sellers").select("user_id, business_name, seller_code, gst_number"),
+    sb.from("seller_applications").select("user_id, gst_number").eq("status", "approved"),
+    sb.from("gst_verifications").select("user_id, gstin")
+  ]);
+
+  const appGstin = new Map(
+    ((apps ?? []) as { user_id: string; gst_number: string | null }[]).map(a => [a.user_id, a.gst_number])
+  );
+  const verified = new Set(((verifications ?? []) as { user_id: string }[]).map(v => v.user_id));
+
+  const rows = ((sellers ?? []) as {
+    user_id: string;
+    business_name: string;
+    seller_code: string | null;
+    gst_number: string | null;
+  }[]).map(s => ({
+    ...s,
+    gstin: s.gst_number ?? appGstin.get(s.user_id) ?? null,
+    isVerified: verified.has(s.user_id)
+  }));
+
+  const byGstin = new Map<string, { business_name: string; seller_code: string | null }[]>();
+  for (const r of rows) {
+    if (!r.gstin) continue;
+    const list = byGstin.get(r.gstin) ?? [];
+    list.push({ business_name: r.business_name, seller_code: r.seller_code });
+    byGstin.set(r.gstin, list);
+  }
+
+  return {
+    sellers: rows.length,
+    verified: rows.filter(r => r.isVerified).length,
+    unverifiedWithGstin: rows.filter(r => !r.isVerified && r.gstin).length,
+    noGstin: rows.filter(r => !r.gstin).length,
+    sharedGstins: [...byGstin.entries()]
+      .filter(([, list]) => list.length > 1)
+      .map(([gstin, list]) => ({ gstin, sellers: list })),
+    collectorGstinSet: !!collectorGstin(),
+    providerConfigured: !!process.env.GSTN_CLIENT_ID
+  };
+}

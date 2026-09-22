@@ -11,6 +11,7 @@ import {
   FileSpreadsheet,
   FileText,
   History,
+  Landmark,
   LayoutGrid,
   PanelBottom,
   Percent,
@@ -67,6 +68,7 @@ const SECTIONS: PanelNavSection[] = [
       { href: "/admin/orders", label: "Orders", Icon: Truck },
       { href: "/admin/sales/master-sheet", label: "Sales master sheet", Icon: Receipt },
       { href: "/admin/finance", label: "Finance", Icon: Wallet },
+      { href: "/admin/gst", label: "GST & TCS", Icon: Landmark },
       { href: "/admin/coupons", label: "Coupons", Icon: Ticket },
       { href: "/admin/returns", label: "Returns", Icon: RotateCcw },
       { href: "/admin/reviews", label: "Reviews", Icon: Star }
