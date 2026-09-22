@@ -69,6 +69,7 @@ const SECTIONS: PanelNavSection[] = [
       { href: "/admin/sales/master-sheet", label: "Sales master sheet", Icon: Receipt },
       { href: "/admin/finance", label: "Finance", Icon: Wallet },
       { href: "/admin/gst", label: "GST & TCS", Icon: Landmark },
+      { href: "/admin/gst/utility", label: "GSTR-8 utility", Icon: FileSpreadsheet },
       { href: "/admin/coupons", label: "Coupons", Icon: Ticket },
       { href: "/admin/returns", label: "Returns", Icon: RotateCcw },
       { href: "/admin/reviews", label: "Reviews", Icon: Star }

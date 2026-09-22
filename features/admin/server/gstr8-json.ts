@@ -1,6 +1,8 @@
 import "server-only";
 import type { Gstr8Row, Gstr8Working } from "./gstr8";
 import { collectorGstin } from "./gstr8";
+import { MONTHS, type AmendRow, type AmendUnrdRow, type Gstr8Draft, type TcsRow, type UnrdRow } from "@/lib/gstr8/types";
+import { periodYear } from "@/lib/gstr8/validate";
 
 /**
  * The GSTR-8 upload payload — what the GST portal accepts in place of the
@@ -48,7 +50,7 @@ export type Gstr8Json = {
   gstin: string;
   /** Return period as MMYYYY, e.g. "092026". */
   fp: string;
-  tcs: Gstr8JsonRow[];
+  tcs?: Gstr8JsonRow[];
 };
 
 export type Gstr8Export =
@@ -107,4 +109,115 @@ export function buildGstr8Json(working: Gstr8Working): Gstr8Export {
 /** Two decimals, as the utility writes them — never more, never a thousands separator. */
 function money(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
+// --- The keyed draft (the rebuilt utility) --------------------------------
+
+/**
+ * The same payload, built from what a person keyed into /admin/gst/utility
+ * rather than from orders.
+ *
+ * All four sheets, not just Table 3: `tcs`, the amendments under `tcsa`, the
+ * unregistered supplies under `urda`, and their amendments. Those three array
+ * names are read out of the utility's VBA (`,"tcsa":` and `,"urda":` appear
+ * verbatim in its generator); the fourth, for amendments to unregistered
+ * supplies, did not survive decompression and is written as `urdaa` — the one
+ * name here that is a guess, and the reason the round-trip check in the module
+ * header matters. An array with no rows is omitted, as the utility omits a
+ * sheet left blank.
+ */
+export function buildDraftJson(draft: Gstr8Draft): Gstr8Export {
+  const gstin = (draft.gstin || collectorGstin() || "").trim().toUpperCase();
+  if (!gstin) return { ok: false, reason: "no_collector_gstin" };
+
+  const monthIndex = MONTHS.indexOf(draft.month as (typeof MONTHS)[number]);
+  const year = periodYear(draft.fy, monthIndex);
+  if (monthIndex < 0 || year == null) return { ok: false, reason: "no_filable_rows" };
+
+  const total = draft.tcs.length + draft.unrd.length + draft.amend.length + draft.amendUnrd.length;
+  if (total === 0) return { ok: false, reason: "no_filable_rows" };
+
+  const fp = `${String(monthIndex + 1).padStart(2, "0")}${year}`;
+  const payload: Gstr8Json & Record<string, unknown> = { gstin, fp, tcs: draft.tcs.map(tcsRow) };
+
+  if (draft.amend.length > 0) payload.tcsa = draft.amend.map(amendRow);
+  if (draft.unrd.length > 0) payload.urda = draft.unrd.map(unrdRow);
+  if (draft.amendUnrd.length > 0) payload.urdaa = draft.amendUnrd.map(amendUnrdRow);
+  if (draft.tcs.length === 0) delete (payload as { tcs?: unknown }).tcs;
+
+  return {
+    ok: true,
+    filename: `returns_${fp}_R8_${gstin}.json`,
+    payload: payload as Gstr8Json,
+    included: total,
+    excluded: 0
+  };
+}
+
+const n = (v: string): number => {
+  const parsed = Number(String(v ?? "").trim().replace(/,/g, ""));
+  return Number.isFinite(parsed) ? money(parsed) : 0;
+};
+const flagOf = (action: string): "A" | "D" => (action === "Delete" ? "D" : "A");
+
+function tcsRow(r: TcsRow) {
+  return {
+    stin: r.gstin.trim().toUpperCase(),
+    pos: r.pos,
+    supR: n(r.sup_reg),
+    retsupR: n(r.ret_reg),
+    supU: n(r.sup_unreg),
+    retsupU: n(r.ret_unreg),
+    amt: n(r.net),
+    iamt: n(r.igst),
+    camt: n(r.cgst),
+    samt: n(r.sgst),
+    flag: flagOf(r.action)
+  };
+}
+
+function amendRow(r: AmendRow) {
+  const omonth = MONTHS.indexOf(r.o_month as (typeof MONTHS)[number]) + 1;
+  const oyear = periodYear(r.o_year, omonth - 1);
+  return {
+    // The amended period, in the same MMYYYY shape as the envelope's `fp`.
+    omon: `${String(omonth).padStart(2, "0")}${oyear ?? ""}`,
+    ostin: r.o_gstin.trim().toUpperCase(),
+    opos: r.o_pos,
+    stin: r.gstin.trim().toUpperCase(),
+    pos: r.pos,
+    supR: n(r.sup_reg),
+    retsupR: n(r.ret_reg),
+    supU: n(r.sup_unreg),
+    retsupU: n(r.ret_unreg),
+    amt: n(r.net),
+    iamt: n(r.igst),
+    camt: n(r.cgst),
+    samt: n(r.sgst),
+    flag: flagOf(r.action)
+  };
+}
+
+function unrdRow(r: UnrdRow) {
+  return {
+    etin: r.enrolment_no.trim().toUpperCase(),
+    sup: n(r.sup),
+    retsup: n(r.ret),
+    amt: n(r.net),
+    flag: flagOf(r.action)
+  };
+}
+
+function amendUnrdRow(r: AmendUnrdRow) {
+  const omonth = MONTHS.indexOf(r.o_month as (typeof MONTHS)[number]) + 1;
+  const oyear = periodYear(r.o_year, omonth - 1);
+  return {
+    omon: `${String(omonth).padStart(2, "0")}${oyear ?? ""}`,
+    oetin: r.o_enrolment_no.trim().toUpperCase(),
+    etin: r.enrolment_no.trim().toUpperCase(),
+    sup: n(r.sup),
+    retsup: n(r.ret),
+    amt: n(r.net),
+    flag: flagOf(r.action)
+  };
 }
