@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireAdmin } from "@/features/admin/auth";
-import { loadDraft, suppliersMaster } from "@/features/admin/server/gstr8Draft";
+import { loadDraft } from "@/features/admin/server/gstr8Draft";
+import { listSuppliers } from "@/features/admin/server/gstr8Suppliers";
 import { collectorGstin } from "@/features/admin/server/gstr8";
 import { Gstr8Utility } from "@/features/admin/components/Gstr8Utility";
 import { PageHeader } from "@/components/panel/PageHeader";
@@ -39,7 +40,11 @@ export default async function Gstr8UtilityPage({
     month: month && (MONTHS as readonly string[]).includes(month) ? month : MONTHS[pm]
   };
 
-  const [draft, suppliers] = await Promise.all([loadDraft(period.fy, period.month), suppliersMaster()]);
+  const [draft, rd, unrd] = await Promise.all([
+    loadDraft(period.fy, period.month),
+    listSuppliers("rd"),
+    listSuppliers("unrd")
+  ]);
   const hasGstin = !!collectorGstin();
 
   return (
@@ -65,7 +70,7 @@ export default async function Gstr8UtilityPage({
         </div>
       )}
 
-      <Gstr8Utility initialDraft={draft} suppliers={suppliers} />
+      <Gstr8Utility initialDraft={draft} initialRd={rd} initialUnrd={unrd} />
     </div>
   );
 }

@@ -13,6 +13,8 @@ import {
 } from "@/lib/gstr8/types";
 import { errorIndex, validateDraft, type CellError } from "@/lib/gstr8/validate";
 import { GST_STATES } from "@/lib/gst-state-codes";
+import { Gstr8MasterSheet } from "./Gstr8MasterSheet";
+import type { MasterSupplier } from "@/features/admin/server/gstr8Suppliers";
 
 /**
  * The GST portal's GSTR-8 Offline Utility, rebuilt in the panel.
@@ -110,15 +112,26 @@ const SHEETS: { key: Gstr8SheetKey; label: string; columns: ColumnSpec[]; empty:
 
 type RowBag = Record<string, string>;
 
+/** The tab strip: the four data sheets, then the two master lists. */
+type TabKey = Gstr8SheetKey | "masterRd" | "masterUnrd";
+
 export function Gstr8Utility({
   initialDraft,
-  suppliers
+  initialRd,
+  initialUnrd
 }: {
   initialDraft: Gstr8Draft;
-  suppliers: { gstin: string; name: string }[];
+  initialRd: MasterSupplier[];
+  initialUnrd: MasterSupplier[];
 }) {
   const [draft, setDraft] = useState<Gstr8Draft>(initialDraft);
-  const [sheet, setSheet] = useState<Gstr8SheetKey>("tcs");
+  const [tab, setTab] = useState<TabKey>("tcs");
+  // The master lists live here so an edit on their tab updates the pickers on
+  // the data sheets without a reload.
+  const [rd, setRd] = useState<MasterSupplier[]>(initialRd);
+  const [unrd, setUnrd] = useState<MasterSupplier[]>(initialUnrd);
+  const isMaster = tab === "masterRd" || tab === "masterUnrd";
+  const sheet: Gstr8SheetKey = isMaster ? "tcs" : (tab as Gstr8SheetKey);
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState<null | "prefill" | "load">(null);
   const [note, setNote] = useState<string | null>(null);
@@ -195,7 +208,7 @@ export function Gstr8Utility({
       // Replaces Table 3 outright rather than appending: running it twice must
       // not double the month's supplies.
       setDraft(d => ({ ...d, tcs: out.rows }));
-      setSheet("tcs");
+      setTab("tcs");
       setNote(
         out.rows.length === 0
           ? "No filable rows in that month."
@@ -299,11 +312,13 @@ export function Gstr8Utility({
         )}
 
         <ValidationBar validation={validation} onShow={() => setShowErrors(v => !v)} showing={showErrors} />
-        {showErrors && <ErrorList validation={validation} onGo={setSheet} />}
+        {showErrors && <ErrorList validation={validation} onGo={setTab} />}
       </section>
 
-      {/* The sheet tabs, named as the workbook names them. */}
-      <div className="flex flex-wrap gap-1.5">
+      {/* The tab strip, named as the workbook names its sheets. The master
+          lists sit after a divider: they are reference data, not part of the
+          return, and they do not carry row counts from the draft. */}
+      <div className="flex flex-wrap items-center gap-1.5">
         {SHEETS.map(s => {
           const count = validation.sheets.find(v => v.sheet === s.key)?.errors.length ?? 0;
           const rowCount = (draft[s.key] as unknown[]).length;
@@ -311,22 +326,51 @@ export function Gstr8Utility({
             <button
               key={s.key}
               type="button"
-              onClick={() => setSheet(s.key)}
+              onClick={() => setTab(s.key)}
               className={`h-9 px-3.5 rounded-md text-[13px] font-bold inline-flex items-center gap-1.5 ${
-                sheet === s.key ? "bg-navy-900 text-white" : "bg-white border border-ink-200 text-ink-700 hover:bg-ink-100"
+                tab === s.key ? "bg-navy-900 text-white" : "bg-white border border-ink-200 text-ink-700 hover:bg-ink-100"
               }`}
             >
               {s.label}
-              <span className={`text-[11px] ${sheet === s.key ? "text-white/70" : "text-ink-500"}`}>{rowCount}</span>
+              <span className={`text-[11px] ${tab === s.key ? "text-white/70" : "text-ink-500"}`}>{rowCount}</span>
               {count > 0 && (
                 <span className="text-[11px] px-1.5 rounded-pill bg-danger-500 text-white font-bold">{count}</span>
               )}
             </button>
           );
         })}
+
+        <span className="w-px h-6 bg-ink-200 mx-1" aria-hidden />
+
+        {([
+          ["masterRd", "Suppliers Master-RD", rd.length],
+          ["masterUnrd", "Suppliers Master-UNRD", unrd.length]
+        ] as const).map(([key, label, count]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setTab(key)}
+            className={`h-9 px-3.5 rounded-md text-[13px] font-bold inline-flex items-center gap-1.5 ${
+              tab === key ? "bg-navy-900 text-white" : "bg-white border border-ink-200 text-ink-700 hover:bg-ink-100"
+            }`}
+          >
+            {label}
+            <span className={`text-[11px] ${tab === key ? "text-white/70" : "text-ink-500"}`}>{count}</span>
+          </button>
+        ))}
       </div>
 
-      {/* The grid. */}
+      {tab === "masterRd" && (
+        <Gstr8MasterSheet kind="rd" initialRows={rd} onChanged={setRd} />
+      )}
+      {tab === "masterUnrd" && (
+        <Gstr8MasterSheet kind="unrd" initialRows={unrd} onChanged={setUnrd} />
+      )}
+
+      {/* The grid. Not rendered at all on a master tab rather than hidden with
+          CSS: two grids in the DOM means two tables and two datalists with the
+          same ids, which confuses assistive tech and anything walking the page. */}
+      {!isMaster && (
       <section className="bg-white border border-ink-200 rounded-xl p-5">
         <div className="flex items-center justify-between gap-3 mb-3">
           <h2 className="font-display font-extrabold text-base">{active.label}</h2>
@@ -370,7 +414,8 @@ export function Gstr8Utility({
                           spec={c}
                           value={row[c.field] ?? ""}
                           errors={cellErrors.get(`${i}:${c.field}`)}
-                          suppliers={suppliers}
+                          rd={rd}
+                          unrd={unrd}
                           onChange={v => setCell(i, c.field, v)}
                         />
                       </td>
@@ -392,6 +437,7 @@ export function Gstr8Utility({
           </div>
         )}
       </section>
+      )}
     </div>
   );
 }
@@ -400,13 +446,15 @@ function Cell({
   spec,
   value,
   errors,
-  suppliers,
+  rd,
+  unrd,
   onChange
 }: {
   spec: ColumnSpec;
   value: string;
   errors?: string[];
-  suppliers: { gstin: string; name: string }[];
+  rd: MasterSupplier[];
+  unrd: MasterSupplier[];
   onChange: (v: string) => void;
 }) {
   // The workbook marks a failing cell red and puts the reason in a column; the
@@ -457,24 +505,33 @@ function Cell({
     );
   }
 
+  // Which master list backs this field: GSTIN columns take Suppliers
+  // Master-RD, enrolment-number columns take Master-UNRD, exactly as the
+  // workbook wires its two pickers.
   const isGstin = spec.field.endsWith("gstin");
+  const isEnrolment = spec.field.endsWith("enrolment_no");
+  const master = isGstin ? rd : isEnrolment ? unrd : null;
+  const listId = isGstin ? "gstr8-master-rd" : isEnrolment ? "gstr8-master-unrd" : undefined;
+  const identity = isGstin || isEnrolment;
+
   return (
     <>
       <input
         value={value}
-        onChange={e => onChange(isGstin ? e.target.value.toUpperCase() : e.target.value)}
+        onChange={e => onChange(identity ? e.target.value.toUpperCase() : e.target.value)}
         inputMode={spec.kind === "amount" ? "decimal" : undefined}
-        list={isGstin ? "gstr8-suppliers" : undefined}
-        maxLength={isGstin ? 15 : undefined}
+        list={listId}
+        maxLength={isGstin ? 15 : isEnrolment ? 30 : undefined}
         title={errors?.join(" · ")}
-        className={`${base} ${spec.kind === "amount" ? "text-right tabular-nums" : ""} ${isGstin ? "font-mono" : ""}`}
+        className={`${base} ${spec.kind === "amount" ? "text-right tabular-nums" : ""} ${identity ? "font-mono" : ""}`}
       />
       {/* The workbook's "Enable suppliers' Master drop down", as a datalist so
-          the field still accepts a GSTIN typed or pasted from anywhere. */}
-      {isGstin && (
-        <datalist id="gstr8-suppliers">
-          {suppliers.map(s => (
-            <option key={s.gstin} value={s.gstin}>
+          the field still accepts an identifier typed or pasted from anywhere —
+          the workbook's "Disable" button exists for the same reason. */}
+      {master && listId && (
+        <datalist id={listId}>
+          {master.map(s => (
+            <option key={s.identifier} value={s.identifier}>
               {s.name}
             </option>
           ))}
