@@ -1,9 +1,11 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { MapPin, Pause, Play } from "lucide-react";
+import { MapPin, Pause, Play, Trash2 } from "lucide-react";
 import { RejectionDialog } from "./RejectionDialog";
 import { PickupAddressDialog } from "./PickupAddressDialog";
+import { SellerDeleteDialog } from "./SellerDeleteDialog";
+import { describeDeletion, type DeleteSellerSuccess } from "../seller-delete";
 import { DataCard, DataCardList, DataCardHeader, DataCardActions } from "@/components/DataCard";
 
 type Row = {
@@ -22,6 +24,10 @@ export function SellersTable({ sellers }: { sellers: Row[] }) {
   const router = useRouter();
   const [suspendTarget, setSuspendTarget] = useState<Row | null>(null);
   const [pickupTarget, setPickupTarget] = useState<Row | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Row | null>(null);
+  // Kept after the row disappears, so the admin sees what was actually removed
+  // rather than the seller silently vanishing from the table.
+  const [deleted, setDeleted] = useState<DeleteSellerSuccess | null>(null);
 
   async function toggleSuspend(userId: string, suspend: boolean, reason?: string) {
     await fetch(`/api/admin/sellers/${userId}/suspend`, {
@@ -63,27 +69,62 @@ export function SellersTable({ sellers }: { sellers: Row[] }) {
     </button>
   );
 
-  const actionCell = (s: Row, suspended: boolean) =>
-    suspended ? (
+  const actionCell = (s: Row, suspended: boolean) => (
+    <div className="inline-flex items-center gap-2 justify-end flex-wrap">
+      {suspended ? (
+        <button
+          type="button"
+          onClick={() => toggleSuspend(s.user_id, false)}
+          className="inline-flex items-center gap-1 h-9 px-3 rounded-md bg-success-500 text-white text-[13px] font-bold hover:bg-success-700"
+        >
+          <Play size={14} strokeWidth={1.75} /> Unsuspend
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setSuspendTarget(s)}
+          className="inline-flex items-center gap-1 h-9 px-3 rounded-md border border-danger-500 text-danger-700 text-[13px] font-bold hover:bg-danger-50"
+        >
+          <Pause size={14} strokeWidth={1.75} /> Suspend
+        </button>
+      )}
+      {/* Secondary styling on purpose: suspending is the everyday action, and
+          this one can't be undone. The dialog refuses any seller with sales. */}
       <button
         type="button"
-        onClick={() => toggleSuspend(s.user_id, false)}
-        className="inline-flex items-center gap-1 h-9 px-3 rounded-md bg-success-500 text-white text-[13px] font-bold hover:bg-success-700"
+        onClick={() => setDeleteTarget(s)}
+        aria-label={`Delete ${s.business_name}`}
+        className="inline-flex items-center gap-1 h-9 px-3 rounded-md border border-ink-200 text-ink-600 text-[13px] font-bold hover:border-danger-500 hover:text-danger-700 hover:bg-danger-50"
       >
-        <Play size={14} strokeWidth={1.75} /> Unsuspend
+        <Trash2 size={14} strokeWidth={1.75} /> Delete
       </button>
-    ) : (
-      <button
-        type="button"
-        onClick={() => setSuspendTarget(s)}
-        className="inline-flex items-center gap-1 h-9 px-3 rounded-md border border-danger-500 text-danger-700 text-[13px] font-bold hover:bg-danger-50"
-      >
-        <Pause size={14} strokeWidth={1.75} /> Suspend
-      </button>
-    );
+    </div>
+  );
 
   return (
     <>
+      {deleted && (
+        <div className="mb-3 bg-success-50 border border-success-100 rounded-xl px-4 py-3 flex items-start justify-between gap-3">
+          <p className="text-[13px] text-ink-800">
+            <span className="font-bold">{deleted.business_name}</span> was deleted.{" "}
+            {describeDeletion(deleted)}
+            {deleted.auth_user_error && (
+              <span className="block mt-1 font-semibold text-warning-700">
+                The account data is gone, but their login could not be removed ({deleted.auth_user_error}). It
+                grants nothing without a profile — retry from Users if you want it cleared.
+              </span>
+            )}
+          </p>
+          <button
+            type="button"
+            onClick={() => setDeleted(null)}
+            className="text-[12px] font-bold text-ink-500 hover:text-ink-900 shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* Mobile: stacked cards */}
       <DataCardList>
         {sellers.length === 0 && (
@@ -154,6 +195,17 @@ export function SellersTable({ sellers }: { sellers: Row[] }) {
         onClose={() => setPickupTarget(null)}
         onSaved={() => {
           setPickupTarget(null);
+          router.refresh();
+        }}
+      />
+      <SellerDeleteDialog
+        open={!!deleteTarget}
+        sellerId={deleteTarget?.user_id ?? ""}
+        businessName={deleteTarget?.business_name ?? ""}
+        onClose={() => setDeleteTarget(null)}
+        onDeleted={result => {
+          setDeleteTarget(null);
+          setDeleted(result);
           router.refresh();
         }}
       />

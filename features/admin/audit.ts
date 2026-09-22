@@ -62,7 +62,11 @@ export type AuditAction =
   | "category_create"
   | "category_update"
   | "category_delete"
-  | "pickup_address_update";
+  | "pickup_address_update"
+  // The only admin action that removes an account outright (migration 072).
+  // Its payload carries the per-table row counts, because after the fact the
+  // audit entry is the only remaining record that the seller existed.
+  | "seller_delete";
 
 // Single entry point for every admin mutation's audit trail.
 // Every approve/reject/suspend/override route MUST call this in the same handler.
