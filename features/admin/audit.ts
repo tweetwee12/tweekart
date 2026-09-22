@@ -20,7 +20,8 @@ export type AuditEntity =
   | "review"
   | "refund"
   | "return"
-  | "gst_rate_reference";
+  | "gst_rate_reference"
+  | "gstr8_export";
 
 export type AuditAction =
   | "approve"
@@ -57,6 +58,7 @@ export type AuditAction =
   | "catalog_restore"
   | "gst_rate_upsert"
   | "gst_rate_delete"
+  | "export"
   | "attribute_upsert"
   | "attribute_delete"
   | "category_create"

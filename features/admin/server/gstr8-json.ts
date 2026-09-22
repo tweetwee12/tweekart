@@ -1,0 +1,110 @@
+import "server-only";
+import type { Gstr8Row, Gstr8Working } from "./gstr8";
+import { collectorGstin } from "./gstr8";
+
+/**
+ * The GSTR-8 upload payload — what the GST portal accepts in place of the
+ * Excel offline utility.
+ *
+ * WHERE THIS SCHEMA CAME FROM, AND HOW SURE IT IS
+ * The key names are read out of the offline utility's own JSON generator
+ * (v7.7, `xl/vbaProject.bin`): the envelope is `{"gstin":…,"fp":…}` with the
+ * amendment arrays under `tcsa` and `tcsa`'s unregistered twin `urda`, and each
+ * Table 3 row is built as
+ *   {"stin":…,"amt":…,"supR":…,"retsupR":…,"supU":…,"retsupU":…,
+ *    "iamt":…,"camt":…,"samt":…,"flag":…}
+ * with `flag` "A" to add and "D" to delete. Those names are stable and are
+ * used verbatim below.
+ *
+ * What could NOT be read out of it is where `pos` sits. The VBA is compressed
+ * and only fragments decompress cleanly; the row builders that survive read
+ * columns from BEFORE release 7.4 inserted the POS field, so they are an older
+ * code path. `pos` is included here as its own key on each row, which is what
+ * the sheet layout and the portal's POS validation imply, but it is the one
+ * part of this payload that has not been confirmed against the real generator.
+ *
+ * VERIFY IT IN ONE STEP, before filing anything from it: open the offline
+ * utility, press "Open Downloaded GSTR8 JSON File" and select the file this
+ * produces. If the rows land in the 3 TCS sheet with the right GSTINs, values
+ * and POS, the schema is right. If the import is rejected or a column lands
+ * empty, send me what it did and the mapping gets corrected.
+ */
+
+export type Gstr8JsonRow = {
+  stin: string;
+  pos: string;
+  supR: number;
+  retsupR: number;
+  supU: number;
+  retsupU: number;
+  amt: number;
+  iamt: number;
+  camt: number;
+  samt: number;
+  flag: "A" | "D";
+};
+
+export type Gstr8Json = {
+  gstin: string;
+  /** Return period as MMYYYY, e.g. "092026". */
+  fp: string;
+  tcs: Gstr8JsonRow[];
+};
+
+export type Gstr8Export =
+  | { ok: true; filename: string; payload: Gstr8Json; included: number; excluded: number }
+  | { ok: false; reason: "no_collector_gstin" | "no_filable_rows" };
+
+/**
+ * A row the portal would accept: identified, placed, not a duplicate, with
+ * value. Deliberately gated on `blockers`, not `issues` — an unverified GSTIN
+ * is our concern, not the portal's, and excluding those would file nothing.
+ */
+export function isFilable(row: Gstr8Row): boolean {
+  return row.blockers.length === 0 && !!row.gstin && !!row.pos_code && row.net > 0;
+}
+
+export function buildGstr8Json(working: Gstr8Working): Gstr8Export {
+  const gstin = collectorGstin();
+  // The envelope is keyed on the operator's own registration. Without it there
+  // is nothing to file under, and the intra/inter split would be absent too.
+  if (!gstin) return { ok: false, reason: "no_collector_gstin" };
+
+  const filable = working.rows.filter(isFilable);
+  if (filable.length === 0) return { ok: false, reason: "no_filable_rows" };
+
+  const fp = `${String(working.month).padStart(2, "0")}${working.year}`;
+  const payload: Gstr8Json = {
+    gstin,
+    fp,
+    tcs: filable.map(r => ({
+      stin: r.gstin!,
+      pos: r.pos_code!,
+      supR: money(r.gross_registered),
+      retsupR: money(r.returns_registered),
+      supU: money(r.gross_unregistered),
+      retsupU: money(r.returns_unregistered),
+      amt: money(r.net),
+      iamt: money(r.igst),
+      camt: money(r.cgst),
+      samt: money(r.sgst),
+      // Every row here is new. "D" is for withdrawing a row already uploaded,
+      // which this export has no way to know about.
+      flag: "A"
+    }))
+  };
+
+  return {
+    ok: true,
+    // The portal's own naming, as the utility's error files use it.
+    filename: `returns_${fp}_R8_${gstin}.json`,
+    payload,
+    included: filable.length,
+    excluded: working.rows.length - filable.length
+  };
+}
+
+/** Two decimals, as the utility writes them — never more, never a thousands separator. */
+function money(n: number): number {
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}

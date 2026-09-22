@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { AlertTriangle, BadgeCheck, FileSpreadsheet, IndianRupee, ShieldAlert, Users } from "lucide-react";
+import { AlertTriangle, BadgeCheck, Download, FileSpreadsheet, IndianRupee, ShieldAlert, Users } from "lucide-react";
 import { requireAdmin } from "@/features/admin/auth";
 import { getGstReadiness, getGstr8Working, RETURNS_CAVEAT } from "@/features/admin/server/gstr8";
+import { isFilable } from "@/features/admin/server/gstr8-json";
 import { PageHeader } from "@/components/panel/PageHeader";
 import { StatCard } from "@/components/panel/StatCard";
 import { stateNameFromCode } from "@/lib/gst-state-codes";
@@ -145,6 +146,14 @@ export default async function AdminGstPage({
           <PeriodPicker year={year} month={month} />
         </div>
 
+        <GenerateJson
+          year={year}
+          month={month}
+          filable={working.rows.filter(isFilable).length}
+          total={working.rows.length}
+          hasCollectorGstin={readiness.collectorGstinSet}
+        />
+
         {working.totals.unsplitNet > 0 && (
           <p className="mt-3 rounded-md bg-warning-50 border border-warning-500 text-warning-700 text-[13px] p-2.5 font-semibold">
             {rupees(working.totals.unsplitNet)} of net supplies carry no tax split, so the totals below are short of
@@ -258,6 +267,75 @@ export default async function AdminGstPage({
           lists every seller&apos;s GSTIN.
         </p>
       </section>
+    </div>
+  );
+}
+
+/**
+ * The GSTR-8 upload file, in place of keying the month into the portal's Excel
+ * utility by hand.
+ *
+ * It says how many rows it will carry and how many it will leave behind before
+ * it is pressed, because a file that quietly drops a seller is a short filing,
+ * and nobody would know from the download. Rows are left behind for the reasons
+ * already printed beside them in the table above.
+ */
+function GenerateJson({
+  year,
+  month,
+  filable,
+  total,
+  hasCollectorGstin
+}: {
+  year: number;
+  month: number;
+  filable: number;
+  total: number;
+  hasCollectorGstin: boolean;
+}) {
+  const excluded = total - filable;
+  const blocked = !hasCollectorGstin || filable === 0;
+
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-3 rounded-md border border-ink-200 bg-[var(--bg-page)] p-3">
+      {blocked ? (
+        <span className="h-10 px-4 inline-flex items-center rounded-md bg-ink-200 text-ink-500 text-sm font-bold cursor-not-allowed">
+          <Download size={15} strokeWidth={2} className="mr-1.5" />
+          Generate JSON
+        </span>
+      ) : (
+        // A plain link, not fetch(): the browser's own download handling gets
+        // the filename from Content-Disposition and writes the file with no
+        // client-side blob juggling.
+        <a
+          href={`/api/admin/gst/export?y=${year}&m=${month}`}
+          className="h-10 px-4 inline-flex items-center rounded-md bg-orange-500 text-white text-sm font-bold shadow-orange hover:bg-orange-600"
+        >
+          <Download size={15} strokeWidth={2} className="mr-1.5" />
+          Generate JSON
+        </a>
+      )}
+      <p className="text-[12px] text-ink-600 flex-1 min-w-[260px] leading-snug">
+        {!hasCollectorGstin ? (
+          <>Set <code>COMPANY_GSTIN</code> first — the file is filed under it and cannot be built without it.</>
+        ) : filable === 0 ? (
+          <>No row can be filed yet. Every one is flagged above; fix those first.</>
+        ) : (
+          <>
+            <strong>
+              {filable} of {total} rows
+            </strong>{" "}
+            will be written.{" "}
+            {excluded > 0 && (
+              <span className="text-warning-700 font-semibold">
+                {excluded} excluded for the reasons shown above — the file will be short by their value.{" "}
+              </span>
+            )}
+            Verify before filing: open the GST offline utility, press &ldquo;Open Downloaded GSTR8 JSON File&rdquo;
+            and select this file. If the rows land correctly, the format is right.
+          </>
+        )}
+      </p>
     </div>
   );
 }

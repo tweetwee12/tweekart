@@ -55,8 +55,19 @@ export type Gstr8Row = {
   cgst: number;
   sgst: number;
   orders: number;
-  /** Why this row cannot go into a return as-is. Empty means it can. */
+  /** Everything worth flagging beside the row, blocking or not. */
   issues: string[];
+  /**
+   * The subset of `issues` that actually stops this row being FILED, as
+   * opposed to being worth knowing.
+   *
+   * The distinction matters: "we have not verified this GSTIN" is our own KYC
+   * control, not the portal's — the portal validates the GSTIN itself and does
+   * not care who vouched for it. Treating the two the same made the export
+   * refuse every row, since nothing is verified yet. A missing GSTIN, an
+   * unmappable POS or a duplicate key genuinely cannot be filed.
+   */
+  blockers: string[];
 };
 
 export type Gstr8Working = {
@@ -161,6 +172,7 @@ export async function getGstr8Working(year: number, month: number): Promise<Gstr
         sgst: 0,
         orders: 0,
         issues: [],
+        blockers: [],
         orderIds: new Set<string>()
       };
       acc.set(key, row);
@@ -186,10 +198,15 @@ export async function getGstr8Working(year: number, month: number): Promise<Gstr
       row.cgst = split.cgst;
       row.sgst = split.sgst;
     }
-    if (!row.gstin) row.issues.push("No GSTIN on the seller record");
+    const block = (text: string) => {
+      row.issues.push(text);
+      row.blockers.push(text);
+    };
+    if (!row.gstin) block("No GSTIN on the seller record");
+    // Advisory, not blocking — see the note on `blockers`.
     else if (!row.gstin_verified) row.issues.push("GSTIN not verified with the GST department");
-    if (!row.pos_code) row.issues.push("Delivery state could not be mapped to a POS code");
-    if (!collectorState) row.issues.push("Platform TCS GSTIN not configured");
+    if (!row.pos_code) block("Delivery state could not be mapped to a POS code");
+    if (!collectorState) block("Platform TCS GSTIN not configured");
     const { orderIds: _drop, ...clean } = row;
     rows.push(clean);
   }
@@ -211,7 +228,10 @@ export async function getGstr8Working(year: number, month: number): Promise<Gstr
     if (list.length < 2) continue;
     const names = list.map(r => r.business_name).join(" and ");
     for (const row of list) {
-      row.issues.push(`Same GSTIN and POS as ${list.length - 1} other row (${names}) — the return cannot hold both`);
+      const text = `Same GSTIN and POS as ${list.length - 1} other row (${names}) — the return cannot hold both`;
+      row.issues.push(text);
+      // Blocking: the portal refuses a repeated (GSTIN, POS) outright.
+      row.blockers.push(text);
     }
   }
 
@@ -238,7 +258,7 @@ export async function getGstr8Working(year: number, month: number): Promise<Gstr
     straddlesChange,
     rows,
     totals,
-    blockedRows: rows.filter(r => r.issues.length > 0).length,
+    blockedRows: rows.filter(r => r.blockers.length > 0).length,
     collectorStateCode: collectorState
   };
 }
