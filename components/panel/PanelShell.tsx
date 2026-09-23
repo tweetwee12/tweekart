@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowLeft, LogOut, Menu, Search, X, type LucideIcon } from "lucide-react";
@@ -115,17 +116,21 @@ export function PanelShell({
         }`}
       >
         <div className="h-16 shrink-0 flex items-center gap-2.5 px-4 border-b border-white/10">
-          <Link href={backHref} className="flex items-center gap-2.5 min-w-0">
-            <span className="w-9 h-9 shrink-0 rounded-lg bg-orange-500 grid place-items-center font-display font-extrabold text-white text-lg">
-              T
-            </span>
-            <span className="min-w-0">
-              <span className="block font-display font-extrabold text-white text-[15px] leading-tight truncate">
-                Tweekart
-              </span>
-              <span className="block text-[11px] font-bold uppercase tracking-wider text-ink-400 leading-tight">
-                {brand}
-              </span>
+          <Link href={backHref} className="flex flex-col gap-1 min-w-0" aria-label="Tweekart home">
+            {/* The brand lockup is an orange cart over a navy wordmark, and the
+                wordmark would all but vanish on this rail. Same treatment as the
+                footer, which is the design system's white-lockup-on-dark rule:
+                no dedicated white asset exists, so the PNG is inverted. */}
+            <Image
+              src="/tweekart-logo.png"
+              alt="Tweekart"
+              width={934}
+              height={190}
+              priority
+              className="h-[26px] w-auto brightness-0 invert"
+            />
+            <span className="block text-[10px] font-bold uppercase tracking-[0.14em] text-ink-400 leading-none">
+              {brand}
             </span>
           </Link>
           <button
