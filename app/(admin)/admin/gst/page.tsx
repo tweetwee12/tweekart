@@ -104,7 +104,9 @@ export default async function AdminGstPage({
           <ul className="mt-3 space-y-2 text-[13px] text-ink-700">
             {!readiness.collectorGstinSet && (
               <li>
-                <strong>The platform&apos;s own TCS registration has not been set up yet.</strong>
+                {/* JSX drops a newline sitting directly after a closing tag, so the
+                    space between these two sentences has to be explicit. */}
+                <strong>The platform&apos;s own TCS registration has not been set up yet.</strong>{" "}
                 Without it there is no way to tell an intra-state supply from an inter-state one, so the tax below
                 cannot be split into IGST or CGST+SGST and every row is left blank.
               </li>
