@@ -21,7 +21,8 @@ export type AuditEntity =
   | "refund"
   | "return"
   | "gst_rate_reference"
-  | "gstr8_export";
+  | "gstr8_export"
+  | "hsn_code";
 
 export type AuditAction =
   | "approve"
@@ -68,7 +69,10 @@ export type AuditAction =
   // The only admin action that removes an account outright (migration 072).
   // Its payload carries the per-table row counts, because after the fact the
   // audit entry is the only remaining record that the seller existed.
-  | "seller_delete";
+  | "seller_delete"
+  // A GST rate set against an HSN code (migration 076). Logged because the
+  // rate lands on invoices, so "who said 12%" has to be answerable.
+  | "hsn_rate_set";
 
 // Single entry point for every admin mutation's audit trail.
 // Every approve/reject/suspend/override route MUST call this in the same handler.
