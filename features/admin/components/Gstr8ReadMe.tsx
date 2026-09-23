@@ -46,7 +46,13 @@ export function Gstr8ReadMe({ hasCollectorGstin }: { hasCollectorGstin: boolean 
             its own draft, so switching away and back loses nothing.
           </li>
           <li>
-            Press <strong>Fill Table 3 from orders</strong> to bring in the month&apos;s supplies, then check them.
+            <strong>Table 3 is usually already filled.</strong> A job runs on the 1st of each month and prepares the
+            previous month from orders, so the return is normally there to review rather than to key in. It never
+            touches a period anyone has worked on, so anything you have edited is safe.
+          </li>
+          <li>
+            Press <strong>Fill Table 3 from orders</strong> to bring in the month&apos;s supplies yourself, then check
+            them.
             It replaces Table 3 rather than adding to it, so pressing it twice cannot double a month. Rows that
             could not be filed are left out and the reason for each is on{" "}
             <strong>GST &amp; TCS</strong>.

@@ -1,6 +1,7 @@
 {
   "regions": ["bom1"],
   "crons": [
-    { "path": "/api/cron/sync-tracking", "schedule": "30 1 * * *" }
+    { "path": "/api/cron/sync-tracking", "schedule": "30 1 * * *" },
+    { "path": "/api/cron/gstr8-draft", "schedule": "0 2 1 * *" }
   ]
 }
