@@ -37,7 +37,7 @@ import { round2, splitTcs, tcsRateForPeriod } from "@/lib/tcs";
 const COUNTED_STATUSES = ["placed", "confirmed", "packed", "shipped", "delivered"] as const;
 
 export const RETURNS_CAVEAT =
-  "Returns are attributed per seller and line (`return_items`, migration 075), so returned value nets off the row whose goods came back. A return still covers the whole order — there is no item picker on the customer side yet — so its refund is split across that order's lines in proportion to their value.";
+  "Returns are attributed per seller and line , so returned value nets off the row whose goods came back. A return still covers the whole order — there is no item picker on the customer side yet — so its refund is split across that order's lines in proportion to their value.";
 
 export type Gstr8Row = {
   seller_id: string;

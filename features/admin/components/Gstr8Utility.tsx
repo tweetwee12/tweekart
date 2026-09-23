@@ -238,7 +238,7 @@ export function Gstr8Utility({
       {/* Home sheet: who is filing, and for what period. */}
       <section className="bg-white border border-ink-200 rounded-xl p-5">
         <div className="flex flex-wrap items-end gap-4">
-          <Field label="GSTIN of operator" hint="From COMPANY_GSTIN">
+          <Field label="GSTIN of operator" hint="The platform's TCS registration">
             <input
               value={draft.gstin}
               readOnly

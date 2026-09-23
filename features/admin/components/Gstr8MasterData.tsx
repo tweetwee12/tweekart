@@ -30,9 +30,7 @@ export function Gstr8MasterData() {
         </h2>
         <p className="text-[13px] text-ink-600 mt-1.5 max-w-3xl">
           Every list the pickers on the other sheets are built from. Read-only: these are the GST department&apos;s
-          codes, not settings. They live in{" "}
-          <code className="text-[12px]">lib/gst-state-codes.ts</code>,{" "}
-          <code className="text-[12px]">lib/gstr8/types.ts</code> and <code className="text-[12px]">lib/tcs.ts</code>.
+          codes, not settings, and they change only when the department changes them.
         </p>
       </div>
 

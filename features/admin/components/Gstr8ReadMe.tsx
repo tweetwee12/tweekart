@@ -93,7 +93,8 @@ export function Gstr8ReadMe({ hasCollectorGstin }: { hasCollectorGstin: boolean 
         <ul className="mt-2 space-y-1.5 text-[13px] text-ink-700 list-disc pl-5">
           {!hasCollectorGstin && (
             <li>
-              <strong>COMPANY_GSTIN is not set</strong>, so there is no operator for the return to be filed under.
+              <strong>The platform&apos;s TCS registration has not been set up yet</strong>, so there is no operator for the
+              return to be filed under.
               Drafts save, but no JSON can be generated.
             </li>
           )}

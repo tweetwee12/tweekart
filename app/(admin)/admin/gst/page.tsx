@@ -104,7 +104,7 @@ export default async function AdminGstPage({
           <ul className="mt-3 space-y-2 text-[13px] text-ink-700">
             {!readiness.collectorGstinSet && (
               <li>
-                <strong>The platform&apos;s own TCS GSTIN is not configured</strong> (<code>COMPANY_GSTIN</code>).
+                <strong>The platform&apos;s own TCS registration has not been set up yet.</strong>
                 Without it there is no way to tell an intra-state supply from an inter-state one, so the tax below
                 cannot be split into IGST or CGST+SGST and every row is left blank.
               </li>
@@ -141,7 +141,7 @@ export default async function AdminGstPage({
             <p className="text-[13px] text-ink-600 mt-1 max-w-3xl">
               One row per seller GSTIN and place of supply, as the return is keyed. Derived from orders placed in
               the month. <strong>TCS shown here is withheld from seller settlements</strong> and reported in this
-              return (migration 075).
+              return.
             </p>
           </div>
           <PeriodPicker year={year} month={month} />
@@ -318,7 +318,7 @@ function GenerateJson({
       )}
       <p className="text-[12px] text-ink-600 flex-1 min-w-[260px] leading-snug">
         {!hasCollectorGstin ? (
-          <>Set <code>COMPANY_GSTIN</code> first — the file is filed under it and cannot be built without it.</>
+          <>The platform&apos;s TCS registration has to be set up first — the file is filed under it.</>
         ) : filable === 0 ? (
           <>No row can be filed yet. Every one is flagged above; fix those first.</>
         ) : (

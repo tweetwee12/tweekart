@@ -65,8 +65,8 @@ export default async function Gstr8UtilityPage({
 
       {!hasGstin && (
         <div className="rounded-xl border border-warning-500 bg-warning-50 p-4 text-[13px] text-ink-700">
-          <strong>COMPANY_GSTIN is not set</strong>, so the return has no operator to be filed under. You can key rows
-          in and save them, but the JSON cannot be generated until it is configured.
+          <strong>The platform&apos;s TCS registration has not been set up yet</strong>, so the return has no operator to be
+          filed under. You can key rows in and save them, but the file cannot be generated until it is.
         </div>
       )}
 
