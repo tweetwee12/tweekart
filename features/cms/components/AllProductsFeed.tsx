@@ -98,11 +98,12 @@ export function AllProductsFeed({
 
   return (
     <section className="max-w-[1280px] mx-auto px-4 md:px-6 mt-10 md:mt-12">
-      <div className="flex items-baseline justify-between gap-4 mb-4">
+      {/* No visible product count: the storefront should not lead with how much
+          catalogue there is. The count is still announced to screen readers
+          below, where it tells someone scrolling how far through the grid they
+          are rather than sizing up the shop. */}
+      <div className="mb-4">
         <h2 className="font-display font-extrabold text-xl md:text-2xl tracking-tight">{title}</h2>
-        <p className="text-[12px] md:text-[13px] text-ink-500 shrink-0" style={{ fontVariantNumeric: "tabular-nums" }}>
-          {count} {count === 1 ? "product" : "products"}
-        </p>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 md:gap-4">
