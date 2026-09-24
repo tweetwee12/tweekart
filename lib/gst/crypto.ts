@@ -90,7 +90,7 @@ export function newTxnId(): string {
  * read as a crypto failure at OTP time.
  */
 export function normalizePublicKey(raw: string): string {
-  const value = raw.trim().replace(/\n/g, "\n");
+  const value = raw.trim().replace(/\\n/g, "\n");
   if (value.includes("BEGIN")) return value;
   const body = value.replace(/\s+/g, "").match(/.{1,64}/g)?.join("\n") ?? value;
   return `-----BEGIN PUBLIC KEY-----\n${body}\n-----END PUBLIC KEY-----`;
