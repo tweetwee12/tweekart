@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase/server";
 import { confirmCodOrder, getAuthUserIdFromRequest } from "@/features/checkout/server";
 import { COD_MAX } from "@/lib/pricing";
+import { notifyOrderPlaced } from "@/features/notifications/order-push";
 
 // POST /api/payments/cod/confirm { order_id }
 // Re-checks COD eligibility against the *order snapshot* (not the cart, which
@@ -40,5 +41,6 @@ export async function POST(req: Request) {
   }
 
   const result = await confirmCodOrder(order.id, userId);
+  if (result.transitioned) notifyOrderPlaced(order.id, "cod");
   return NextResponse.json({ ok: true, transitioned: result.transitioned });
 }

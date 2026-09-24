@@ -4,6 +4,7 @@ import { requireAdmin } from "@/features/admin/auth";
 import { writeAuditLog } from "@/features/admin/audit";
 import { isAllowedOrderStatus } from "@/features/admin/server";
 import { cancelOrderShipments } from "@/features/shipping/booking";
+import { notifyOrderStatus } from "@/features/notifications/order-push";
 
 // POST /api/admin/orders/[id]/status  { type: "b2c" | "b2b", next: status, reason: string }
 // Admin can override at any time — but the reason MUST be supplied and is audit-logged.
@@ -69,6 +70,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       ...(shipmentCancelFailures.length > 0 ? { shipment_cancel_failures: shipmentCancelFailures } : {})
     }
   });
+  if (type === "b2c" && before.status !== next) notifyOrderStatus(id, next);
   if (shipmentCancelFailures.length > 0) {
     return NextResponse.json({ ok: true, shipment_cancel_failures: shipmentCancelFailures });
   }

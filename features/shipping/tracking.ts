@@ -2,6 +2,7 @@ import "server-only";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { trackShipment } from "@/lib/ekart";
 import { statusLabel, statusTone, trackingEffect, trackingUrl, type TrackEvent } from "@/lib/shipment-tracking";
+import { notifyParcelStatus } from "@/features/notifications/order-push";
 
 /**
  * Courier tracking → parcel status (migration 067) and history (069), from Ekart.
@@ -114,7 +115,9 @@ export async function applyTracking(update: TrackingUpdate): Promise<TrackingOut
       .eq("seller_id", shipment.seller_id)
       .in("status", allowed)
       .select("status");
-    return { matched: true, moved: moved && moved.length > 0 ? effect : null, cancelled: false };
+    const didMove = !!moved && moved.length > 0;
+    if (didMove) notifyParcelStatus(shipment.order_id, shipment.seller_id, effect);
+    return { matched: true, moved: didMove ? effect : null, cancelled: false };
   }
 
   if (effect === "cancelled") {

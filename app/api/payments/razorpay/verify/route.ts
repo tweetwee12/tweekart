@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase/server";
 import { getAuthUserIdFromRequest, markOrderPaid, verifyRazorpaySignature } from "@/features/checkout/server";
+import { notifyOrderPlaced } from "@/features/notifications/order-push";
 
 // POST /api/payments/razorpay/verify
 //   { order_id, razorpay_order_id, razorpay_payment_id, razorpay_signature }
@@ -39,6 +40,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, reason: "signature_invalid" }, { status: 400 });
   }
 
-  await markOrderPaid(order.id, razorpayPaymentId, razorpayOrderId);
+  const paid = await markOrderPaid(order.id, razorpayPaymentId, razorpayOrderId);
+  // The webhook may have got there first; only the call that moved it notifies.
+  if (paid.transitioned) notifyOrderPlaced(order.id, "online");
   return NextResponse.json({ ok: true });
 }

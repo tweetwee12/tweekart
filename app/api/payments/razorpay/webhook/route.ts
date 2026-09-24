@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
+import { notifyOrderPlaced } from "@/features/notifications/order-push";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
 // POST /api/payments/razorpay/webhook
@@ -72,5 +73,6 @@ export async function POST(req: Request) {
     // 5xx so Razorpay retries.
     return NextResponse.json({ ok: false, reason: error.message }, { status: 500 });
   }
+  if (transitioned === true) notifyOrderPlaced(internalOrderId, "online");
   return NextResponse.json({ ok: true, transitioned: transitioned === true });
 }

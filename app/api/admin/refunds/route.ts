@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireAdmin } from "@/features/admin/auth";
 import { writeAuditLog } from "@/features/admin/audit";
+import { notifyRefund } from "@/features/notifications/order-push";
 
 // POST /api/admin/refunds  { order_id, reason, amount? }
 // Triggers a Razorpay refund for a prepaid B2C order. Partial refunds are supported
@@ -50,6 +51,7 @@ export async function POST(req: Request) {
   const refund = await refundRes.json();
 
   await sb.from("orders").update({ payment_status: "refunded" }).eq("id", orderId);
+  notifyRefund(orderId, amountPaise / 100);
   await writeAuditLog({
     actor_user_id: auth.userId,
     entity_type: "refund",

@@ -18,6 +18,13 @@ const nextConfig = {
   // node_modules with correct CJS/ESM resolution. Only the phone-verify route
   // uses it (lazily); see features/checkout/phone.ts.
   serverExternalPackages: ["firebase-admin"],
+  // /api/v1/* is the versioned contract the Flutter app calls. It maps onto
+  // today's /api/* routes; a real file under app/api/v1/ wins over this
+  // rewrite (afterFiles), so when an /api route has to change incompatibly,
+  // pin the old behaviour for installed apps by adding its v1 file first.
+  async rewrites() {
+    return { beforeFiles: [], afterFiles: [{ source: "/api/v1/:path*", destination: "/api/:path*" }], fallback: [] };
+  },
   images: {
     // Vercel's Image Optimization API is metered and the account has exhausted
     // its included quota (requests now 402 "OPTIMIZED_IMAGE_REQUEST_PAYMENT_REQUIRED"),

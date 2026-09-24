@@ -2,6 +2,7 @@ import "server-only";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { splitOrderMoney, type ConsignmentMoney } from "@/lib/shipment-booking";
 import { isEkartConfigured } from "@/lib/ekart";
+import { notifyParcelStatus } from "@/features/notifications/order-push";
 
 /**
  * One order, one parcel per seller (migration 067).
@@ -169,5 +170,7 @@ export async function transitionConsignment(
     .eq("status", parcel.status)
     .select("status")
     .maybeSingle();
-  return moved ? { ok: true } : { ok: false, reason: "transition_blocked" };
+  if (!moved) return { ok: false, reason: "transition_blocked" };
+  notifyParcelStatus(orderId, sellerId, next);
+  return { ok: true };
 }

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireAdmin } from "@/features/admin/auth";
 import { writeAuditLog } from "@/features/admin/audit";
+import { notifyRefund, notifyReturnDecision } from "@/features/notifications/order-push";
 
 // POST /api/admin/returns/[id]
 //   { action: "approve",  refund_amount: number, note?: string }
@@ -77,6 +78,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   // Mark the order itself refunded so the buyer can see it.
   if (action === "refund") {
     await sb.from("orders").update({ payment_status: "refunded" }).eq("id", ret.order_id);
+    notifyRefund(ret.order_id, ret.refund_amount ?? null);
+  } else {
+    notifyReturnDecision(ret.order_id, patch.status as "approved" | "rejected" | "received");
   }
 
   await writeAuditLog({

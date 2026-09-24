@@ -8,5 +8,15 @@
         "C0:E7:B8:5D:CB:3B:8E:B3:00:4B:D7:B4:2E:DF:1A:48:1A:C1:78:40:75:DA:4B:5C:81:7D:25:47:7D:13:4D:23"
       ]
     }
+  },
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.tweekart.customer",
+      "sha256_cert_fingerprints": [
+        "8B:25:99:4C:A7:BF:61:39:01:58:2B:0D:18:26:90:F0:4C:C4:14:7D:A0:E0:50:7F:30:E5:17:2C:39:F2:2A:04"
+      ]
+    }
   }
 ]
