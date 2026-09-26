@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireSeller } from "@/features/seller/auth";
 import { resubmitSellerProduct } from "@/features/seller/server";
 import { validateProductDraft } from "@/features/seller/types";
+import { pickupBlockFor } from "@/features/shipping/pickup";
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireSeller();
@@ -11,6 +12,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const body = await req.json().catch(() => ({}));
   const result = validateProductDraft(body);
   if (!result.ok) return NextResponse.json({ ok: false, errors: result.errors }, { status: 400 });
+  // Same gate as creation: a re-submitted listing still has to be collectible.
+  const blocked = await pickupBlockFor(auth.userId);
+  if (blocked) return NextResponse.json({ ok: false, ...blocked }, { status: 409 });
   await resubmitSellerProduct(auth.userId, id, result.value);
   return NextResponse.json({ ok: true });
 }

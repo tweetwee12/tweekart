@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { SELLER_AGREEMENT_UPDATED, SELLER_AGREEMENT_VERSION } from "@/lib/policies";
 import { GstVerifyField, type GstVerificationSummary } from "@/components/GstVerifyField";
+import { isPickupRefused, usePickupCheck, PickupPincodeVerdict } from "@/components/PickupPincodeCheck";
 
 const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 // PAN: AAAAA9999A. Kept in sync with PAN_RE in features/seller/server.ts,
@@ -35,6 +36,10 @@ export function SellerApplyForm({ verification }: { verification: GstVerificatio
   const [serverError, setServerError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [pincodeLookup, setPincodeLookup] = useState<"idle" | "loading" | "done" | "not_found">("idle");
+  // Whether Ekart will collect from the pincode they typed. A courier that
+  // will not come to the door makes the whole application moot, so this is
+  // settled here rather than discovered at their first order.
+  const pickupCheck = usePickupCheck(draft.pincode);
 
   function set<K extends keyof typeof draft>(k: K, v: (typeof draft)[K]) {
     setDraft(d => ({ ...d, [k]: v }));
@@ -115,6 +120,12 @@ export function SellerApplyForm({ verification }: { verification: GstVerificatio
     if (!draft.state.trim()) next.state = "Required";
     // Same rule as sellers_pickup_pincode_check: a PIN never starts with 0.
     if (!/^[1-9][0-9]{5}$/.test(draft.pincode)) next.pincode = "Enter a valid 6-digit pincode";
+    // Only a definite refusal blocks. An unreachable lookup must not: the
+    // server re-checks on submit, and an Ekart outage is not the applicant's
+    // fault to be stuck behind.
+    else if (isPickupRefused(pickupCheck)) {
+      next.pincode = "Ekart does not collect from this pincode — enter the nearest one they do";
+    }
     if (!draft.agreement_accepted) next.agreement_accepted = "Accept the seller agreement to continue";
     if (Object.keys(next).length > 0) {
       setErrors(next);
@@ -184,6 +195,13 @@ export function SellerApplyForm({ verification }: { verification: GstVerificatio
       }
       if (data.reason === "invalid_pincode") {
         setErrors(e => ({ ...e, pincode: "Enter a valid 6-digit pincode" }));
+        return;
+      }
+      if (data.reason === "pickup_not_serviceable") {
+        setErrors(e => ({
+          ...e,
+          pincode: "Ekart does not collect from this pincode — enter the nearest one they do, with an address there"
+        }));
         return;
       }
       if (data.reason === "agreement_not_accepted") {
@@ -272,6 +290,9 @@ export function SellerApplyForm({ verification }: { verification: GstVerificatio
           inputMode="numeric"
           className={input(!!errors.pincode)}
         />
+        {/* The pincode error already says it when submit was attempted; this is
+            the live verdict as they type, before they get that far. */}
+        {!errors.pincode && <PickupPincodeVerdict state={pickupCheck} />}
       </Field>
       <Field label="City" error={errors.city}>
         <input value={draft.city} onChange={e => set("city", e.target.value)} className={input(!!errors.city)} placeholder={pincodeLookup === "loading" ? "Auto-filling…" : undefined} />

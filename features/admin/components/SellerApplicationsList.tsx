@@ -22,17 +22,34 @@ export function SellerApplicationsList({ applications }: { applications: App[] }
   const router = useRouter();
   const [rejectTarget, setRejectTarget] = useState<App | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [failures, setFailures] = useState<Record<string, string>>({});
 
   async function decide(id: string, decision: "approve" | "reject", reason?: string) {
     setPendingId(id);
-    await fetch(`/api/admin/sellers/applications/${id}/decide`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ decision, reason })
-    });
+    setFailures(f => ({ ...f, [id]: "" }));
+    let message = "";
+    try {
+      const res = await fetch(`/api/admin/sellers/applications/${id}/decide`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision, reason })
+      });
+      // A refusal used to be swallowed here, so the button just did nothing and
+      // the application sat in the queue with no explanation.
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { reason?: string; pincode?: string };
+        message =
+          data.reason === "pickup_not_serviceable"
+            ? `Ekart does not collect from ${data.pincode ?? "this pincode"}. Fix the pickup address before approving, or reject the application.`
+            : `Could not ${decision} this application (${data.reason ?? res.status}).`;
+      }
+    } catch {
+      message = "Could not reach the server.";
+    }
     setPendingId(null);
     setRejectTarget(null);
-    router.refresh();
+    setFailures(f => ({ ...f, [id]: message }));
+    if (!message) router.refresh();
   }
 
   if (applications.length === 0) {
@@ -96,6 +113,9 @@ export function SellerApplicationsList({ applications }: { applications: App[] }
               <X size={14} strokeWidth={2} />
               Reject…
             </button>
+            {failures[a.id] && (
+              <p className="text-[12px] font-semibold text-danger-700 leading-snug">{failures[a.id]}</p>
+            )}
           </div>
         </li>
       ))}

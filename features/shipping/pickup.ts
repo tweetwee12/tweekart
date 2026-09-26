@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { addAddress } from "@/lib/ekart";
 import { isValidPincode } from "@/lib/pincode";
 import { buildPickupAddress } from "@/lib/shipment-booking";
+import { checkPickupServiceability } from "@/lib/serviceability";
 
 /**
  * A seller's pickup location, on our side and on Ekart's.
@@ -187,4 +188,45 @@ export async function updateSellerPickup(sellerId: string, draft: PickupDraft): 
     .eq("user_id", sellerId);
   if (error) return { ok: false, reason: "failed", message: error.message };
   return { ok: true, changed: true };
+}
+
+export type PickupBlock = { reason: "no_pickup_address" | "pickup_not_serviceable"; pincode?: string };
+
+/**
+ * Why this seller cannot list a product yet, or null when nothing stops them.
+ *
+ * A listing is a promise that a courier will come and collect the thing. If
+ * the seller has no pickup address, or sits on a pincode Ekart refuses to
+ * collect from, that promise cannot be kept — so it is refused at the point
+ * the listing is created rather than discovered by the first customer who
+ * buys it.
+ *
+ * An unreachable Ekart returns null (not blocked). We cannot tell an outage
+ * from a refusal, and a courier having a bad afternoon is no reason to stop a
+ * seller working; the address is checked again before the parcel is booked.
+ */
+export async function pickupBlockFor(sellerId: string): Promise<PickupBlock | null> {
+  const sb = supabaseAdmin();
+  const { data } = await sb
+    .from("sellers")
+    .select("pickup_line1, pickup_city, pickup_state, pickup_pincode")
+    .eq("user_id", sellerId)
+    .maybeSingle();
+  const s = data as {
+    pickup_line1: string | null;
+    pickup_city: string | null;
+    pickup_state: string | null;
+    pickup_pincode: string | null;
+  } | null;
+
+  const pincode = (s?.pickup_pincode ?? "").trim();
+  if (!s?.pickup_line1?.trim() || !s.pickup_city?.trim() || !s.pickup_state?.trim() || !pincode) {
+    return { reason: "no_pickup_address" };
+  }
+
+  const check = await checkPickupServiceability(pincode);
+  if (!check.collectible && check.reason === "no_pickup") {
+    return { reason: "pickup_not_serviceable", pincode };
+  }
+  return null;
 }

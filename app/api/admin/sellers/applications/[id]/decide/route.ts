@@ -5,6 +5,7 @@ import { writeAuditLog } from "@/features/admin/audit";
 import { redeemSellerReferralCode } from "@/features/agent/server";
 import { generateNextSellerCode } from "@/features/admin/server/sellers";
 import { isValidPincode } from "@/lib/pincode";
+import { checkPickupServiceability } from "@/lib/serviceability";
 
 // POST /api/admin/sellers/applications/[id]/decide  { decision: "approve" | "reject", reason? }
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -27,6 +28,22 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!app) return NextResponse.json({ ok: false, reason: "not_found" }, { status: 404 });
 
   if (decision === "approve") {
+    // Approving a seller Ekart will not collect from creates an account that
+    // cannot ship: every listing they add would book against a pickup address
+    // no rider visits. Refuse, and let the admin fix the address first
+    // (/admin/shipping/pickup) or send the application back. Only a definite
+    // refusal blocks — an unreachable Ekart must not stall approvals.
+    const appPincode = String((app.pickup_address as { pincode?: unknown } | null)?.pincode ?? "").trim();
+    if (isValidPincode(appPincode)) {
+      const pickup = await checkPickupServiceability(appPincode);
+      if (!pickup.collectible && pickup.reason === "no_pickup") {
+        return NextResponse.json(
+          { ok: false, reason: "pickup_not_serviceable", pincode: appPincode },
+          { status: 409 }
+        );
+      }
+    }
+
     await sb
       .from("seller_applications")
       .update({ status: "approved", reviewed_by: auth.userId, reviewed_at: new Date().toISOString() })

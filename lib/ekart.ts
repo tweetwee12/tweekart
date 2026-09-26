@@ -260,15 +260,33 @@ async function fetchRates(
   };
 }
 
-/** Is a single pincode served at all, and with COD? (GET /api/v2/serviceability/{pincode}) */
+/**
+ * Is a single pincode served at all, and with COD? (GET /api/v2/serviceability/{pincode})
+ *
+ * Ekart answers the two directions separately, and they are not the same
+ * question: `forward_drop` is "can we deliver to a customer here", `pickup`
+ * (its `forward_pickup`) is "can we collect from a seller here". A pincode can
+ * be one and not the other, which is why a seller's address needs its own
+ * check rather than reusing the storefront's delivery one.
+ */
 export async function pincodeServiceability(
   pincode: string
-): Promise<CallResult<{ serviceable: boolean; cod: boolean; maxCod: number | null; city: string | null; state: string | null }>> {
+): Promise<
+  CallResult<{
+    serviceable: boolean;
+    pickup: boolean;
+    cod: boolean;
+    maxCod: number | null;
+    city: string | null;
+    state: string | null;
+  }>
+> {
   return callJson(`/api/v2/serviceability/${encodeURIComponent(pincode)}`, { method: "GET" }, json => {
     const j = (json ?? {}) as { status?: boolean; details?: Record<string, unknown> };
     const d = j.details ?? {};
     return {
       serviceable: j.status === true && d.forward_drop !== false,
+      pickup: j.status === true && d.forward_pickup === true,
       cod: d.cod === true,
       maxCod: num(d.max_cod_amount as string | number | undefined),
       city: typeof d.city === "string" ? d.city : null,

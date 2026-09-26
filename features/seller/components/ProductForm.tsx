@@ -600,6 +600,14 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
         );
       } else if (data.reason === "variation_source_not_found") {
         setServerError("Couldn't find the product this variation is based on. Start again from your products list.");
+      } else if (data.reason === "no_pickup_address") {
+        setServerError(
+          "Add your pickup address before listing a product — we need somewhere for the courier to collect from. Set it under Account."
+        );
+      } else if (data.reason === "pickup_not_serviceable") {
+        setServerError(
+          `Ekart does not collect parcels from your pickup pincode${data.pincode ? ` (${data.pincode})` : ""}. Change it under Account to the nearest pincode they do collect from, then save this listing again.`
+        );
       } else setServerError("Couldn't save the listing.");
       return;
     }

@@ -1,9 +1,10 @@
 import { requireSeller } from "@/features/seller/auth";
-import { getSellerAccount } from "@/features/seller/server";
+import { getSellerAccount, getSellerPickup } from "@/features/seller/server";
 import { getSellerBusinessProfile } from "@/features/seller/profile";
 import { getSellerGstStatus } from "@/features/seller/gst";
 import { BankAccountCard } from "@/features/seller/components/BankAccountCard";
 import { BusinessProfileCard } from "@/features/seller/components/BusinessProfileCard";
+import { PickupAddressCard } from "@/features/seller/components/PickupAddressCard";
 import { GstVerificationCard } from "@/features/seller/components/GstVerificationCard";
 
 export const dynamic = "force-dynamic";
@@ -11,10 +12,11 @@ export const dynamic = "force-dynamic";
 export default async function SellerAccountPage() {
   const auth = await requireSeller();
   if (!auth.ok) return null;
-  const [acct, profile, gstStatus] = await Promise.all([
+  const [acct, profile, gstStatus, pickup] = await Promise.all([
     getSellerAccount(auth.userId),
     getSellerBusinessProfile(auth.userId),
-    getSellerGstStatus(auth.userId)
+    getSellerGstStatus(auth.userId),
+    getSellerPickup(auth.userId)
   ]);
 
   return (
@@ -33,6 +35,8 @@ export default async function SellerAccountPage() {
       <GstVerificationCard status={gstStatus} />
 
       <BusinessProfileCard profile={profile} suspended={auth.suspended} gstVerified={gstStatus.verified} />
+
+      <PickupAddressCard pickup={pickup} suspended={auth.suspended} />
 
       <section className="bg-white border border-ink-200 rounded-xl p-5">
         <h2 className="font-display font-extrabold text-base">Sign-in and status</h2>
@@ -53,7 +57,7 @@ export default async function SellerAccountPage() {
           </dd>
         </dl>
         <p className="text-[12px] text-ink-500 mt-4">
-          Need to change your sign-in email or pickup address? Contact{" "}
+          Need to change your sign-in email? Contact{" "}
           <a className="text-orange-600 font-semibold hover:underline" href="mailto:sellers@tweekart.com">
             sellers@tweekart.com
           </a>.

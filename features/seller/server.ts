@@ -14,6 +14,7 @@ import { SELLER_AGREEMENT_VERSION } from "@/lib/policies";
 import { PACKAGE_MISSING_FILTER, toPackageNumber, type PackageSize } from "@/lib/shipping-package";
 import { toWarrantyMonths } from "@/lib/warranty";
 import { isValidPincode } from "@/lib/pincode";
+import { checkPickupServiceability } from "@/lib/serviceability";
 import {
   effectiveStatus,
   getConsignment,
@@ -1440,6 +1441,16 @@ export async function submitSellerApplication(
   const pickupPincode = String(body.pickup_address?.pincode ?? "").trim();
   if (!isValidPincode(pickupPincode)) return { ok: false, reason: "invalid_pincode" };
 
+  // And a real PIN is not enough: Ekart has to be willing to send a rider
+  // there. The form checks this as they type, but the form is not the
+  // authority — anything can POST this route. Only a definite refusal blocks;
+  // an unreachable lookup lets the application through, because a courier
+  // outage is not a reason to turn away a seller (admin re-checks at approval).
+  const pickup = await checkPickupServiceability(pickupPincode);
+  if (!pickup.collectible && pickup.reason === "no_pickup") {
+    return { ok: false, reason: "pickup_not_serviceable" };
+  }
+
   // Everything above is a format check on what was sent. This one is not: a
   // typed GSTIN counts for nothing until this account has proved it through
   // GSTN's own OTP handshake, and the browser can send any 15 characters it
@@ -1503,4 +1514,43 @@ export async function getLatestApplication(userId: string) {
     .limit(1)
     .maybeSingle();
   return data as { status: "pending" | "approved" | "rejected"; rejection_reason: string | null; reviewed_at: string | null; business_name: string } | null;
+}
+
+/**
+ * The seller's own collection point, for the account page's pickup card.
+ *
+ * Kept out of getSellerAccount so that page's existing shape is untouched;
+ * `registered` reports whether Ekart currently holds this address (migration
+ * 068), which is cleared whenever the address moves.
+ */
+export async function getSellerPickup(userId: string): Promise<{
+  line1: string | null;
+  city: string | null;
+  state: string | null;
+  pincode: string | null;
+  registered: boolean;
+}> {
+  const sb = await supabaseServer();
+  const { data, error } = await sb
+    .from("sellers")
+    .select("pickup_line1, pickup_city, pickup_state, pickup_pincode, ekart_pickup_alias")
+    .eq("user_id", userId)
+    .maybeSingle();
+  // An error here would render as "no pickup address", which a seller would
+  // "fix" by overwriting a perfectly good one.
+  if (error) throw error;
+  const s = data as {
+    pickup_line1: string | null;
+    pickup_city: string | null;
+    pickup_state: string | null;
+    pickup_pincode: string | null;
+    ekart_pickup_alias: string | null;
+  } | null;
+  return {
+    line1: s?.pickup_line1 ?? null,
+    city: s?.pickup_city ?? null,
+    state: s?.pickup_state ?? null,
+    pincode: s?.pickup_pincode ?? null,
+    registered: Boolean(s?.ekart_pickup_alias)
+  };
 }

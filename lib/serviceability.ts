@@ -34,3 +34,42 @@ export async function checkServiceability(pincode: string): Promise<Serviceabili
   // check does not know; the product and basket checks give one.
   return { pincode: pin, serviceable: true, eta_days: null, cod_available: res.data.cod };
 }
+
+export type PickupServiceabilityResult = {
+  pincode: string;
+  /** True only when Ekart will send a rider to collect from this pincode. */
+  collectible: boolean;
+  city: string | null;
+  state: string | null;
+  reason?: "invalid_pincode" | "not_configured" | "lookup_failed" | "no_pickup";
+};
+
+/**
+ * Will Ekart collect a parcel from this pincode?
+ *
+ * The seller-side twin of checkServiceability: that one asks whether we can
+ * deliver TO a pincode, this asks whether a courier will pick up FROM one.
+ * Ekart answers them separately (`forward_drop` vs `forward_pickup`) and they
+ * genuinely differ — several sellers sit on pincodes Ekart happily delivers to
+ * but will not collect from, which is why a seller's address cannot be cleared
+ * by the storefront's check.
+ *
+ * A lookup that fails is NOT reported as uncollectible. We cannot tell an
+ * outage from a refusal, and turning a flaky call into "your address is
+ * invalid" would lock sellers out of their own listings; callers decide
+ * whether to let an unknown through.
+ */
+export async function checkPickupServiceability(pincode: string): Promise<PickupServiceabilityResult> {
+  const pin = pincode.trim();
+  const base = { pincode: pin, collectible: false, city: null, state: null } as const;
+
+  if (!isValidPincode(pin)) return { ...base, reason: "invalid_pincode" };
+  if (!isEkartConfigured()) return { ...base, reason: "not_configured" };
+
+  const res = await pincodeServiceability(pin);
+  if (!res.ok) return { ...base, reason: "lookup_failed" };
+  if (!res.data.pickup) {
+    return { ...base, city: res.data.city, state: res.data.state, reason: "no_pickup" };
+  }
+  return { pincode: pin, collectible: true, city: res.data.city, state: res.data.state };
+}

@@ -9,6 +9,9 @@ export type Address = {
   state: string;
   pincode: string;
   is_default: boolean;
+  /** Where the customer pinned it on the map (app, migration 086); null when typed by hand. */
+  latitude?: number | null;
+  longitude?: number | null;
 };
 
 export type AddressDraft = Omit<Address, "id" | "is_default"> & { is_default?: boolean };
@@ -35,7 +38,20 @@ export function validateAddress(d: Partial<AddressDraft>): { ok: true; value: Ad
       city: d.city!.trim(),
       state: d.state!.trim(),
       pincode: d.pincode!.trim(),
-      is_default: !!d.is_default
+      is_default: !!d.is_default,
+      ...coords(d.latitude, d.longitude)
     }
   };
+}
+
+/**
+ * A map point, only when both halves are real coordinates inside India's
+ * bounding box — anything else is dropped rather than failing the address.
+ */
+function coords(lat: unknown, lng: unknown): { latitude: number; longitude: number } | Record<string, never> {
+  const la = Number(lat);
+  const lo = Number(lng);
+  if (lat == null || lng == null || !Number.isFinite(la) || !Number.isFinite(lo)) return {};
+  if (la < 6 || la > 37.5 || lo < 68 || lo > 97.5) return {};
+  return { latitude: Math.round(la * 1e6) / 1e6, longitude: Math.round(lo * 1e6) / 1e6 };
 }
