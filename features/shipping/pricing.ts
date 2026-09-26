@@ -20,7 +20,8 @@ import { FLAT_DELIVERY_FEE, MAX_PARCEL_DELIVERY_FEE } from "@/lib/pricing";
  *             checkout note warns when Ekart does not serve the address.
  *  - seller:  every line in the parcel is a free-delivery listing — the
  *             customer pays nothing and the seller is charged the courier
- *             rate against their payout.
+ *             rate against their payout. Since 084 every listing is one
+ *             (the seller pays delivery; Admin → Finance → Rates turns it off).
  *
  * A free-shipping coupon is applied on top, in SQL (order_delivery_parcels),
  * and by the checkout totals — not here. The result is what the server passes
@@ -92,7 +93,10 @@ export async function quoteDelivery(
       const quote = isValidPincode(pin) ? await rateParcel(items, qtyById, pickupBySeller.get(sellerId) ?? undefined, pin, cod) : null;
 
       if (sellerPays) {
-        return { seller_id: sellerId, fee: 0, courier_quote: quote?.rate ?? null, source: "seller", eta_days: quote?.eta ?? null };
+        // With no rate the seller is charged the flat fee (the customer's old
+        // fallback) rather than nothing; booking replaces it with the real
+        // rate (seller_shipping_charge, 067).
+        return { seller_id: sellerId, fee: 0, courier_quote: quote?.rate ?? FLAT_DELIVERY_FEE, source: "seller", eta_days: quote?.eta ?? null };
       }
       if (!quote) {
         return { seller_id: sellerId, fee: FLAT_DELIVERY_FEE, courier_quote: null, source: "flat", eta_days: null };

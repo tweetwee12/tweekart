@@ -22,9 +22,24 @@ export type AuditEntity =
   | "return"
   | "gst_rate_reference"
   | "gstr8_export"
-  | "hsn_code";
+  | "hsn_code"
+  | "push_campaign"
+  // The seller financial system (083).
+  | "finance_settings"
+  | "platform_fee_rule"
+  | "ledger_adjustment";
 
 export type AuditAction =
+  | "push_send"
+  // Finance (083): rates, fee rules, payout runs and balance adjustments.
+  | "finance_settings_update"
+  | "fee_rule_create"
+  | "fee_rule_end"
+  | "payout_generate"
+  | "adjustment_create"
+  // A campaign scheduled for later, or cancelled before it went out (082).
+  | "push_schedule"
+  | "push_cancel"
   | "approve"
   | "reject"
   | "suspend"
@@ -66,6 +81,10 @@ export type AuditAction =
   | "category_update"
   | "category_delete"
   | "pickup_address_update"
+  // A seller's pickup address filed with Ekart (migration 068's alias). The
+  // payload keeps the alias, because that is what every later shipment names
+  // as its pickup and return location.
+  | "pickup_ekart_register"
   // The only admin action that removes an account outright (migration 072).
   // Its payload carries the per-table row counts, because after the fact the
   // audit entry is the only remaining record that the seller existed.

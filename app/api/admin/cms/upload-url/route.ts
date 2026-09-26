@@ -4,10 +4,13 @@ import { isR2Configured, presignUpload } from "@/lib/r2";
 
 export const runtime = "nodejs"; // AWS SDK SigV4 signing needs Node.
 
-// POST /api/admin/cms/upload-url { filename, content_type, size }
+// POST /api/admin/cms/upload-url { filename, content_type, size, folder? }
 // Returns a presigned PUT URL the browser uses to upload a CMS image (e.g. a
 // hero slide) directly to the PUBLIC R2 bucket, plus the stable CDN URL.
+// folder "push" is an App push campaign image (Admin → App push).
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+// Firebase drops a notification image over 1 MB, so push images are capped there.
+const MAX_PUSH_IMAGE_BYTES = 1024 * 1024;
 const ALLOWED = ["image/jpeg", "image/png", "image/webp", "image/avif"];
 
 export async function POST(req: Request) {
@@ -25,13 +28,14 @@ export async function POST(req: Request) {
   if (!filename || !ALLOWED.includes(contentType)) {
     return NextResponse.json({ ok: false, reason: "unsupported_type" }, { status: 400 });
   }
-  if (!Number.isFinite(size) || size <= 0 || size > MAX_IMAGE_BYTES) {
-    return NextResponse.json({ ok: false, reason: "too_large" }, { status: 400 });
+  const FOLDERS = ["hero", "categories", "push"] as const;
+  const folder = FOLDERS.includes(body?.folder) ? (body.folder as string) : "hero";
+  const limit = folder === "push" ? MAX_PUSH_IMAGE_BYTES : MAX_IMAGE_BYTES;
+  if (!Number.isFinite(size) || size <= 0 || size > limit) {
+    return NextResponse.json({ ok: false, reason: "too_large", max_bytes: limit }, { status: 400 });
   }
 
   const ext = filename.split(".").pop()?.toLowerCase() ?? "jpg";
-  const FOLDERS = ["hero", "categories"] as const;
-  const folder = FOLDERS.includes(body?.folder) ? (body.folder as string) : "hero";
   const key = `cms/${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
 
   try {

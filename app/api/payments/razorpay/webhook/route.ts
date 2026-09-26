@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { notifyOrderPlaced } from "@/features/notifications/order-push";
+import { notifyOrderPlaced, notifyPaymentFailed, notifyRefundCompleted } from "@/features/notifications/order-push";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
 // POST /api/payments/razorpay/webhook
@@ -35,6 +35,7 @@ export async function POST(req: Request) {
     payload?: {
       payment?: { entity?: { id?: string; order_id?: string; notes?: Record<string, string> } };
       order?: { entity?: { id?: string; notes?: Record<string, string> } };
+      refund?: { entity?: { id?: string; payment_id?: string; amount?: number } };
     };
   };
   try {
@@ -47,6 +48,34 @@ export async function POST(req: Request) {
   // the order's full amount has been captured; payment.captured fires per
   // captured payment. Either one is sufficient to mark the order paid.
   const kind = event.event ?? "";
+
+  // Customer notifications only (the order itself is unchanged): a failed
+  // attempt on an order still awaiting payment, and a refund that has
+  // actually reached the customer. Matched by the ids stored on the order,
+  // since payment notes do not carry our order id on these events.
+  if (kind === "payment.failed") {
+    const rzpOrderId = event.payload?.payment?.entity?.order_id;
+    if (rzpOrderId) {
+      const { data } = await supabaseAdmin()
+        .from("orders")
+        .select("id, payment_status")
+        .eq("razorpay_order_id", rzpOrderId)
+        .maybeSingle();
+      const order = data as { id: string; payment_status: string } | null;
+      if (order && order.payment_status !== "paid") notifyPaymentFailed(order.id);
+    }
+    return NextResponse.json({ ok: true });
+  }
+  if (kind === "refund.processed") {
+    const refund = event.payload?.refund?.entity;
+    if (refund?.payment_id && refund.id) {
+      const { data } = await supabaseAdmin().from("orders").select("id").eq("razorpay_payment_id", refund.payment_id).maybeSingle();
+      const order = data as { id: string } | null;
+      if (order) notifyRefundCompleted(order.id, typeof refund.amount === "number" ? refund.amount / 100 : null, refund.id);
+    }
+    return NextResponse.json({ ok: true });
+  }
+
   if (kind !== "payment.captured" && kind !== "order.paid") {
     return NextResponse.json({ ok: true, ignored: kind });
   }

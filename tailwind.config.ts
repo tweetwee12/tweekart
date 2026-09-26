@@ -27,6 +27,9 @@ const config: Config = {
           900: "var(--tk-navy-900)"
         },
         ink: {
+          // Defined in globals.css all along but never mapped, so the many
+          // `bg-ink-50` panels rendered with no background.
+          50: "var(--tk-ink-50)",
           100: "var(--tk-ink-100)",
           200: "var(--tk-ink-200)",
           300: "var(--tk-ink-300)",

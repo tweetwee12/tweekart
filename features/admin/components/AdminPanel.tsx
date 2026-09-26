@@ -14,6 +14,7 @@ import {
   History,
   Landmark,
   LayoutGrid,
+  MapPin,
   PanelBottom,
   Percent,
   Receipt,
@@ -23,7 +24,9 @@ import {
   Truck,
   UserCog,
   Users,
-  Wallet
+  Wallet,
+  BellRing,
+  ChartNoAxesColumn
 } from "lucide-react";
 import { PanelShell, type PanelNavSection, type PanelUser } from "@/components/panel/PanelShell";
 
@@ -67,12 +70,15 @@ const SECTIONS: PanelNavSection[] = [
     heading: "Commerce",
     items: [
       { href: "/admin/orders", label: "Orders", Icon: Truck },
+      { href: "/admin/shipping/pickup", label: "Pickup addresses", Icon: MapPin },
       { href: "/admin/sales/master-sheet", label: "Sales master sheet", Icon: Receipt },
       { href: "/admin/finance", label: "Finance", Icon: Wallet },
       { href: "/admin/gst", label: "GST & TCS", Icon: Landmark },
       { href: "/admin/hsn", label: "HSN manager", Icon: Hash },
       { href: "/admin/gst/utility", label: "GSTR-8 utility", Icon: FileSpreadsheet },
       { href: "/admin/coupons", label: "Coupons", Icon: Ticket },
+      { href: "/admin/push", label: "App push", Icon: BellRing },
+      { href: "/admin/push/analytics", label: "Push analytics", Icon: ChartNoAxesColumn },
       { href: "/admin/returns", label: "Returns", Icon: RotateCcw },
       { href: "/admin/reviews", label: "Reviews", Icon: Star }
     ]

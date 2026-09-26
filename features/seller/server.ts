@@ -1288,15 +1288,26 @@ export type SellerAccountSummary = {
 export async function getSellerAccount(userId: string): Promise<SellerAccountSummary> {
   const sb = await supabaseServer();
 
-  const { data: sellerRow } = await sb
-    .from("sellers")
-    .select(`
-      user_id, business_name, commission_pct, default_payout_account_id,
-      contact_phone, gst_number, pan_number,
-      profile:user_profiles!inner(status)
-    `)
-    .eq("user_id", userId)
-    .maybeSingle();
+  // `sellers.user_id` has no declared FK to `user_profiles.user_id`, so
+  // PostgREST cannot embed one in the other: asking for
+  // `profile:user_profiles!inner(status)` fails with PGRST200 and returns NO
+  // ROW AT ALL. That silently emptied this whole page — including the saved
+  // bank account, which made sellers re-submit and left 149 orphaned
+  // bank_accounts rows behind. Two queries instead, the same way
+  // listAdminSellers() already does it.
+  const [{ data: sellerRow, error: sellerErr }, { data: profileRow }] = await Promise.all([
+    sb
+      .from("sellers")
+      .select(
+        "user_id, business_name, commission_pct, default_payout_account_id, contact_phone, gst_number, pan_number"
+      )
+      .eq("user_id", userId)
+      .maybeSingle(),
+    sb.from("user_profiles").select("status").eq("user_id", userId).maybeSingle()
+  ]);
+  // Don't fail silently a second time: an error here means the seller sees an
+  // empty account page, which is indistinguishable from "nothing saved".
+  if (sellerErr) throw sellerErr;
 
   const { data: app } = await sb
     .from("seller_applications")
@@ -1324,8 +1335,7 @@ export async function getSellerAccount(userId: string): Promise<SellerAccountSum
     bank_account = (bank ?? null) as SellerBankAccount | null;
   }
 
-  const rawProfile = (sellerRow as unknown as { profile?: { status: string } | Array<{ status: string }> | null })?.profile;
-  const profile = Array.isArray(rawProfile) ? (rawProfile[0] ?? null) : (rawProfile ?? null);
+  const profile = (profileRow ?? null) as { status: string } | null;
 
   return {
     business_name: identity.business_name,

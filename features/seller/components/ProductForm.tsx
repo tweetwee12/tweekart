@@ -6,6 +6,7 @@ import type { ProductDraft, ProductVariantDraft, SellerProduct, CatalogTemplate,
 import { validateProductDraft } from "../types";
 import { VariantBuilder } from "./VariantBuilder";
 import { DeliveryEstimate } from "./DeliveryEstimate";
+import { EarningsCalculator } from "./EarningsCalculator";
 import { ApparelSizeTabs } from "./ApparelSizeTabs";
 import { SearchableSelect } from "./SearchableSelect";
 import { imageUploadError } from "@/lib/upload-image-error";
@@ -954,6 +955,21 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
         </Field>
 
         <PricePreview base={Number(draft.base_price) || 0} selling={draft.discount_price === "" ? null : Number(draft.discount_price)} />
+
+        {/* Sellers only: the estimate is priced for the signed-in seller (their PAN, their pickup). */}
+        {!adminFlags && (
+          <EarningsCalculator
+            price={Number(draft.discount_price === "" ? draft.base_price : draft.discount_price) || 0}
+            categorySlug={draft.category_slug || null}
+            productId={existing?.id ?? null}
+            pkg={{
+              weight_kg: Number(draft.package_weight_kg) || 0,
+              length_cm: Number(draft.package_length_cm) || 0,
+              width_cm: Number(draft.package_width_cm) || 0,
+              height_cm: Number(draft.package_height_cm) || 0
+            }}
+          />
+        )}
 
         <Field
           label={hasVariants ? "Stock quantity (sum of variants)" : "Stock quantity"}

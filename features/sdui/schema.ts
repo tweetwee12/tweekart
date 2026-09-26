@@ -55,17 +55,31 @@ export type ProductCard = {
   rating_count: number;
   /** Short uppercase chip, e.g. "REFURBISHED". */
   badge?: string;
+  /** Set when 3 or fewer are left: the card shows "Only N left". */
+  low_stock?: number;
+  /** e.g. "COD available · Delivery in 3 days" (the website card's last line). */
+  delivery_note?: string;
   action: SduiAction;
 };
 
 export type TextStyle = "display" | "title" | "subtitle" | "body" | "caption" | "label";
 export type Tone = "default" | "muted" | "success" | "danger" | "accent";
 
-export type SduiNode =
-  | { type: "carousel"; slides: Array<ImageRef & { action?: SduiAction }>; auto_play_ms?: number }
+/**
+ * Fields every node may carry. `margin_top` is the gap above the node in
+ * logical pixels, so section spacing follows the website's mobile layout
+ * (hero 24, category tiles 32, …) from the server rather than the app.
+ */
+export type SduiNodeBase = { margin_top?: number };
+
+export type SduiNode = SduiNodeBase & SduiNodeBody;
+
+type SduiNodeBody =
+  | { type: "carousel"; slides: Array<ImageRef & { action?: SduiAction }>; auto_play_ms?: number; show_arrows?: boolean }
   | { type: "banner_row"; banners: Array<ImageRef & { action?: SduiAction }> }
   | { type: "category_strip"; items: Array<{ label: string; image?: string; action: SduiAction }> }
-  | { type: "section_header"; title: string; eyebrow?: string; action_label?: string; action?: SduiAction }
+  /** `size`: title font size (website: 24 over a rail, 20 over the all-products feed). */
+  | { type: "section_header"; title: string; eyebrow?: string; action_label?: string; action?: SduiAction; size?: number }
   | { type: "product_rail"; items: ProductCard[] }
   /**
    * `next`: API path returning `{ items: ProductCard[], next: string | null }`
@@ -101,7 +115,16 @@ export type SduiScreen = {
   /** The canonical route of this screen (after redirects/normalisation). */
   route: string;
   title?: string;
-  app_bar: { kind: "home" | "title" | "none"; title?: string; share?: { text: string; url: string } };
+  app_bar: {
+    kind: "home" | "title" | "none";
+    title?: string;
+    share?: { text: string; url: string };
+    /**
+     * The home header's search box (website TopNav/SearchBox on mobile):
+     * `hint_prefix` stays put while `hint_words` are typed out one by one.
+     */
+    search?: { placeholder: string; hint_prefix?: string; hint_words?: string[]; action: SduiAction };
+  };
   body: SduiNode[];
   /** Sticky footer, e.g. the product page's Add to cart / Buy now. */
   bottom_bar?: { buttons: SduiButton[] };

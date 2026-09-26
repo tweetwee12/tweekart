@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { listCategoriesWithStats } from "@/features/admin/server/categories";
 import { listCategoryAttributes } from "@/features/admin/server/categoryAttributes";
 import { CategoryManager } from "@/features/admin/components/CategoryManager";
@@ -17,6 +18,12 @@ export default async function AdminCategoriesPage() {
             Add categories and sub-categories, set each one&apos;s image and platform commission, and see how many
             products it holds. Commission is per category, not per seller — every product charges whatever its
             category&apos;s rate is, regardless of which seller listed it.
+          </p>
+          <p className="text-[13px] text-ink-600 mt-2">
+            Sellers see this rate as the <b>platform charge</b> in the &ldquo;What you get per sale&rdquo; calculator when they add or edit a product,
+            and see it cut from the sale price along with TCS and TDS; the buyer pays delivery. No GST is added on the charge. A change applies to
+            orders placed afterwards; orders already placed keep their rate. Tax rates are in{" "}
+            <Link href="/admin/finance" className="font-semibold text-orange-700 hover:underline">Finance → Rates</Link>.
           </p>
         </header>
         <CategoryManager rows={categories} />

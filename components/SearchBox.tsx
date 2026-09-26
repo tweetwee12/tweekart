@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { Search, TrendingUp, Tag, Clock, X } from "lucide-react";
 import { rupees } from "@/lib/format";
 import { TypewriterPlaceholder } from "@/components/TypewriterPlaceholder";
+import { SEARCH_HINT_WORDS } from "@/lib/search-hints";
 import type { SearchSuggestions } from "@/features/search/suggest";
 
 type FlatItem = { href: string; term?: string };
@@ -13,7 +14,7 @@ type FlatItem = { href: string; term?: string };
  * shopper recognises, not model numbers — the hint's job is to say what can be
  * searched here, and these are the categories the storefront actually sells.
  */
-const HINT_WORDS = ["Clothing", "T shirt", "Tree", "Women kurti", "Shirt", "Skirt"] as const;
+const HINT_WORDS = SEARCH_HINT_WORDS;
 
 const EMPTY: SearchSuggestions = { keywords: [], products: [], categories: [], brands: [] };
 const RECENT_KEY = "tk_recent_searches";

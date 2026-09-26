@@ -5,6 +5,7 @@ import { getFilterFacets, getProductBySlug, listProducts, listProductsByTag, PAG
 import { rupees } from "@/lib/format";
 import { SITE_URL } from "@/lib/seo";
 import { formatWarranty } from "@/lib/warranty";
+import { SEARCH_HINT_PREFIX, SEARCH_HINT_WORDS, SEARCH_PLACEHOLDER } from "@/lib/search-hints";
 import type { CmsSection } from "@/features/cms/types";
 import type { Condition, ListingFilters, Product } from "@/lib/types";
 import { SDUI_SCHEMA, type ProductCard, type SduiAction, type SduiNode, type SduiScreen } from "./schema";
@@ -76,8 +77,19 @@ export function productCard(p: Product): ProductCard {
     rating_avg: p.rating_avg,
     rating_count: p.rating_count,
     ...(p.condition === "refurbished" ? { badge: "REFURBISHED" } : {}),
+    // The website card's two small lines (features/products/components/ProductCard.tsx).
+    ...(p.stock > 0 && p.stock <= 3 ? { low_stock: p.stock } : {}),
+    ...(p.cod_available && p.delivery_eta_days != null
+      ? { delivery_note: `COD available · Delivery in ${p.delivery_eta_days} day${p.delivery_eta_days === 1 ? "" : "s"}` }
+      : {}),
     action: { type: "navigate", route: `/products/${encodeURIComponent(p.slug)}` }
   };
+}
+
+/** CMS tiles still carry legacy "/products?category=x" hrefs; the site rewrites them to /category/x. */
+function cleanCategoryHref(href: string): string {
+  const m = href.match(/^\/products\?category=([^&]+)$/);
+  return m ? `/category/${m[1]}` : href;
 }
 
 function searchBar(): SduiNode {
@@ -91,33 +103,50 @@ function screen(route: string, s: Omit<SduiScreen, "schema" | "route">): SduiScr
 // ─── Home ───────────────────────────────────────────────────────────────────
 
 async function sectionNodes(s: CmsSection): Promise<SduiNode[]> {
+  // ProductRow / CategoryProductRow / FlashSaleRow: mt-12, 24px title.
   const header = (title: string, eyebrow?: string, href?: string): SduiNode => ({
     type: "section_header",
     title,
+    size: 24,
+    margin_top: 48,
     ...(eyebrow ? { eyebrow } : {}),
     ...(href ? { action_label: "View all", action: linkAction(href) } : {})
   });
 
   switch (s.kind) {
+    // Spacing and behaviour follow the website's mobile layout
+    // (features/cms/components/*): hero mt-6, tiles and promo slider mt-8.
     case "hero": {
-      const slides = (s.payload.slides ?? []).map(sl => ({
-        // The phone banner is 2:1; the desktop one ~1280×360.
-        url: sl.mobile_image_url || sl.image_url,
-        aspect: sl.mobile_image_url ? 2 : 1280 / 360,
-        ...(sl.alt ? { alt: sl.alt } : {}),
-        action: linkAction(sl.href)
-      }));
-      return slides.length ? [{ type: "carousel", slides, auto_play_ms: 5000 }] : [];
+      // Phones show only slides with a dedicated 2:1 mobile image — HeroCarousel
+      // skips the rest rather than squeezing in the wide desktop banner.
+      const slides = (s.payload.slides ?? [])
+        .filter(sl => (sl.mobile_image_url ?? "").trim())
+        .map(sl => ({ url: sl.mobile_image_url!, aspect: 2, ...(sl.alt ? { alt: sl.alt } : {}), action: linkAction(sl.href) }));
+      return slides.length ? [{ type: "carousel", slides, auto_play_ms: 5000, show_arrows: true, margin_top: 24 }] : [];
     }
-    case "dual_banner":
-      return s.payload.banners.length
-        ? [{ type: "banner_row", banners: s.payload.banners.map(b => ({ url: b.image_url, aspect: 2, ...(b.alt ? { alt: b.alt } : {}), action: linkAction(b.href) })) }]
+    case "dual_banner": {
+      // The promo-banner slider: a 2:1 carousel, arrows hidden on phones.
+      const banners = s.payload.banners.filter(b => (b.image_url ?? "").trim());
+      return banners.length
+        ? [{
+            type: "carousel",
+            slides: banners.map(b => ({ url: b.image_url, aspect: 2, ...(b.alt ? { alt: b.alt } : {}), action: linkAction(b.href) })),
+            auto_play_ms: 5000,
+            show_arrows: false,
+            margin_top: 32
+          }]
         : [];
+    }
     case "category_strip":
       return s.payload.cards.length
         ? [{
             type: "category_strip",
-            items: s.payload.cards.map(c => ({ label: c.name, ...(c.image_url ? { image: c.image_url } : {}), action: linkAction(c.href) ?? { type: "navigate", route: `/category/${c.slug}` } }))
+            margin_top: 32,
+            items: s.payload.cards.map(c => ({
+              label: c.name,
+              ...(c.image_url ? { image: c.image_url } : {}),
+              action: linkAction(cleanCategoryHref(c.href)) ?? { type: "navigate", route: `/category/${c.slug}` }
+            }))
           }]
         : [];
     case "product_row": {
@@ -156,7 +185,8 @@ async function sectionNodes(s: CmsSection): Promise<SduiNode[]> {
 
 async function homeScreen(): Promise<SduiScreen> {
   const { mode, sections } = await getHomePage();
-  const body: SduiNode[] = [searchBar()];
+  // The search box lives in the home header (app_bar.search), as on the site.
+  const body: SduiNode[] = [];
   for (const nodes of await Promise.all(sections.map(sectionNodes))) body.push(...nodes);
 
   if (mode.enabled) {
@@ -164,12 +194,24 @@ async function homeScreen(): Promise<SduiScreen> {
     const { items, total } = await listProducts({ sort, page: 1, pageSize: ALL_PRODUCTS_PAGE_SIZE });
     if (items.length) {
       body.push(
-        { type: "section_header", title: mode.title ?? "All products" },
+        { type: "section_header", title: mode.title ?? "All products", size: 20, margin_top: 40 },
         { type: "product_grid", items: items.map(productCard), total, next: nextPage({ sort }, 1, ALL_PRODUCTS_PAGE_SIZE, total) }
       );
     }
   }
-  return screen("/", { app_bar: { kind: "home" }, body, max_age_s: 60 });
+  return screen("/", {
+    app_bar: {
+      kind: "home",
+      search: {
+        placeholder: SEARCH_PLACEHOLDER,
+        hint_prefix: SEARCH_HINT_PREFIX,
+        hint_words: [...SEARCH_HINT_WORDS],
+        action: { type: "navigate", route: "/search" }
+      }
+    },
+    body,
+    max_age_s: 60
+  });
 }
 
 // ─── Search ─────────────────────────────────────────────────────────────────

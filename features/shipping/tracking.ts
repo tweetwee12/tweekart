@@ -2,7 +2,7 @@ import "server-only";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { trackShipment } from "@/lib/ekart";
 import { statusLabel, statusTone, trackingEffect, trackingUrl, type TrackEvent } from "@/lib/shipment-tracking";
-import { notifyParcelStatus } from "@/features/notifications/order-push";
+import { notifyParcelStatus, notifyTrackingEvent } from "@/features/notifications/order-push";
 
 /**
  * Courier tracking → parcel status (migration 067) and history (069), from Ekart.
@@ -102,6 +102,9 @@ export async function applyTracking(update: TrackingUpdate): Promise<TrackingOut
     .from("order_shipments")
     .update({ tracking_status: latestStatus, tracking_updated_at: now, ...(etd ? { etd } : {}), updated_at: now })
     .eq("id", shipment.id);
+
+  // Out for delivery / failed attempts are not status changes, but worth a push.
+  if (update.status) notifyTrackingEvent(shipment.order_id, shipment.seller_id, update.status);
 
   const effect = trackingEffect(update.status);
 

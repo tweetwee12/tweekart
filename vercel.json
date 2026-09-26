@@ -1,8 +1,23 @@
 {
-  "regions": ["bom1"],
+  "regions": [
+    "bom1"
+  ],
   "crons": [
-    { "path": "/api/cron/sync-tracking", "schedule": "30 1 * * *" },
-    { "path": "/api/cron/cancel-expired-orders", "schedule": "0 1 * * *" },
-    { "path": "/api/cron/gstr8-draft", "schedule": "0 2 1 * *" }
+    {
+      "path": "/api/cron/sync-tracking",
+      "schedule": "30 1 * * *"
+    },
+    {
+      "path": "/api/cron/cancel-expired-orders",
+      "schedule": "0 1 * * *"
+    },
+    {
+      "path": "/api/cron/gstr8-draft",
+      "schedule": "0 2 1 * *"
+    },
+    {
+      "path": "/api/cron/engagement",
+      "schedule": "30 4 * * *"
+    }
   ]
 }
