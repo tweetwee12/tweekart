@@ -22,7 +22,14 @@ const STATIC_PATHS = [
 export const revalidate = 3600; // regenerate the sitemap hourly
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const [facets, products] = await Promise.all([getFilterFacets(), listAllProductSlugs()]);
+  // The sitemap is prerendered at build time, so a DB blip must not fail the
+  // deploy — fall back to the static routes and let ISR fill in the rest.
+  const [facets, products] = await Promise.all([getFilterFacets(), listAllProductSlugs()]).catch(
+    (err: unknown) => {
+      console.error("sitemap: DB unavailable, emitting static routes only", err);
+      return [{ categories: [] }, []] as const;
+    }
+  );
   const now = new Date();
 
   const staticEntries: MetadataRoute.Sitemap = STATIC_PATHS.map(path => ({

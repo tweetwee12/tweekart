@@ -23,12 +23,14 @@
     "firebase": "^12.15.0",
     "firebase-admin": "^14.1.0",
     "lucide-react": "^0.456.0",
-    "next": "^15.0.3",
+    "next": "^15.5.26",
     "react": "^19.0.0-rc-66855b96-20241106",
     "react-dom": "^19.0.0-rc-66855b96-20241106",
     "serwist": "^9.5.12"
   },
   "overrides": {
+    "postcss": "^8.5.28",
+    "browserslist": "^4.29.1",
     "jwks-rsa": {
       "jose": "^4.15.9"
     }
@@ -41,8 +43,8 @@
     "@types/react-dom": "^18.3.1",
     "autoprefixer": "^10.4.20",
     "eslint": "^9.39.4",
-    "eslint-config-next": "^15.5.18",
-    "postcss": "^8.4.49",
+    "eslint-config-next": "^15.5.26",
+    "postcss": "^8.5.28",
     "tailwindcss": "^3.4.14",
     "typescript": "^5.6.3"
   }
