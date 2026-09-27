@@ -9,7 +9,7 @@ import {
   type AdminBookingAttempt,
   type AdminParcel
 } from "@/features/admin/components/ShippingCostCard";
-import { listLiveShipments, listPastShipments } from "@/features/shipping/booking";
+import { listBookingFailures, listLiveShipments, listPastShipments } from "@/features/shipping/booking";
 import { listConsignments } from "@/features/shipping/consignments";
 import { getOrderTracking } from "@/features/shipping/tracking";
 import { TrackingTimeline } from "@/features/shipping/components/TrackingTimeline";
@@ -50,10 +50,16 @@ export default async function AdminOrderDetailPage({
   if (!order) notFound();
 
   // B2C only: B2B orders are a different table and settle their own freight.
-  const [shipping, liveBookings, consignments, pastBookings] =
+  const [shipping, liveBookings, consignments, pastBookings, stoppedBookings] =
     type === "b2c"
-      ? await Promise.all([getOrderShippingQuote(id), listLiveShipments(id), listConsignments(id), listPastShipments(id)])
-      : [null, [], [], []];
+      ? await Promise.all([
+          getOrderShippingQuote(id),
+          listLiveShipments(id),
+          listConsignments(id),
+          listPastShipments(id),
+          listBookingFailures(id)
+        ])
+      : [null, [], [], [], []];
   const parcels: Record<string, AdminParcel> = Object.fromEntries(
     consignments.map(c => [
       c.seller_id,
@@ -77,11 +83,17 @@ export default async function AdminOrderDetailPage({
       last_error: b.last_error
     };
   }
-  // Refused or cancelled attempts, newest first — Ekart's reason for each.
+  // Every attempt that did not go through, newest first: refused or cancelled
+  // bookings (Ekart's reason for each), and ones our checks stopped before
+  // reaching Ekart (088).
   const attempts: Record<string, AdminBookingAttempt[]> = {};
   for (const b of pastBookings) {
-    (attempts[b.seller_id] ??= []).push({ attempt: b.attempt, at: b.created_at, error: b.last_error });
+    (attempts[b.seller_id] ??= []).push({ stage: "ekart", attempt: b.attempt, at: b.created_at, error: b.last_error });
   }
+  for (const f of stoppedBookings) {
+    (attempts[f.seller_id] ??= []).push({ stage: "checks", attempt: null, at: f.created_at, error: f.message });
+  }
+  for (const list of Object.values(attempts)) list.sort((a, b) => b.at.localeCompare(a.at));
 
   return (
     <div className="space-y-5">

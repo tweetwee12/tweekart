@@ -28,8 +28,17 @@ export type AdminBooking = {
   last_error: string | null;
 };
 
-/** A retired booking attempt: refused by Ekart (`error` is its reason) or cancelled. */
-export type AdminBookingAttempt = { attempt: number; at: string; error: string | null };
+/**
+ * A booking attempt that did not go through. `stage` "ekart": a claimed booking
+ * Ekart refused (`error` is its reason) or one cancelled (`error` null).
+ * "checks": stopped by our own checks before reaching Ekart (migration 088).
+ */
+export type AdminBookingAttempt = {
+  stage: "ekart" | "checks";
+  attempt: number | null;
+  at: string;
+  error: string | null;
+};
 
 /** A seller's parcel (migration 067): its own status and what the customer paid for it. */
 export type AdminParcel = { status: string; delivery_fee: number; fee_source: string; seller_shipping_charge: number };
@@ -189,24 +198,30 @@ function ShipmentRow({
  * has not moved, and the rest fold away.
  */
 function PastAttempts({ attempts }: { attempts: AdminBookingAttempt[] }) {
-  const refused = attempts.filter(a => a.error);
+  const refused = attempts.filter(a => a.stage === "ekart" && a.error).length;
+  const stopped = attempts.filter(a => a.stage === "checks").length;
+  const failed = refused + stopped;
   const [latest, ...older] = attempts;
   const when = (iso: string) =>
     new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
   const line = (a: AdminBookingAttempt) => (
-    <li key={a.attempt} className="leading-snug">
+    <li key={`${a.stage}-${a.at}`} className="leading-snug">
       <span className="text-ink-500" style={tnum}>
-        #{a.attempt} · {when(a.at)}
+        {a.attempt ? `#${a.attempt} · ` : ""}
+        {when(a.at)}
       </span>{" "}
+      {a.stage === "checks" && <span className="font-semibold text-ink-700">Not sent to Ekart: </span>}
       {a.error ? <span className="text-danger-700">{a.error}</span> : <span className="text-ink-600">Cancelled</span>}
     </li>
   );
   return (
     <div className="mt-1.5 text-[11px] bg-danger-50 border border-danger-100 rounded-md px-2.5 py-2">
       <div className="font-semibold text-danger-700">
-        {refused.length > 0
-          ? `Ekart refused ${refused.length} booking ${refused.length === 1 ? "attempt" : "attempts"}`
-          : `${attempts.length} cancelled ${attempts.length === 1 ? "booking" : "bookings"}`}
+        {failed === 0
+          ? `${attempts.length} cancelled ${attempts.length === 1 ? "booking" : "bookings"}`
+          : stopped === 0
+            ? `Ekart refused ${refused} booking ${refused === 1 ? "attempt" : "attempts"}`
+            : `${failed} booking ${failed === 1 ? "attempt" : "attempts"} failed${refused > 0 ? ` · ${refused} refused by Ekart` : ""}`}
       </div>
       <ul className="mt-1 space-y-0.5">{line(latest)}</ul>
       {older.length > 0 && (

@@ -82,7 +82,14 @@ export type BookingFailure =
 
 export type BookingResult =
   | { ok: true; shipment: OrderShipment }
-  | { ok: false; reason: BookingFailure; message: string; shipment?: OrderShipment | null };
+  | {
+      ok: false;
+      reason: BookingFailure;
+      message: string;
+      shipment?: OrderShipment | null;
+      /** The failure is already kept on an order_shipments row (Ekart refused a claimed booking). */
+      recorded?: boolean;
+    };
 
 function fail(reason: BookingFailure, message: string, shipment?: OrderShipment | null): BookingResult {
   return { ok: false, reason, message, shipment };
@@ -150,7 +157,42 @@ export async function getShipment(id: string): Promise<OrderShipment | null> {
   return (data as OrderShipment | null) ?? null;
 }
 
+/**
+ * Book, and keep a record of any refusal (migration 088). Ekart's own refusals
+ * already live on the retired order_shipments row; this covers the ones our
+ * checks stop before a booking is claimed, which otherwise left no trace for
+ * an admin wondering why a parcel has not moved. "Already in progress" is not
+ * a failure and is not logged.
+ */
 export async function bookSellerShipment(orderId: string, sellerId: string, actorId: string): Promise<BookingResult> {
+  const result = await attemptBooking(orderId, sellerId, actorId);
+  if (!result.ok && !result.recorded && result.reason !== "in_progress" && result.reason !== "not_your_order") {
+    // Best effort: a failed log write must never change what the seller is told.
+    await supabaseAdmin()
+      .from("shipment_booking_failures")
+      .insert({ order_id: orderId, seller_id: sellerId, actor_id: actorId, reason: result.reason, message: result.message })
+      .then(({ error }) => {
+        if (error) console.error("booking_failure_log_failed", { order_id: orderId, error: error.message });
+      });
+  }
+  return result;
+}
+
+/** An order's booking attempts stopped before a courier booking was claimed, newest first. */
+export async function listBookingFailures(
+  orderId: string
+): Promise<Array<{ seller_id: string; reason: string; message: string; created_at: string }>> {
+  const { data, error } = await supabaseAdmin()
+    .from("shipment_booking_failures")
+    .select("seller_id, reason, message, created_at")
+    .eq("order_id", orderId)
+    .order("created_at", { ascending: false });
+  // Before migration 088 the table does not exist; that is "none recorded".
+  if (error) return [];
+  return (data as Array<{ seller_id: string; reason: string; message: string; created_at: string }>) ?? [];
+}
+
+async function attemptBooking(orderId: string, sellerId: string, actorId: string): Promise<BookingResult> {
   if (!isEkartConfigured()) return fail("not_configured", "Courier booking is not set up yet. Contact support.");
   const sb = supabaseAdmin();
 
@@ -268,7 +310,7 @@ export async function bookSellerShipment(orderId: string, sellerId: string, acto
         updated_at: new Date().toISOString()
       })
       .eq("id", row.id);
-    return fail(created.reason, `Ekart did not accept the shipment: ${created.message}`);
+    return { ok: false, reason: created.reason, message: `Ekart did not accept the shipment: ${created.message}`, recorded: true };
   }
 
   const booked = await save(row.id, {
