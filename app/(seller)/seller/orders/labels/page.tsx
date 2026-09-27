@@ -6,6 +6,7 @@ import { getSellerShippingLabels, MAX_LABELS_PER_SHEET } from "@/features/seller
 import { ShippingLabel } from "@/features/seller/components/ShippingLabel";
 import { PrintLabelsButton } from "./PrintLabelsButton";
 import type { SellerOrderStatus } from "@/features/seller/types";
+import { isEkartConfigured } from "@/lib/ekart";
 
 export const dynamic = "force-dynamic";
 // Carries consignee names and addresses — never index.
@@ -32,6 +33,8 @@ export default async function SellerOrderLabelsPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const auth = await requireSeller();
+  // With Ekart connected its label is the courier label, so this sheet is a packing slip.
+  const courierManaged = isEkartConfigured();
   if (!auth.ok) return null;
 
   const sp = await searchParams;
@@ -87,7 +90,7 @@ export default async function SellerOrderLabelsPage({
 
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h1 className="font-display font-extrabold text-3xl tracking-tight">Shipping labels</h1>
+              <h1 className="font-display font-extrabold text-3xl tracking-tight">{courierManaged ? "Packing slips" : "Shipping labels"}</h1>
               <p className="text-sm text-ink-600 mt-1">
                 {labels.length === 0
                   ? "Nothing to label."
@@ -171,7 +174,7 @@ export default async function SellerOrderLabelsPage({
 
             <div className="tk-labels">
               {labels.map(label => (
-                <ShippingLabel key={label.order_id} label={label} />
+                <ShippingLabel key={label.order_id} label={label} heading={courierManaged ? "Packing slip" : "Shipping label"} />
               ))}
             </div>
           </>

@@ -174,12 +174,33 @@ export function OrdersTable({
             >
               Clear
             </button>
-            <Link
-              href={labelsHref}
-              className="h-9 px-3 inline-flex items-center gap-1.5 rounded-md bg-orange-500 text-white text-[13px] font-bold shadow-orange hover:bg-orange-600"
-            >
-              <Printer size={15} strokeWidth={1.75} /> Print labels
-            </Link>
+            {courierManaged ? (
+              <>
+                <Link
+                  href={labelsHref}
+                  className="h-9 px-3 inline-flex items-center gap-1.5 rounded-md border border-white/30 text-white text-[13px] font-bold hover:bg-white/10"
+                >
+                  Packing slips
+                </Link>
+                {/* Ekart's own label, the one its rider scans. Only booked
+                    parcels have one; the route leaves the rest out. */}
+                <a
+                  href={`/api/seller/shipments/labels?orders=${selectedIds.join(",")}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="h-9 px-3 inline-flex items-center gap-1.5 rounded-md bg-orange-500 text-white text-[13px] font-bold shadow-orange hover:bg-orange-600"
+                >
+                  <Printer size={15} strokeWidth={1.75} /> Ekart labels
+                </a>
+              </>
+            ) : (
+              <Link
+                href={labelsHref}
+                className="h-9 px-3 inline-flex items-center gap-1.5 rounded-md bg-orange-500 text-white text-[13px] font-bold shadow-orange hover:bg-orange-600"
+              >
+                <Printer size={15} strokeWidth={1.75} /> Print labels
+              </Link>
+            )}
           </div>
         </div>
       )}

@@ -379,13 +379,17 @@ export function createShipment(
   });
 }
 
-/** The courier label PDF for one shipment. */
-export async function labelPdf(trackingId: string): Promise<CallResult<ArrayBuffer>> {
+/** Ekart prints at most this many labels in one PDF. */
+export const EKART_LABELS_MAX = 100;
+
+/** The courier label PDF for one shipment, or one PDF of several (≤ EKART_LABELS_MAX). */
+export async function labelPdf(trackingIds: string | string[]): Promise<CallResult<ArrayBuffer>> {
   if (!isEkartConfigured()) return { ok: false, reason: "not_configured", message: "Ekart is not connected." };
+  const ids = (Array.isArray(trackingIds) ? trackingIds : [trackingIds]).slice(0, EKART_LABELS_MAX);
   try {
     const res = await ekartFetch("/api/v1/package/label?json_only=false", {
       method: "POST",
-      body: { ids: [trackingId] },
+      body: { ids },
       accept: "application/pdf, application/octet-stream"
     });
     if (!res.ok) return { ok: false, reason: "rejected", message: ekartMessage(await res.json().catch(() => null), res.status) };

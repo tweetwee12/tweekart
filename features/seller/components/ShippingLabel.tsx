@@ -19,7 +19,7 @@ const tnum = { fontVariantNumeric: "tabular-nums" as const };
  * first and largest, then the payment instruction, then the scannable code,
  * then the contents, and the money breakdown last.
  */
-export function ShippingLabel({ label }: { label: SellerShippingLabel }) {
+export function ShippingLabel({ label, heading = "Shipping label" }: { label: SellerShippingLabel; heading?: string }) {
   const placed = new Date(label.placed_at).toLocaleDateString("en-IN", {
     day: "numeric",
     month: "short",
@@ -40,7 +40,7 @@ export function ShippingLabel({ label }: { label: SellerShippingLabel }) {
           <div className="text-[9px] text-ink-600 mt-0.5 leading-tight">{COMPANY.legalName}</div>
         </div>
         <div className="px-3 py-2 border-l border-ink-300 text-right">
-          <div className="text-[9px] font-extrabold uppercase tracking-widest text-ink-600">Shipping label</div>
+          <div className="text-[9px] font-extrabold uppercase tracking-widest text-ink-600">{heading}</div>
           <div className="font-mono font-bold text-sm leading-tight mt-0.5">{label.order_no}</div>
           <div className="text-[9px] text-ink-600">Placed {placed}</div>
         </div>

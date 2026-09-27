@@ -44,13 +44,15 @@ export default async function SellerOrdersPage({
   // Labels for everything the current filters match. Ticking rows in the table
   // instead produces an `ids=` link — see OrdersTable.
   const labelsHref = `/seller/orders/labels${exportQs ? `?${exportQs}` : ""}`;
+  // With Ekart connected, the courier label is Ekart's; ours is a packing slip.
+  const courierManaged = isEkartConfigured();
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display font-extrabold text-3xl tracking-tight">Orders</h1>
         {result.total > 0 && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <a
               href={exportHref}
               download
@@ -58,12 +60,32 @@ export default async function SellerOrdersPage({
             >
               <Download size={16} strokeWidth={1.75} /> Export CSV
             </a>
-            <Link
-              href={labelsHref}
-              className="h-10 px-3 inline-flex items-center gap-1.5 rounded-md bg-orange-500 text-white text-sm font-bold shadow-orange hover:bg-orange-600"
-            >
-              <Printer size={16} strokeWidth={1.75} /> Shipping labels
-            </Link>
+            {courierManaged ? (
+              <>
+                <Link
+                  href={labelsHref}
+                  className="h-10 px-3 inline-flex items-center gap-1.5 rounded-md border border-ink-200 text-sm font-semibold text-ink-700 hover:bg-ink-100"
+                >
+                  Packing slips
+                </Link>
+                {/* Every parcel booked and waiting for Ekart to collect it. */}
+                <a
+                  href="/api/seller/shipments/labels"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="h-10 px-3 inline-flex items-center gap-1.5 rounded-md bg-orange-500 text-white text-sm font-bold shadow-orange hover:bg-orange-600"
+                >
+                  <Printer size={16} strokeWidth={1.75} /> Ekart labels
+                </a>
+              </>
+            ) : (
+              <Link
+                href={labelsHref}
+                className="h-10 px-3 inline-flex items-center gap-1.5 rounded-md bg-orange-500 text-white text-sm font-bold shadow-orange hover:bg-orange-600"
+              >
+                <Printer size={16} strokeWidth={1.75} /> Shipping labels
+              </Link>
+            )}
           </div>
         )}
       </div>
@@ -80,7 +102,7 @@ export default async function SellerOrdersPage({
         </div>
       ) : (
         <>
-          <OrdersTable items={result.rows} suspended={auth.suspended} courierManaged={isEkartConfigured()} />
+          <OrdersTable items={result.rows} suspended={auth.suspended} courierManaged={courierManaged} />
           <Pagination
             basePath="/seller/orders"
             params={params}
