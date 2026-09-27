@@ -7,6 +7,7 @@ import { validateSellerReferralCode } from "@/features/agent/server";
 import { getSellerProfile } from "./auth";
 import { liveIdentity } from "./profile";
 import { getGstVerification, isTrustworthyVerification } from "./gst";
+import { isGstVerificationRequired } from "./signup-settings";
 import { LOW_STOCK_THRESHOLD, SELLER_PAGE_SIZE, validateTierLadder, listingStatusOf, packageErrors, type PackageDraft } from "./types";
 import { sortTiers } from "@/features/b2b/pricing";
 import { MAX_VARIANT_GROUP_SIZE } from "@/lib/variant-group";
@@ -1456,11 +1457,25 @@ export async function submitSellerApplication(
   // GSTN's own OTP handshake, and the browser can send any 15 characters it
   // likes. It sits after the cheap checks because it costs a database read,
   // and an applicant with three other mistakes should hear about those first.
+  //
+  // Unless an admin has switched the proof off (migration 087) — the OTP needs
+  // a GSP contract before it works in production. Then a GSTIN this account
+  // did prove is still stamped, and an unproved one goes in with
+  // gst_verified_at null for the admin to see at review.
   const verification = await getGstVerification(userId);
-  if (!verification || verification.gstin !== gst) return { ok: false, reason: "gst_not_verified" };
-  // A proof produced by the mock adapter must never open a real seller
-  // account; outside development it is treated as no proof at all.
-  if (!isTrustworthyVerification(verification)) return { ok: false, reason: "gst_verification_untrusted" };
+  const proved = !!verification && verification.gstin === gst && isTrustworthyVerification(verification);
+  if (!proved) {
+    if (await isGstVerificationRequired()) {
+      if (!verification || verification.gstin !== gst) return { ok: false, reason: "gst_not_verified" };
+      // A proof produced by the mock adapter must never open a real seller
+      // account; outside development it is treated as no proof at all.
+      return { ok: false, reason: "gst_verification_untrusted" };
+    }
+    // Without the proof, the one-account-per-GSTIN lock of 070 still has to
+    // hold: nobody may apply with a GSTIN another account has proved, or one
+    // an existing seller already trades under.
+    if (await gstinHeldByAnother(userId, gst)) return { ok: false, reason: "gstin_taken" };
+  }
 
   const sb = await supabaseServer();
   // Block double-submit while a pending app exists.
@@ -1491,7 +1506,7 @@ export async function submitSellerApplication(
     gst_number: gst,
     // Stamped from the proof, so an admin reviewing this months later can tell
     // a verified application from one that predates the rule.
-    gst_verified_at: verification.verified_at,
+    gst_verified_at: proved && verification ? verification.verified_at : null,
     pan_number: pan,
     pickup_address: { ...body.pickup_address, pincode: pickupPincode },
     reason: body.reason ?? null,
@@ -1502,6 +1517,16 @@ export async function submitSellerApplication(
   });
   if (error) return { ok: false, reason: error.message };
   return { ok: true };
+}
+
+async function gstinHeldByAnother(userId: string, gstin: string): Promise<boolean> {
+  const sb = supabaseAdmin();
+  const [{ data: proof }, { data: sellers }] = await Promise.all([
+    sb.from("gst_verifications").select("user_id").eq("gstin", gstin).maybeSingle(),
+    sb.from("sellers").select("user_id").eq("gst_number", gstin).neq("user_id", userId).limit(1)
+  ]);
+  if (proof && (proof as { user_id: string }).user_id !== userId) return true;
+  return (sellers ?? []).length > 0;
 }
 
 export async function getLatestApplication(userId: string) {

@@ -50,7 +50,7 @@ export async function listSellerApplications(status: "pending" | "approved" | "r
   const sb = await supabaseServer();
   let q = sb
     .from("seller_applications")
-    .select("id, user_id, business_name, contact_phone, contact_email, gst_number, pan_number, pickup_address, reason, agreement_version, agreement_accepted_at, status, rejection_reason, reviewed_at, created_at")
+    .select("id, user_id, business_name, contact_phone, contact_email, gst_number, pan_number, pickup_address, reason, agreement_version, agreement_accepted_at, gst_verified_at, status, rejection_reason, reviewed_at, created_at")
     .order("created_at", { ascending: false });
   if (status !== "all") q = q.eq("status", status);
   const { data, error } = await q;

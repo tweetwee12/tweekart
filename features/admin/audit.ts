@@ -26,6 +26,7 @@ export type AuditEntity =
   | "push_campaign"
   // The seller financial system (083).
   | "finance_settings"
+  | "seller_signup_settings"
   | "platform_fee_rule"
   | "ledger_adjustment";
 
@@ -33,6 +34,7 @@ export type AuditAction =
   | "push_send"
   // Finance (083): rates, fee rules, payout runs and balance adjustments.
   | "finance_settings_update"
+  | "seller_signup_settings_update"
   | "fee_rule_create"
   | "fee_rule_end"
   | "payout_generate"

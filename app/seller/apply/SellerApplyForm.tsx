@@ -11,7 +11,14 @@ const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 // which re-validates on submit.
 const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
 
-export function SellerApplyForm({ verification }: { verification: GstVerificationSummary | null }) {
+export function SellerApplyForm({
+  verification,
+  gstVerificationRequired = true
+}: {
+  verification: GstVerificationSummary | null;
+  /** The admin switch of migration 087. Off: a GSTIN is typed, not proved. */
+  gstVerificationRequired?: boolean;
+}) {
   const router = useRouter();
   // Verification is proof held against the ACCOUNT, not the form, so a GSTIN
   // proved on an earlier visit arrives already verified and the field opens
@@ -104,11 +111,14 @@ export function SellerApplyForm({ verification }: { verification: GstVerificatio
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.contact_email.trim())) next.contact_email = "Enter a valid email";
     const gst = draft.gst_number.trim().toUpperCase();
     const pan = draft.pan_number.trim().toUpperCase();
-    // GSTIN is now required AND has to be proved. The server re-checks both —
-    // this is only so they are not told about it after a round trip.
+    // GSTIN is required, and proved unless an admin has switched that off. The
+    // server re-checks both — this is only so they are not told about it after
+    // a round trip.
     if (!gst) next.gst_number = "Required";
     else if (!GSTIN_RE.test(gst)) next.gst_number = "Enter a valid 15-character GSTIN";
-    else if (verified?.gstin !== gst) next.gst_number = "Verify this GSTIN with the GST department to continue";
+    else if (gstVerificationRequired && verified?.gstin !== gst) {
+      next.gst_number = "Verify this GSTIN with the GST department to continue";
+    }
     if (!pan) next.pan_number = "Required";
     else if (!PAN_RE.test(pan)) next.pan_number = "Enter a valid 10-character PAN";
     else if (gst && GSTIN_RE.test(gst) && gst.slice(2, 12) !== pan) {
@@ -241,6 +251,7 @@ export function SellerApplyForm({ verification }: { verification: GstVerificatio
       {/* Not wrapped in <Field>: the control is a composite (input + button +
           its own status line), so it carries its own label and description. */}
       <div className="col-span-2">
+        {gstVerificationRequired || verified ? (
         <GstVerifyField
           value={draft.gst_number}
           onChange={v => set("gst_number", v)}
@@ -260,6 +271,21 @@ export function SellerApplyForm({ verification }: { verification: GstVerificatio
             setErrors(e => ({ ...e, gst_number: "", business_name: "" }));
           }}
         />
+        ) : (
+          // Verification switched off: a plain field. The OTP flow is not
+          // offered at all, since the reason it is off is that it cannot run.
+          <label className="block">
+            <span className="block text-[11px] font-bold text-ink-600 uppercase tracking-wider mb-1">GST number</span>
+            <input
+              value={draft.gst_number}
+              onChange={e => set("gst_number", e.target.value.toUpperCase().replace(/\s/g, ""))}
+              maxLength={15}
+              autoCapitalize="characters"
+              placeholder="15-character GSTIN"
+              className={input(!!errors.gst_number)}
+            />
+          </label>
+        )}
         {errors.gst_number && <p className="text-danger-700 text-xs mt-1 font-semibold">{errors.gst_number}</p>}
       </div>
       <Field

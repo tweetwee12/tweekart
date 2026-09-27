@@ -5,6 +5,7 @@ import { CartProvider } from "@/features/cart/CartProvider";
 import { requireSeller } from "@/features/seller/auth";
 import { getAuthUserId } from "@/features/cart/server";
 import { getGstVerification } from "@/features/seller/gst";
+import { isGstVerificationRequired } from "@/features/seller/signup-settings";
 import { SellerApplyForm } from "./SellerApplyForm";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +22,10 @@ export default async function SellerApplyPage() {
   // permanent proof, so the form starts with the field filled and locked rather
   // than putting them through GSTN's OTP a second time.
   const userId = await getAuthUserId();
-  const verification = userId ? await getGstVerification(userId) : null;
+  const [verification, gstVerificationRequired] = await Promise.all([
+    userId ? getGstVerification(userId) : null,
+    isGstVerificationRequired()
+  ]);
 
   return (
     <CartProvider isAuth={true}>
@@ -33,6 +37,7 @@ export default async function SellerApplyPage() {
             Tell us about the business. We review applications in 2–3 business days.
           </p>
           <SellerApplyForm
+            gstVerificationRequired={gstVerificationRequired}
             verification={
               verification
                 ? {

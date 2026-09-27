@@ -15,6 +15,8 @@ type App = {
   reason: string | null;
   agreement_version: string | null;
   agreement_accepted_at: string | null;
+  /** Null when the GSTIN was not proved — applied while verification was off (087). */
+  gst_verified_at?: string | null;
   created_at: string;
 };
 
@@ -65,7 +67,18 @@ export function SellerApplicationsList({ applications }: { applications: App[] }
       {applications.map(a => (
         <li key={a.id} className="bg-white border border-ink-200 rounded-xl p-5 flex gap-4">
           <div className="flex-1">
-            <div className="font-display font-extrabold text-lg">{a.business_name}</div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="font-display font-extrabold text-lg">{a.business_name}</div>
+              {a.gst_number && (
+                <span
+                  className={`text-[11px] font-bold px-2 py-0.5 rounded-pill ${
+                    a.gst_verified_at ? "bg-success-50 text-success-700" : "bg-warning-50 text-warning-700"
+                  }`}
+                >
+                  {a.gst_verified_at ? "GST VERIFIED" : "GST NOT VERIFIED"}
+                </span>
+              )}
+            </div>
             <div className="text-[13px] text-ink-600 mt-0.5">
               {a.contact_phone}
               {a.contact_email ? ` · ${a.contact_email}` : ""}
