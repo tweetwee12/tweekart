@@ -237,7 +237,20 @@ export function buildPickupAddress(src: PickupSource, now: number): PickupAddres
   if (missing.length > 0) return { ok: false, missing };
 
   const prefix = (src.seller_code || src.seller_id.slice(0, 8)).replace(/[^A-Za-z0-9]/g, "");
-  const alias = `${prefix}-${now.toString(36)}`.slice(0, PICKUP_NAME_MAX);
+  // Ekart's address has no name field: the alias is the only label its
+  // dashboard shows for a pickup location, so it leads with the business name.
+  // The seller code and registration time stay on the end — they are what
+  // keep it unique — and the name is what gets shortened to fit.
+  const tail = `${prefix}-${now.toString(36)}`;
+  const nameRoom = PICKUP_NAME_MAX - tail.length - 1;
+  const name = src.business_name
+    .trim()
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .join("-")
+    .slice(0, Math.max(nameRoom, 0))
+    .replace(/-+$/, "");
+  const alias = (name ? `${name}-${tail}` : tail).slice(0, PICKUP_NAME_MAX);
 
   return {
     ok: true,

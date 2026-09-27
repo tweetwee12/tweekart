@@ -97,8 +97,17 @@ test.describe("buildPickupAddress (Ekart)", () => {
       state: "West Bengal",
       country: "India"
     });
-    expect(r.address.alias.startsWith("TK042-")).toBe(true);
+    expect(r.address.alias.startsWith("Ananya-Textiles-TK042-")).toBe(true);
     expect(r.address.alias.length).toBeLessThanOrEqual(PICKUP_NAME_MAX);
+  });
+
+  test("a long business name is shortened, never the code or the time", () => {
+    const r = buildPickupAddress(src({ business_name: "Sri Lakshmi Venkateswara Handloom & Silk Emporium" }), 1_758_000_000_000);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.address.alias.length).toBeLessThanOrEqual(PICKUP_NAME_MAX);
+    expect(r.address.alias).toMatch(/^Sri-Lakshmi-[A-Za-z0-9-]*[A-Za-z0-9]-TK042-[a-z0-9]+$/);
+    expect(r.address.alias.endsWith(`-TK042-${(1_758_000_000_000).toString(36)}`)).toBe(true);
   });
 
   test("a different registration time gives a different alias", () => {
@@ -119,7 +128,7 @@ test.describe("buildPickupAddress (Ekart)", () => {
 
   test("falls back to the seller id when there is no seller code", () => {
     const r = buildPickupAddress(src({ seller_code: null }), 0);
-    expect(r.ok && r.address.alias.startsWith("8f14e45f-")).toBe(true);
+    expect(r.ok && r.address.alias.startsWith("Ananya-Textiles-8f14e45f-")).toBe(true);
   });
 });
 
