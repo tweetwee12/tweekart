@@ -129,6 +129,21 @@ export async function listLiveShipments(orderId: string): Promise<OrderShipment[
   return (data as OrderShipment[] | null) ?? [];
 }
 
+/**
+ * An order's retired booking attempts, newest first — the admin order page.
+ * A refusal from Ekart retires its claim as `cancelled` with Ekart's reason in
+ * `last_error`; without this, that reason was visible nowhere.
+ */
+export async function listPastShipments(orderId: string): Promise<OrderShipment[]> {
+  const { data } = await supabaseAdmin()
+    .from("order_shipments")
+    .select(COLUMNS)
+    .eq("order_id", orderId)
+    .eq("status", "cancelled")
+    .order("created_at", { ascending: false });
+  return (data as OrderShipment[] | null) ?? [];
+}
+
 /** One booking by id — for the label route, which checks who may see it. */
 export async function getShipment(id: string): Promise<OrderShipment | null> {
   const { data } = await supabaseAdmin().from("order_shipments").select(COLUMNS).eq("id", id).maybeSingle();

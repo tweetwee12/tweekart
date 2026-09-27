@@ -28,17 +28,23 @@ export type AdminBooking = {
   last_error: string | null;
 };
 
+/** A retired booking attempt: refused by Ekart (`error` is its reason) or cancelled. */
+export type AdminBookingAttempt = { attempt: number; at: string; error: string | null };
+
 /** A seller's parcel (migration 067): its own status and what the customer paid for it. */
 export type AdminParcel = { status: string; delivery_fee: number; fee_source: string; seller_shipping_charge: number };
 
 export function ShippingCostCard({
   result,
   bookings = {},
-  parcels = {}
+  parcels = {},
+  attempts = {}
 }: {
   result: ShippingQuoteResult;
   bookings?: Record<string, AdminBooking>;
   parcels?: Record<string, AdminParcel>;
+  /** Past attempts per seller, newest first. */
+  attempts?: Record<string, AdminBookingAttempt[]>;
 }) {
   if (!result.ok) return <Shell>{orderLevelFailure(result.reason)}</Shell>;
 
@@ -92,6 +98,7 @@ export function ShippingCostCard({
             showSeller={multi}
             booking={bookings[s.seller_id]}
             parcel={parcels[s.seller_id]}
+            attempts={attempts[s.seller_id]}
           />
         ))}
       </div>
@@ -110,12 +117,14 @@ function ShipmentRow({
   shipment: s,
   showSeller,
   booking,
-  parcel
+  parcel,
+  attempts
 }: {
   shipment: ShipmentQuote;
   showSeller: boolean;
   booking?: AdminBooking;
   parcel?: AdminParcel;
+  attempts?: AdminBookingAttempt[];
 }) {
   return (
     <div className="text-[12px]">
@@ -169,6 +178,45 @@ function ShipmentRow({
         </div>
       )}
       <BookingLine booking={booking} />
+      {attempts && attempts.length > 0 && <PastAttempts attempts={attempts} />}
+    </div>
+  );
+}
+
+/**
+ * Earlier booking attempts that did not go through. Ekart's refusal is kept on
+ * each one; the newest is shown outright because it is usually why the parcel
+ * has not moved, and the rest fold away.
+ */
+function PastAttempts({ attempts }: { attempts: AdminBookingAttempt[] }) {
+  const refused = attempts.filter(a => a.error);
+  const [latest, ...older] = attempts;
+  const when = (iso: string) =>
+    new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+  const line = (a: AdminBookingAttempt) => (
+    <li key={a.attempt} className="leading-snug">
+      <span className="text-ink-500" style={tnum}>
+        #{a.attempt} · {when(a.at)}
+      </span>{" "}
+      {a.error ? <span className="text-danger-700">{a.error}</span> : <span className="text-ink-600">Cancelled</span>}
+    </li>
+  );
+  return (
+    <div className="mt-1.5 text-[11px] bg-danger-50 border border-danger-100 rounded-md px-2.5 py-2">
+      <div className="font-semibold text-danger-700">
+        {refused.length > 0
+          ? `Ekart refused ${refused.length} booking ${refused.length === 1 ? "attempt" : "attempts"}`
+          : `${attempts.length} cancelled ${attempts.length === 1 ? "booking" : "bookings"}`}
+      </div>
+      <ul className="mt-1 space-y-0.5">{line(latest)}</ul>
+      {older.length > 0 && (
+        <details className="mt-1">
+          <summary className="cursor-pointer text-ink-600 font-semibold">
+            {older.length} earlier {older.length === 1 ? "attempt" : "attempts"}
+          </summary>
+          <ul className="mt-1 space-y-0.5">{older.map(line)}</ul>
+        </details>
+      )}
     </div>
   );
 }

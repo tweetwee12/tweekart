@@ -3,8 +3,13 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, Mail, MapPin, Phone, Store } from "lucide-react";
 import { getAdminOrderDetail } from "@/features/admin/server";
 import { getOrderShippingQuote } from "@/features/shipping/server";
-import { ShippingCostCard, type AdminBooking, type AdminParcel } from "@/features/admin/components/ShippingCostCard";
-import { listLiveShipments } from "@/features/shipping/booking";
+import {
+  ShippingCostCard,
+  type AdminBooking,
+  type AdminBookingAttempt,
+  type AdminParcel
+} from "@/features/admin/components/ShippingCostCard";
+import { listLiveShipments, listPastShipments } from "@/features/shipping/booking";
 import { listConsignments } from "@/features/shipping/consignments";
 import { getOrderTracking } from "@/features/shipping/tracking";
 import { TrackingTimeline } from "@/features/shipping/components/TrackingTimeline";
@@ -45,10 +50,10 @@ export default async function AdminOrderDetailPage({
   if (!order) notFound();
 
   // B2C only: B2B orders are a different table and settle their own freight.
-  const [shipping, liveBookings, consignments] =
+  const [shipping, liveBookings, consignments, pastBookings] =
     type === "b2c"
-      ? await Promise.all([getOrderShippingQuote(id), listLiveShipments(id), listConsignments(id)])
-      : [null, [], []];
+      ? await Promise.all([getOrderShippingQuote(id), listLiveShipments(id), listConsignments(id), listPastShipments(id)])
+      : [null, [], [], []];
   const parcels: Record<string, AdminParcel> = Object.fromEntries(
     consignments.map(c => [
       c.seller_id,
@@ -71,6 +76,11 @@ export default async function AdminOrderDetailPage({
       label_url: b.label_url,
       last_error: b.last_error
     };
+  }
+  // Refused or cancelled attempts, newest first — Ekart's reason for each.
+  const attempts: Record<string, AdminBookingAttempt[]> = {};
+  for (const b of pastBookings) {
+    (attempts[b.seller_id] ??= []).push({ attempt: b.attempt, at: b.created_at, error: b.last_error });
   }
 
   return (
@@ -221,7 +231,7 @@ export default async function AdminOrderDetailPage({
             </div>
           </div>
 
-          {shipping && <ShippingCostCard result={shipping} bookings={bookings} parcels={parcels} />}
+          {shipping && <ShippingCostCard result={shipping} bookings={bookings} parcels={parcels} attempts={attempts} />}
 
           <div className="bg-white border border-ink-200 rounded-xl p-5">
             <div className="text-[11px] font-bold uppercase tracking-wider text-ink-500 mb-3">Payment</div>
