@@ -142,6 +142,7 @@ test.describe("buildEkartShipment", () => {
     buyer: {
       name: "Riya Sen",
       phone: "9830012345",
+      alternate_phone: "7479050172",
       line1: "4 Lake Road",
       line2: "Flat 2B",
       city: "Kolkata",
@@ -154,6 +155,13 @@ test.describe("buildEkartShipment", () => {
     ],
     size: { weight_kg: 0.75, length_cm: 30.2, width_cm: 25, height_cm: 5 },
     ...over
+  });
+
+  test("the alternate phone is its own number, never the delivery phone again", () => {
+    const s = buildEkartShipment(src());
+    expect(s.consignee_alternate_phone).toBe("7479050172");
+    expect(String(s.drop_location.phone)).toBe("9830012345");
+    expect(s.consignee_alternate_phone).not.toBe(String(s.drop_location.phone));
   });
 
   test("COD collects the whole parcel, goods plus delivery", () => {

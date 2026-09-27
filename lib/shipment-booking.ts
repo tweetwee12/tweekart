@@ -101,6 +101,8 @@ export type ShipmentSource = {
   buyer: {
     name: string;
     phone: string;
+    /** Must differ from `phone`: Ekart refuses the two being equal. */
+    alternate_phone: string;
     line1: string;
     line2: string | null;
     city: string;
@@ -147,7 +149,7 @@ export function buildEkartShipment(src: ShipmentSource) {
     invoice_number: src.orderNumber,
     invoice_date: istDate(src.placedAt),
     consignee_name: src.buyer.name,
-    consignee_alternate_phone: src.buyer.phone,
+    consignee_alternate_phone: src.buyer.alternate_phone,
     products_desc: desc.slice(0, 250),
     payment_mode: src.paymentMode,
     category_of_goods: src.items.find(i => i.category)?.category ?? "General",
