@@ -17,6 +17,7 @@ type Row = {
   pickup_state: string | null;
   pickup_pincode: string | null;
   ekart_pickup_alias: string | null;
+  courier_name?: string | null;
   profile: { status: "active" | "suspended" } | null;
 };
 
@@ -190,7 +191,8 @@ export function SellersTable({ sellers }: { sellers: Row[] }) {
           city: pickupTarget?.pickup_city ?? "",
           state: pickupTarget?.pickup_state ?? "",
           pincode: pickupTarget?.pickup_pincode ?? "",
-          pickup_alias: pickupTarget?.ekart_pickup_alias ?? ""
+          pickup_alias: pickupTarget?.ekart_pickup_alias ?? "",
+          courier_name: pickupTarget?.courier_name ?? ""
         }}
         onClose={() => setPickupTarget(null)}
         onSaved={() => {

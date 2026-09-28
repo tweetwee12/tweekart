@@ -126,6 +126,13 @@ test.describe("buildPickupAddress (Ekart)", () => {
     expect(r).toEqual({ ok: false, missing: ["city", "pincode", "phone"] });
   });
 
+  test("an English courier name is used over a business name in another script", () => {
+    const r = buildPickupAddress(src({ business_name: "কারুকার্য", courier_name: "Karukarjo" }), 1_758_000_000_000);
+    expect(r.ok && r.address.alias.startsWith("Karukarjo-TK042-")).toBe(true);
+    const bare = buildPickupAddress(src({ business_name: "কারুকার্য" }), 1_758_000_000_000);
+    expect(bare.ok && bare.address.alias.startsWith("TK042-")).toBe(true);
+  });
+
   test("falls back to the seller id when there is no seller code", () => {
     const r = buildPickupAddress(src({ seller_code: null }), 0);
     expect(r.ok && r.address.alias.startsWith("Ananya-Textiles-8f14e45f-")).toBe(true);

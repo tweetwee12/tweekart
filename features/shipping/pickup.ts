@@ -37,7 +37,7 @@ export async function ensureEkartPickup(sellerId: string): Promise<EnsurePickupR
     sb
       .from("sellers")
       .select(
-        "user_id, business_name, seller_code, contact_phone, pickup_line1, pickup_city, pickup_state, pickup_pincode, ekart_pickup_alias"
+        "user_id, business_name, courier_name, seller_code, contact_phone, pickup_line1, pickup_city, pickup_state, pickup_pincode, ekart_pickup_alias"
       )
       .eq("user_id", sellerId)
       .maybeSingle(),
@@ -55,6 +55,7 @@ export async function ensureEkartPickup(sellerId: string): Promise<EnsurePickupR
   const s = seller as {
     user_id: string;
     business_name: string;
+    courier_name: string | null;
     seller_code: string | null;
     contact_phone: string | null;
     pickup_line1: string | null;
@@ -72,6 +73,7 @@ export async function ensureEkartPickup(sellerId: string): Promise<EnsurePickupR
       seller_id: s.user_id,
       seller_code: s.seller_code,
       business_name: s.business_name,
+      courier_name: s.courier_name,
       line1: s.pickup_line1,
       city: s.pickup_city,
       state: s.pickup_state,
@@ -118,6 +120,12 @@ export type PickupDraft = {
    * the Ekart portal; an empty string unlinks.
    */
   pickup_alias?: string;
+  /**
+   * English name for the Ekart alias (089). Omitted: unchanged. A string: set
+   * it; an empty string clears it (back to the business name). Takes effect on
+   * the next registration — an address already on Ekart keeps its alias.
+   */
+  courier_name?: string;
 };
 
 export type UpdatePickupResult =
@@ -149,11 +157,23 @@ export async function updateSellerPickup(sellerId: string, draft: PickupDraft): 
   if (linkName.length > 36) {
     return { ok: false, reason: "invalid", field: "pickup_alias", message: "Ekart pickup aliases are at most 36 characters" };
   }
+  const namingGiven = typeof draft.courier_name === "string";
+  const courierName = (draft.courier_name ?? "").trim().replace(/s+/g, " ") || null;
+  // Same rule as the sellers_courier_name check (089): English letters and
+  // digits, a few separators, starting with a letter or digit.
+  if (courierName && !/^[A-Za-z0-9][A-Za-z0-9 &.,'-]{0,59}$/.test(courierName)) {
+    return {
+      ok: false,
+      reason: "invalid",
+      field: "courier_name",
+      message: "Use English letters and numbers only (up to 60 characters)"
+    };
+  }
 
   const sb = supabaseAdmin();
   const { data: current } = await sb
     .from("sellers")
-    .select("pickup_line1, pickup_city, pickup_state, pickup_pincode, ekart_pickup_alias")
+    .select("pickup_line1, pickup_city, pickup_state, pickup_pincode, ekart_pickup_alias, courier_name")
     .eq("user_id", sellerId)
     .maybeSingle();
   if (!current) return { ok: false, reason: "not_found", message: "Seller not found" };
@@ -163,7 +183,9 @@ export async function updateSellerPickup(sellerId: string, draft: PickupDraft): 
     pickup_state: string | null;
     pickup_pincode: string | null;
     ekart_pickup_alias: string | null;
+    courier_name: string | null;
   };
+  const nameChanged = namingGiven && courierName !== c.courier_name;
 
   const addressChanged =
     c.pickup_line1 !== line1 || c.pickup_city !== city || c.pickup_state !== state || c.pickup_pincode !== pincode;
@@ -171,7 +193,7 @@ export async function updateSellerPickup(sellerId: string, draft: PickupDraft): 
   // old link — couriers must not be sent to the old address — and an unchanged
   // one keeps it.
   const nextLink = explicitLink ? linkName || null : addressChanged ? null : c.ekart_pickup_alias;
-  if (!addressChanged && nextLink === c.ekart_pickup_alias) return { ok: true, changed: false };
+  if (!addressChanged && !nameChanged && nextLink === c.ekart_pickup_alias) return { ok: true, changed: false };
 
   const linkChanged = nextLink !== c.ekart_pickup_alias;
   const { error } = await sb
@@ -181,6 +203,7 @@ export async function updateSellerPickup(sellerId: string, draft: PickupDraft): 
       pickup_city: city,
       pickup_state: state,
       pickup_pincode: pincode,
+      ...(nameChanged ? { courier_name: courierName } : {}),
       ...(linkChanged
         ? { ekart_pickup_alias: nextLink, ekart_pickup_synced_at: nextLink ? new Date().toISOString() : null }
         : {})

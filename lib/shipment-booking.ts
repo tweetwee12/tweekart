@@ -192,6 +192,8 @@ export type PickupSource = {
   seller_code: string | null;
   seller_id: string;
   business_name: string;
+  /** English name for the alias (migration 089); falls back to business_name. */
+  courier_name?: string | null;
   line1: string | null;
   city: string | null;
   state: string | null;
@@ -245,7 +247,7 @@ export function buildPickupAddress(src: PickupSource, now: number): PickupAddres
   // keep it unique — and the name is what gets shortened to fit.
   const tail = `${prefix}-${now.toString(36)}`;
   const nameRoom = PICKUP_NAME_MAX - tail.length - 1;
-  const name = src.business_name
+  const name = (src.courier_name?.trim() || src.business_name)
     .trim()
     .split(/[^A-Za-z0-9]+/)
     .filter(Boolean)

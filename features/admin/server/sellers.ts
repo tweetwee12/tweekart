@@ -10,7 +10,7 @@ export async function listAdminSellers() {
   const { data: sellers, error } = await sb
     .from("sellers")
     .select(
-      "user_id, business_name, commission_pct, pickup_line1, pickup_city, pickup_state, pickup_pincode, ekart_pickup_alias"
+      "user_id, business_name, commission_pct, pickup_line1, pickup_city, pickup_state, pickup_pincode, ekart_pickup_alias, courier_name"
     )
     .order("business_name", { ascending: true });
   if (error) throw error;

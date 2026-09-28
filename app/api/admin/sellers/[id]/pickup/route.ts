@@ -3,7 +3,7 @@ import { requireAdmin } from "@/features/admin/auth";
 import { writeAuditLog } from "@/features/admin/audit";
 import { updateSellerPickup } from "@/features/shipping/pickup";
 
-// PATCH /api/admin/sellers/[id]/pickup  { line1, city, state, pincode, pickup_alias? }
+// PATCH /api/admin/sellers/[id]/pickup  { line1, city, state, pincode, pickup_alias?, courier_name? }
 //
 // The seller's live pickup address (migration 064) — where couriers collect
 // their parcels. The application row is left alone: it records what was
@@ -19,7 +19,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     city: String(body?.city ?? ""),
     state: String(body?.state ?? ""),
     pincode: String(body?.pincode ?? ""),
-    ...(typeof body?.pickup_alias === "string" ? { pickup_alias: body.pickup_alias as string } : {})
+    ...(typeof body?.pickup_alias === "string" ? { pickup_alias: body.pickup_alias as string } : {}),
+    ...(typeof body?.courier_name === "string" ? { courier_name: body.courier_name as string } : {})
   };
 
   const result = await updateSellerPickup(id, draft);

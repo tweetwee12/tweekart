@@ -7,6 +7,8 @@ export type PickupFields = {
   state: string;
   pincode: string;
   pickup_alias: string;
+  /** English name for the Ekart alias (089); blank = the business name. */
+  courier_name: string;
 };
 
 type FieldKey = keyof PickupFields;
@@ -78,7 +80,8 @@ export function PickupAddressDialog({
         city: draft.city,
         state: draft.state,
         pincode: draft.pincode,
-        ...(nameTouched ? { pickup_alias: draft.pickup_alias } : {})
+        ...(nameTouched ? { pickup_alias: draft.pickup_alias } : {}),
+        ...(draft.courier_name.trim() !== initial.courier_name ? { courier_name: draft.courier_name } : {})
       })
     });
     const data = await res.json().catch(() => ({ ok: false }));
@@ -116,6 +119,15 @@ export function PickupAddressDialog({
               className={input(!!errors.pincode)}
             />
           </Field>
+          <Field label="Name on Ekart, in English (optional)" error={errors.courier_name} span={2}>
+            <input
+              value={draft.courier_name}
+              onChange={e => set("courier_name", e.target.value)}
+              placeholder="Blank = the business name"
+              maxLength={60}
+              className={input(!!errors.courier_name)}
+            />
+          </Field>
           <Field label="Ekart pickup alias (optional)" error={errors.pickup_alias}>
             <input
               value={draft.pickup_alias}
@@ -128,7 +140,8 @@ export function PickupAddressDialog({
         <p className="text-[12px] text-ink-500 mt-3 leading-snug">
           {addressChanged && !nameTouched
             ? "The new address is registered with Ekart on this seller's next booking. Pickups already booked keep the old address."
-            : "Leave the Ekart alias as it is to have it handled automatically, or enter the alias of a pickup address already registered in the Ekart portal."}
+            : "Leave the Ekart alias as it is to have it handled automatically, or enter the alias of a pickup address already registered in the Ekart portal."}{" "}
+          The English name is used the next time this address is registered with Ekart; clear the alias to register it now.
         </p>
         {serverError && <p className="text-danger-700 text-xs mt-2 font-semibold">{serverError}</p>}
 
