@@ -3,6 +3,7 @@ import { cloneElement, isValidElement, useEffect, useId, useState } from "react"
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { SELLER_AGREEMENT_UPDATED, SELLER_AGREEMENT_VERSION } from "@/lib/policies";
+import { checkAlternatePhone } from "@/lib/phone";
 import { GstVerifyField, type GstVerificationSummary } from "@/components/GstVerifyField";
 import { isPickupRefused, usePickupCheck, PickupPincodeVerdict } from "@/components/PickupPincodeCheck";
 
@@ -28,6 +29,7 @@ export function SellerApplyForm({
   const [draft, setDraft] = useState({
     business_name: verification?.legal_name ?? "",
     contact_phone: "",
+    alternate_phone: "",
     contact_email: "",
     gst_number: verification?.gstin ?? "",
     pan_number: "",
@@ -108,6 +110,8 @@ export function SellerApplyForm({
     const next: Record<string, string> = {};
     if (!draft.business_name.trim()) next.business_name = "Required";
     if (!draft.contact_phone.trim()) next.contact_phone = "Required";
+    const alt = checkAlternatePhone(draft.alternate_phone, draft.contact_phone);
+    if (!alt.ok) next.alternate_phone = alt.error;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.contact_email.trim())) next.contact_email = "Enter a valid email";
     const gst = draft.gst_number.trim().toUpperCase();
     const pan = draft.pan_number.trim().toUpperCase();
@@ -149,6 +153,7 @@ export function SellerApplyForm({
       body: JSON.stringify({
         business_name: draft.business_name,
         contact_phone: draft.contact_phone,
+        alternate_phone: draft.alternate_phone,
         contact_email: draft.contact_email.trim(),
         gst_number: gst,
         pan_number: pan,
@@ -173,6 +178,11 @@ export function SellerApplyForm({
       }
       if (data.reason === "invalid_email") {
         setErrors(e => ({ ...e, contact_email: "Enter a valid email" }));
+        return;
+      }
+      if (typeof data.reason === "string" && data.reason.startsWith("alternate_phone_")) {
+        const again = checkAlternatePhone(draft.alternate_phone, draft.contact_phone);
+        setErrors(e => ({ ...e, alternate_phone: again.ok ? "Enter a different 10-digit mobile number" : again.error }));
         return;
       }
       if (data.reason === "invalid_gst" || data.reason === "gst_required") {
@@ -240,7 +250,16 @@ export function SellerApplyForm({
       <Field label="Contact phone" error={errors.contact_phone}>
         <input value={draft.contact_phone} onChange={e => set("contact_phone", e.target.value)} className={input(!!errors.contact_phone)} />
       </Field>
-      <Field label="Email ID" error={errors.contact_email}>
+      <Field label="Alternate phone" error={errors.alternate_phone}>
+        <input
+          value={draft.alternate_phone}
+          onChange={e => set("alternate_phone", e.target.value)}
+          className={input(!!errors.alternate_phone)}
+          inputMode="tel"
+          placeholder="A different mobile number"
+        />
+      </Field>
+      <Field label="Email ID" error={errors.contact_email} span={2}>
         <input
           type="email"
           value={draft.contact_email}

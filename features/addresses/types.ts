@@ -1,3 +1,5 @@
+import { checkAlternatePhone } from "@/lib/phone";
+
 export type Address = {
   id: string;
   label: string;
@@ -8,6 +10,12 @@ export type Address = {
   city: string;
   state: string;
   pincode: string;
+  /**
+   * A second mobile, 10 digits, never equal to `phone` (migration 090). Ekart
+   * requires it on every shipment. Null only on addresses saved before it was
+   * asked for; checkout makes the customer add one.
+   */
+  alternate_phone: string | null;
   is_default: boolean;
   /** Where the customer pinned it on the map (app, migration 086); null when typed by hand. */
   latitude?: number | null;
@@ -16,7 +24,9 @@ export type Address = {
 
 export type AddressDraft = Omit<Address, "id" | "is_default"> & { is_default?: boolean };
 
-const REQUIRED: (keyof AddressDraft)[] = ["label", "name", "phone", "line1", "city", "state", "pincode"];
+const REQUIRED: (keyof AddressDraft)[] = ["label", "name", "phone", "alternate_phone", "line1", "city", "state", "pincode"];
+
+export { checkAlternatePhone };
 
 export function validateAddress(d: Partial<AddressDraft>): { ok: true; value: AddressDraft } | { ok: false; errors: Record<string, string> } {
   const errors: Record<string, string> = {};
@@ -26,13 +36,16 @@ export function validateAddress(d: Partial<AddressDraft>): { ok: true; value: Ad
   }
   if (d.pincode && !/^\d{6}$/.test(d.pincode)) errors.pincode = "Enter a valid 6-digit pincode";
   if (d.phone && !/^\+?[\d\s-]{10,15}$/.test(d.phone)) errors.phone = "Enter a valid phone number";
-  if (Object.keys(errors).length > 0) return { ok: false, errors };
+  const alt = checkAlternatePhone(d.alternate_phone, d.phone);
+  if (!alt.ok && !errors.alternate_phone) errors.alternate_phone = alt.error;
+  if (Object.keys(errors).length > 0 || !alt.ok) return { ok: false, errors };
   return {
     ok: true,
     value: {
       label: d.label!.trim(),
       name: d.name!.trim(),
       phone: d.phone!.trim(),
+      alternate_phone: alt.value,
       line1: d.line1!.trim(),
       line2: d.line2?.trim() || null,
       city: d.city!.trim(),

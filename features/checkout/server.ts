@@ -379,6 +379,8 @@ export async function createBuyNowOrder(
 
   const address = await getAddress(userId, addressId);
   if (!address) return { ok: false, reason: "address_not_found" };
+  // Ekart needs a second number on every shipment (migration 090).
+  if (!address.alternate_phone) return { ok: false, reason: "address_needs_alternate_phone" };
 
   // Priced here, from the order's own address and payment method — never
   // taken from the client (067).
@@ -397,6 +399,7 @@ export async function createBuyNowOrder(
     p_address_snapshot: {
       name: address.name,
       phone: address.phone,
+      alternate_phone: address.alternate_phone,
       line1: address.line1,
       line2: address.line2,
       city: address.city,
@@ -432,6 +435,8 @@ export async function createOrderFromCart(
 
   const address = await getAddress(userId, addressId);
   if (!address) return { ok: false, reason: "address_not_found" };
+  // Ekart needs a second number on every shipment (migration 090).
+  if (!address.alternate_phone) return { ok: false, reason: "address_needs_alternate_phone" };
 
   const { couponCode, lines } = await readUserCart(userId);
   const delivery = await quoteDelivery(
@@ -447,6 +452,7 @@ export async function createOrderFromCart(
     p_address_snapshot: {
       name: address.name,
       phone: address.phone,
+      alternate_phone: address.alternate_phone,
       line1: address.line1,
       line2: address.line2,
       city: address.city,

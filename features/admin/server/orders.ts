@@ -148,6 +148,8 @@ async function getSellerNamesForOrders(
 export type AdminOrderAddress = {
   name: string;
   phone: string;
+  /** Since migration 090; absent on orders placed before it. */
+  alternate_phone?: string | null;
   line1: string;
   line2?: string;
   city: string;

@@ -177,6 +177,8 @@ function CheckoutInner() {
       if (orderData.reason === "cart_invalid" || orderData.reason === "cod_ineligible") {
         await refreshReval();
         setServerError("Some items changed — review the issues above and try again.");
+      } else if (orderData.reason === "address_needs_alternate_phone") {
+        setServerError("Add an alternate phone number to your delivery address to continue.");
       } else {
         setServerError("Couldn't create your order. Please try again.");
       }

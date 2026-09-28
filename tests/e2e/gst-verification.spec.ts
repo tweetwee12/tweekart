@@ -148,6 +148,7 @@ test.describe("GST verification — the apply gate", () => {
       data: {
         business_name: "E2E Unverified GSTIN",
         contact_phone: "9999999999",
+        alternate_phone: "9888888888",
         contact_email: "e2e-gst@tweekart.test",
         gst_number: AGENT_GSTIN,
         pan_number: "ZZZZZ9999Z",
@@ -171,6 +172,7 @@ test.describe("GST verification — the apply gate", () => {
       data: {
         business_name: "E2E No GSTIN",
         contact_phone: "9999999999",
+        alternate_phone: "9888888888",
         contact_email: "e2e-gst@tweekart.test",
         pan_number: "ABCDE1234F",
         pickup_address: {

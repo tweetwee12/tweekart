@@ -21,6 +21,7 @@ export async function POST(req: Request) {
   const result = await submitSellerApplication(userId, {
     business_name: body.business_name,
     contact_phone: body.contact_phone,
+    alternate_phone: typeof body.alternate_phone === "string" ? body.alternate_phone : undefined,
     contact_email: body.contact_email,
     gst_number: body.gst_number,
     pan_number: body.pan_number,

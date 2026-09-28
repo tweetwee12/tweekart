@@ -9,6 +9,7 @@ const INITIAL_DRAFT = {
   label: "Home",
   name: "",
   phone: "",
+  alternate_phone: "",
   line1: "",
   line2: "",
   city: "",
@@ -101,8 +102,12 @@ export function AddressManager({ initial }: { initial: Address[] }) {
                   <div className="font-semibold text-ink-900">{a.name}</div>
                   <div>{a.line1}{a.line2 ? `, ${a.line2}` : ""}</div>
                   <div>{a.city}, {a.state} {a.pincode}</div>
-                  <div className="text-ink-500 mt-1">{a.phone}</div>
+                  <div className="text-ink-500 mt-1">
+                    {a.phone}
+                    {a.alternate_phone ? ` · Alt: ${a.alternate_phone}` : ""}
+                  </div>
                 </div>
+                {!a.alternate_phone && <AddAlternatePhone id={a.id} onSaved={() => startTransition(() => router.refresh())} />}
               </article>
             );
           })}
@@ -128,6 +133,9 @@ export function AddressManager({ initial }: { initial: Address[] }) {
             </Field>
             <Field label="Phone" error={errors.phone}>
               <input value={draft.phone} onChange={e => setField("phone", e.target.value)} className="input" inputMode="tel" placeholder="+91 9876543210" />
+            </Field>
+            <Field label="Alternate phone" error={errors.alternate_phone}>
+              <input value={draft.alternate_phone} onChange={e => setField("alternate_phone", e.target.value)} className="input" inputMode="tel" placeholder="A different mobile number" />
             </Field>
             <Field label="Pincode" error={errors.pincode}>
               <input value={draft.pincode} onChange={e => setField("pincode", e.target.value.replace(/\D/g, "").slice(0, 6))} className="input" inputMode="numeric" />
@@ -185,6 +193,41 @@ export function AddressManager({ initial }: { initial: Address[] }) {
         }
         .input:focus { border-color: #FF7A0F; }
       `}</style>
+    </div>
+  );
+}
+
+/** Addresses saved before migration 090 have no alternate number; checkout needs one. */
+function AddAlternatePhone({ id, onSaved }: { id: string; onSaved: () => void }) {
+  const [value, setValue] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/addresses/${id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ alternate_phone: value })
+      });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok || !out.ok) setError(out.errors?.alternate_phone ?? "Couldn't save the number");
+      else onSaved();
+    } finally { setSaving(false); }
+  }
+
+  return (
+    <div className="mt-3 pt-3 border-t border-ink-100">
+      <div className="text-[12px] font-semibold text-warning-700">Alternate phone needed for delivery</div>
+      <div className="flex gap-2 mt-1.5">
+        <input value={value} onChange={e => { setValue(e.target.value); setError(null); }} className="input" inputMode="tel" placeholder="A different mobile number" aria-label="Alternate phone" />
+        <button type="button" disabled={saving} onClick={save} className="h-10 px-4 rounded-md bg-navy-800 text-white text-[13px] font-bold hover:bg-navy-900 disabled:opacity-50 shrink-0">
+          {saving ? <Loader2 size={14} className="animate-spin" /> : "Save"}
+        </button>
+      </div>
+      {error && <div className="text-[11px] text-danger-700 mt-1">{error}</div>}
     </div>
   );
 }

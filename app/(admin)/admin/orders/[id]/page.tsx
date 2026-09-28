@@ -231,6 +231,13 @@ export default async function AdminOrderDetailPage({
               <Phone size={13} strokeWidth={1.75} className="text-ink-400 shrink-0" />
               {order.address_snapshot.phone}
             </div>
+            {order.address_snapshot.alternate_phone && (
+              <div className="text-[13px] text-ink-600 mt-1 flex items-center gap-1.5">
+                <Phone size={13} strokeWidth={1.75} className="text-ink-400 shrink-0" />
+                {order.address_snapshot.alternate_phone}
+                <span className="text-ink-400">(alternate)</span>
+              </div>
+            )}
           </div>
 
           <div className="bg-white border border-ink-200 rounded-xl p-5">

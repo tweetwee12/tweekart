@@ -3,7 +3,7 @@ import { DeliverabilityNote } from "./DeliverabilityNote";
 import { useEffect, useState } from "react";
 import { Plus, ArrowRight } from "lucide-react";
 import type { Address } from "@/features/addresses/types";
-import { validateAddress } from "@/features/addresses/types";
+import { checkAlternatePhone, validateAddress } from "@/features/addresses/types";
 
 export function AddressStep({
   selectedId,
@@ -73,9 +73,15 @@ export function AddressStep({
                   {a.name} · {a.line1}
                   {a.line2 ? `, ${a.line2}` : ""}, {a.city}, {a.state} {a.pincode}
                 </div>
-                <div className="text-[12px] text-ink-500 mt-1">{a.phone}</div>
+                <div className="text-[12px] text-ink-500 mt-1">
+                  {a.phone}
+                  {a.alternate_phone ? ` · Alt: ${a.alternate_phone}` : ""}
+                </div>
               </div>
             </label>
+            {checked && !adding && !a.alternate_phone && (
+              <AlternatePhonePrompt address={a} onSaved={refresh} />
+            )}
             {checked && !adding && (
               <div className="mb-2.5 pl-1">
                 <DeliverabilityNote pincode={a.pincode} items={items} />
@@ -100,13 +106,68 @@ export function AddressStep({
       <button
         type="button"
         onClick={onContinue}
-        disabled={!selectedId}
+        disabled={!selectedId || !addresses?.find(a => a.id === selectedId)?.alternate_phone}
         className="mt-5 h-12 px-5 rounded-md bg-orange-500 text-white font-semibold shadow-orange disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 hover:bg-orange-600 transition-colors w-full md:w-auto"
       >
         Continue to payment
         <ArrowRight size={16} strokeWidth={1.75} />
       </button>
     </Card>
+  );
+}
+
+/** Addresses saved before migration 090 have no alternate number; the courier requires one. */
+function AlternatePhonePrompt({ address, onSaved }: { address: Address; onSaved: () => void }) {
+  const [value, setValue] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  async function save() {
+    setError(null);
+    const v = checkAlternatePhone(value, address.phone);
+    if (!v.ok) {
+      setError(v.error);
+      return;
+    }
+    setPending(true);
+    const res = await fetch(`/api/addresses/${address.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ alternate_phone: v.value })
+    });
+    const data = await res.json().catch(() => ({}));
+    setPending(false);
+    if (!data.ok) {
+      setError(data.errors?.alternate_phone ?? "Couldn't save the number");
+      return;
+    }
+    onSaved();
+  }
+
+  return (
+    <div className="mb-2.5 p-3.5 rounded-md border border-warning-500 bg-warning-50">
+      <p className="text-[13px] font-semibold text-ink-900">Add an alternate phone number</p>
+      <p className="text-[12px] text-ink-600 mt-0.5">The courier calls this number if {address.phone} can&apos;t be reached. It must be different.</p>
+      <div className="flex gap-2 mt-2.5">
+        <input
+          value={value}
+          onChange={e => { setValue(e.target.value); setError(null); }}
+          className={input(!!error)}
+          inputMode="tel"
+          placeholder="Alternate mobile number"
+          aria-label="Alternate phone"
+        />
+        <button
+          type="button"
+          onClick={save}
+          disabled={pending}
+          className="h-10 px-4 rounded-md bg-navy-800 text-white text-sm font-semibold disabled:opacity-50 hover:bg-navy-900 shrink-0"
+        >
+          {pending ? "Saving…" : "Save"}
+        </button>
+      </div>
+      {error && <p className="text-danger-700 text-xs mt-1 font-semibold">{error}</p>}
+    </div>
   );
 }
 
@@ -123,6 +184,7 @@ function AddressForm({
     label: "Home",
     name: "",
     phone: "",
+    alternate_phone: "",
     line1: "",
     line2: "",
     city: "",
@@ -173,6 +235,9 @@ function AddressForm({
         </Field>
         <Field label="Phone" error={errors.phone}>
           <input value={draft.phone} onChange={e => set("phone", e.target.value)} className={input(!!errors.phone)} placeholder="+91 98xxx xxxxx" />
+        </Field>
+        <Field label="Alternate phone" error={errors.alternate_phone}>
+          <input value={draft.alternate_phone} onChange={e => set("alternate_phone", e.target.value)} className={input(!!errors.alternate_phone)} inputMode="tel" placeholder="A different number" />
         </Field>
         <Field label="Pincode" error={errors.pincode}>
           <input value={draft.pincode} onChange={e => set("pincode", e.target.value)} className={input(!!errors.pincode)} maxLength={6} inputMode="numeric" />

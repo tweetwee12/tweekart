@@ -15,6 +15,7 @@ import { SELLER_AGREEMENT_VERSION } from "@/lib/policies";
 import { PACKAGE_MISSING_FILTER, toPackageNumber, type PackageSize } from "@/lib/shipping-package";
 import { toWarrantyMonths } from "@/lib/warranty";
 import { isValidPincode } from "@/lib/pincode";
+import { checkAlternatePhone } from "@/lib/phone";
 import { checkPickupServiceability } from "@/lib/serviceability";
 import {
   effectiveStatus,
@@ -1401,6 +1402,7 @@ export async function submitSellerApplication(
   body: {
     business_name: string;
     contact_phone: string;
+    alternate_phone?: string;
     contact_email: string;
     gst_number?: string;
     pan_number: string;
@@ -1422,6 +1424,10 @@ export async function submitSellerApplication(
   }
 
   if (!EMAIL_RE.test(body.contact_email.trim())) return { ok: false, reason: "invalid_email" };
+
+  // Required since migration 090; booking refuses a seller without one.
+  const alternate = checkAlternatePhone(body.alternate_phone, body.contact_phone);
+  if (!alternate.ok) return { ok: false, reason: `alternate_phone_${alternate.code}` };
 
   // GSTIN became required of every new seller in migration 070.
   const gst = body.gst_number?.trim().toUpperCase() ?? "";
@@ -1502,6 +1508,7 @@ export async function submitSellerApplication(
     user_id: userId,
     business_name: body.business_name,
     contact_phone: body.contact_phone,
+    alternate_phone: alternate.value,
     contact_email: body.contact_email.trim(),
     gst_number: gst,
     // Stamped from the proof, so an admin reviewing this months later can tell

@@ -96,6 +96,7 @@ test.describe("seller apply API — agreement gate", () => {
   const body = {
     business_name: "E2E Agreement Check",
     contact_phone: "9999999999",
+    alternate_phone: "9888888888",
     contact_email: "e2e-agreement@tweekart.test",
     // Present only to clear the route's required-fields check (GSTIN became
     // mandatory in migration 070). It is never verified, and it does not need

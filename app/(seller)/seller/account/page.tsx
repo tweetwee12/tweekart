@@ -6,17 +6,20 @@ import { BankAccountCard } from "@/features/seller/components/BankAccountCard";
 import { BusinessProfileCard } from "@/features/seller/components/BusinessProfileCard";
 import { PickupAddressCard } from "@/features/seller/components/PickupAddressCard";
 import { GstVerificationCard } from "@/features/seller/components/GstVerificationCard";
+import { AlternatePhoneCard } from "@/features/seller/components/AlternatePhoneCard";
+import { getSellerAlternatePhone } from "@/features/seller/alternate-phone";
 
 export const dynamic = "force-dynamic";
 
 export default async function SellerAccountPage() {
   const auth = await requireSeller();
   if (!auth.ok) return null;
-  const [acct, profile, gstStatus, pickup] = await Promise.all([
+  const [acct, profile, gstStatus, pickup, phones] = await Promise.all([
     getSellerAccount(auth.userId),
     getSellerBusinessProfile(auth.userId),
     getSellerGstStatus(auth.userId),
-    getSellerPickup(auth.userId)
+    getSellerPickup(auth.userId),
+    getSellerAlternatePhone(auth.userId)
   ]);
 
   return (
@@ -29,12 +32,17 @@ export default async function SellerAccountPage() {
         </p>
       </header>
 
+      {/* First while missing: without it no parcel can be booked (090). */}
+      {!phones.alternate_phone && <AlternatePhoneCard alternatePhone={null} contactPhone={phones.contact_phone} />}
+
       {/* Above the profile card: until the GSTIN is proven, verifying it is the
           one thing on this page that needs doing, and the profile card's GSTIN
           field is the thing it unlocks/locks. */}
       <GstVerificationCard status={gstStatus} />
 
       <BusinessProfileCard profile={profile} suspended={auth.suspended} gstVerified={gstStatus.verified} />
+
+      {phones.alternate_phone && <AlternatePhoneCard alternatePhone={phones.alternate_phone} contactPhone={phones.contact_phone} />}
 
       <PickupAddressCard pickup={pickup} suspended={auth.suspended} />
 

@@ -15,3 +15,21 @@ export function normalizeIndianPhone(raw: string | null | undefined): string | n
   if (!/^[6-9]\d{9}$/.test(digits)) return null;
   return `+91${digits}`;
 }
+
+/**
+ * A second mobile number (migration 090) as its bare 10 digits, or why it is
+ * not one. Ekart refuses an alternate equal to the main phone ("Phone and
+ * Alternate Phone cannot be same"), so that is refused here too.
+ */
+export function checkAlternatePhone(
+  alternate: string | null | undefined,
+  primary: string | null | undefined
+): { ok: true; value: string } | { ok: false; code: "required" | "invalid" | "same"; error: string } {
+  if (!alternate || !alternate.trim()) return { ok: false, code: "required", error: "Required" };
+  const alt = normalizeIndianPhone(alternate);
+  if (!alt) return { ok: false, code: "invalid", error: "Enter a valid 10-digit mobile number" };
+  if (alt === normalizeIndianPhone(primary)) {
+    return { ok: false, code: "same", error: "Must be different from the main phone number" };
+  }
+  return { ok: true, value: alt.slice(3) };
+}

@@ -35,6 +35,7 @@ function applicationBody(referral: string, who: keyof typeof IDENTITY) {
   return {
     business_name: "E2E Referral Check",
     contact_phone: "9999999999",
+    alternate_phone: "9888888888",
     contact_email: "e2e-referral@tweekart.test",
     gst_number: IDENTITY[who].gstin,
     pan_number: IDENTITY[who].pan,

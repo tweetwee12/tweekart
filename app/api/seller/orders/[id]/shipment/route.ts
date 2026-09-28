@@ -17,6 +17,7 @@ const STATUS: Partial<Record<BookingFailure | "not_cancellable", number>> = {
   package_not_stated: 422,
   no_pickup_address: 422,
   no_delivery_address: 422,
+  no_seller_alternate_phone: 422,
   not_serviceable: 422,
   rejected: 422,
   not_configured: 503,

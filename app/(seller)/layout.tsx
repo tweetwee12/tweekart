@@ -3,6 +3,8 @@ import { requireSeller } from "@/features/seller/auth";
 import { SellerPanel } from "@/features/seller/components/SellerPanel";
 import { SuspendedBanner } from "@/features/seller/components/SuspendedBanner";
 import { ClaimAccountBanner } from "@/features/seller/components/ClaimAccountBanner";
+import { AlternatePhoneBanner } from "@/features/seller/components/AlternatePhoneBanner";
+import { getSellerAlternatePhone } from "@/features/seller/alternate-phone";
 
 export default async function SellerLayout({ children }: { children: React.ReactNode }) {
   const auth = await requireSeller();
@@ -13,7 +15,8 @@ export default async function SellerLayout({ children }: { children: React.React
     if (auth.reason === "not_seller") redirect("/seller/apply");
   }
 
-  const banners = auth.ok && (auth.suspended || !auth.hasGoogleIdentity);
+  const needsAlternatePhone = auth.ok && !(await getSellerAlternatePhone(auth.userId)).alternate_phone;
+  const banners = auth.ok && (auth.suspended || !auth.hasGoogleIdentity || needsAlternatePhone);
 
   // SellerPanel owns the page chrome, including the <main> landmark.
   return (
@@ -24,6 +27,7 @@ export default async function SellerLayout({ children }: { children: React.React
         <div className="space-y-3 mb-5 print:hidden">
           {auth.ok && auth.suspended && <SuspendedBanner />}
           {auth.ok && !auth.hasGoogleIdentity && <ClaimAccountBanner />}
+          {needsAlternatePhone && <AlternatePhoneBanner />}
         </div>
       )}
       {children}

@@ -75,6 +75,7 @@ export type BookingFailure =
   | "package_not_stated"
   | "no_pickup_address"
   | "no_delivery_address"
+  | "no_seller_alternate_phone"
   | "not_serviceable"
   | "rejected"
   | "unreachable"
@@ -492,12 +493,12 @@ async function loadParcel(orderId: string, sellerId: string): Promise<ParcelCont
   const [{ data: seller }, { data: app }, { data: verified }, { data: saved }] = await Promise.all([
     sb
       .from("sellers")
-      .select("seller_code, business_name, gst_number, pickup_pincode, pickup_line1, pickup_city, pickup_state, contact_phone")
+      .select("seller_code, business_name, gst_number, pickup_pincode, pickup_line1, pickup_city, pickup_state, contact_phone, alternate_phone")
       .eq("user_id", sellerId)
       .maybeSingle(),
     sb
       .from("seller_applications")
-      .select("gst_number, contact_phone")
+      .select("gst_number, contact_phone, alternate_phone")
       .eq("user_id", sellerId)
       .eq("status", "approved")
       .order("reviewed_at", { ascending: false })
@@ -508,8 +509,8 @@ async function loadParcel(orderId: string, sellerId: string): Promise<ParcelCont
       ? sb.from("verified_phones").select("phone").eq("user_id", order.user_id)
       : Promise.resolve({ data: [] as Array<{ phone: string }> }),
     order.user_id
-      ? sb.from("addresses").select("phone").eq("user_id", order.user_id)
-      : Promise.resolve({ data: [] as Array<{ phone: string }> })
+      ? sb.from("addresses").select("phone, alternate_phone").eq("user_id", order.user_id)
+      : Promise.resolve({ data: [] as Array<{ phone: string; alternate_phone: string | null }> })
   ]);
   const s = seller as {
     seller_code: string | null;
@@ -520,18 +521,34 @@ async function loadParcel(orderId: string, sellerId: string): Promise<ParcelCont
     pickup_city: string | null;
     pickup_state: string | null;
     contact_phone: string | null;
+    alternate_phone: string | null;
   } | null;
+  const a = app as { gst_number: string | null; contact_phone: string | null; alternate_phone: string | null } | null;
+
+  // Every seller must give a second number before shipping (migration 090).
+  const sellerAlternate = s?.alternate_phone ?? a?.alternate_phone ?? null;
+  if (!normalizeIndianPhone(sellerAlternate)) {
+    return {
+      ok: false,
+      reason: "no_seller_alternate_phone",
+      message: "Add an alternate phone number in your seller profile before shipping."
+    };
+  }
 
   // Ekart requires an alternate phone for the consignee and refuses one equal
   // to the delivery phone ("Phone and Alternate Phone cannot be same") — which
   // is what sending the delivery phone twice did to every booking. First
-  // choice is another number of the customer's own; failing that, the
-  // seller's, so the rider reaches someone who knows the parcel.
+  // choice is the alternate the customer gave with this address (090); orders
+  // placed before that fall back to another number of the customer's own,
+  // then the seller's, so the rider reaches someone who knows the parcel.
   const alternatePhone = [
+    addr.alternate_phone,
     ...((verified ?? []) as Array<{ phone: string | null }>).map(r => r.phone),
-    ...((saved ?? []) as Array<{ phone: string | null }>).map(r => r.phone),
+    // Includes an alternate the customer added to a saved address after ordering.
+    ...((saved ?? []) as Array<{ phone: string | null; alternate_phone: string | null }>).flatMap(r => [r.alternate_phone, r.phone]),
+    sellerAlternate,
     s?.contact_phone,
-    (app as { contact_phone: string | null } | null)?.contact_phone
+    a?.contact_phone
   ]
     .map(p => normalizeIndianPhone(p)?.replace(/^\+91/, ""))
     .find((p): p is string => !!p && p !== phone);
@@ -539,7 +556,8 @@ async function loadParcel(orderId: string, sellerId: string): Promise<ParcelCont
     return {
       ok: false,
       reason: "no_delivery_address",
-      message: "Ekart needs a second phone number that differs from the customer's. Add a contact phone to your account, or contact support."
+      message:
+        "Ekart needs a second phone number that differs from the customer's, and your alternate phone is the same as the customer's. Change your alternate phone in Account, or contact support."
     };
   }
 
@@ -561,7 +579,7 @@ async function loadParcel(orderId: string, sellerId: string): Promise<ParcelCont
     seller: {
       name: s?.business_name || "Seller",
       // Live GSTIN first (migration 061), the approved application otherwise.
-      gstin: s?.gst_number ?? (app as { gst_number: string | null } | null)?.gst_number ?? null,
+      gstin: s?.gst_number ?? a?.gst_number ?? null,
       address: [s?.pickup_line1, s?.pickup_city, s?.pickup_state, s?.pickup_pincode].filter(Boolean).join(", "),
       state: s?.pickup_state ?? null
     },

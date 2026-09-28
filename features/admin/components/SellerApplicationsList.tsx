@@ -8,6 +8,8 @@ type App = {
   id: string;
   business_name: string;
   contact_phone: string;
+  /** Since migration 090. */
+  alternate_phone?: string | null;
   contact_email: string | null;
   gst_number: string | null;
   pan_number: string | null;
@@ -81,6 +83,7 @@ export function SellerApplicationsList({ applications }: { applications: App[] }
             </div>
             <div className="text-[13px] text-ink-600 mt-0.5">
               {a.contact_phone}
+              {a.alternate_phone ? ` · Alt ${a.alternate_phone}` : ""}
               {a.contact_email ? ` · ${a.contact_email}` : ""}
               {a.gst_number ? ` · GST ${a.gst_number}` : ""}
               {a.pan_number ? ` · PAN ${a.pan_number}` : ""}
