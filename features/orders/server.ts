@@ -123,6 +123,7 @@ export async function getInvoiceSellerGroups(orderId: string): Promise<InvoiceSe
 }
 
 export type UserOrderItem = {
+  product_id: string | null;
   name: string;
   image: string | null;
   qty: number;
@@ -138,6 +139,9 @@ export type UserOrder = {
   total: number;
   placed_at: string | null;
   created_at: string;
+  /** For the app's "Delivered on …" / "Arriving by …" lines. */
+  delivered_at: string | null;
+  estimated_delivery_at: string | null;
   items: UserOrderItem[];
   /** The newest courier update on any of its parcels ("Out for Delivery"), once one is booked. */
   latest_tracking: string | null;
@@ -213,8 +217,8 @@ export async function listUserOrders(userId: string, limit = 30): Promise<UserOr
   const { data, error } = await sb
     .from("orders")
     .select(`
-      id, order_no, status, payment_status, total, placed_at, created_at,
-      items:order_items(name, image, qty, line_total, variant_attributes)
+      id, order_no, status, payment_status, total, placed_at, created_at, delivered_at, estimated_delivery_at,
+      items:order_items(product_id, name, image, qty, line_total, variant_attributes)
     `)
     .eq("user_id", userId)
     .order("created_at", { ascending: false })
