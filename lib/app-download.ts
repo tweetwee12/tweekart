@@ -15,9 +15,9 @@ export const ANDROID_APP = {
   /** False until the listing is approved and public — hides the Play button. */
   onPlayStore: false,
   version: "1.0.0",
-  versionCode: 9,
-  apkKey: "app/tweekart-1.0.0-9.apk",
-  sizeBytes: 62413497,
-  sha256: "0cba1674d0ddc9da1a83756375f2f53c8fae4a0e2eff4ff06f5e730f940aa97b",
+  versionCode: 10,
+  apkKey: "app/tweekart-1.0.0-10.apk",
+  sizeBytes: 62413501,
+  sha256: "5a6314ff84acea1a17fb4d70dd2ad91608c7c6d1182cfa25673ceef7a100b4f8",
   minAndroid: "Android 8.0"
 } as const;
