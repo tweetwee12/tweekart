@@ -97,6 +97,13 @@ export default async function AccountOverview() {
           </ul>
         )}
       </section>
+
+      <p className="text-[13px] text-ink-500">
+        Want to leave Tweekart?{" "}
+        <Link href="/account/delete" className="font-semibold text-danger-700 hover:underline">
+          Delete your account
+        </Link>
+      </p>
     </div>
   );
 }

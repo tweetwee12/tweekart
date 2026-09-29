@@ -28,7 +28,9 @@ export type AuditEntity =
   | "finance_settings"
   | "seller_signup_settings"
   | "platform_fee_rule"
-  | "ledger_adjustment";
+  | "ledger_adjustment"
+  // A customer deleting their own account (091).
+  | "customer";
 
 export type AuditAction =
   | "push_send"
@@ -91,6 +93,9 @@ export type AuditAction =
   // Its payload carries the per-table row counts, because after the fact the
   // audit entry is the only remaining record that the seller existed.
   | "seller_delete"
+  // A customer deleted their own account (migration 091): the actor is the
+  // customer, and the per-table counts are the only record left of them.
+  | "account_self_delete"
   // A GST rate set against an HSN code (migration 076). Logged because the
   // rate lands on invoices, so "who said 12%" has to be answerable.
   | "hsn_rate_set";
