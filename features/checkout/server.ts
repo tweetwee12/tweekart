@@ -1,6 +1,8 @@
 import "server-only";
 import crypto from "node:crypto";
 import { supabaseServer } from "@/lib/supabase/server";
+import { supabaseAdmin } from "@/lib/supabase/admin";
+import { promisedDeliveryAt } from "@/lib/order-journey";
 import { getAuthUserId, getAuthUserIdFromRequest } from "@/features/cart/server";
 import { getAddress } from "@/features/addresses/server";
 import { resolveStoredCoupon, validateCoupon, errorCopy } from "@/features/coupons/server";
@@ -363,6 +365,19 @@ async function revalidateBuyNow(userId: string, input: BuyNowInput, ctx: Deliver
   };
 }
 
+/**
+ * The "Delivery by …" date shown on the order until Ekart gives its own:
+ * the courier's transit days from checkout's quote plus the seller's dispatch
+ * day (lib/order-journey.ts). Best effort — an order without one just shows
+ * no date until the parcel is booked.
+ */
+async function stampPromisedDelivery(orderId: string, transitDays: number | null): Promise<void> {
+  const at = promisedDeliveryAt(transitDays);
+  if (!at) return;
+  const { error } = await supabaseAdmin().from("orders").update({ estimated_delivery_at: at }).eq("id", orderId);
+  if (error) console.error("promised_delivery_write_failed", { order_id: orderId, error: error.message });
+}
+
 // Atomic single-product order creation. Sibling of createOrderFromCart that
 // delegates to the `place_buy_now_order` RPC (014_buy_now.sql). The cart is
 // never read or cleared.
@@ -416,6 +431,7 @@ export async function createBuyNowOrder(
   if (error) return { ok: false, reason: normalizeRpcError(error.message) };
 
   const result = data as { order_id: string };
+  await stampPromisedDelivery(result.order_id, delivery.eta_days);
   const order = await getOrder(userId, result.order_id);
   if (!order) return { ok: false, reason: "order_not_found_after_create" };
   return { ok: true, order };
@@ -472,6 +488,7 @@ export async function createOrderFromCart(
   }
 
   const result = data as { order_id: string };
+  await stampPromisedDelivery(result.order_id, delivery.eta_days);
   const order = await getOrder(userId, result.order_id);
   if (!order) return { ok: false, reason: "order_not_found_after_create" };
   return { ok: true, order };

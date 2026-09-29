@@ -3,6 +3,7 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { RETURN_WINDOW_DAYS } from "@/lib/policies";
 import { COMPANY } from "@/lib/company";
 import { trackingUrl } from "@/lib/shipment-tracking";
+import { buildJourney, type ParcelJourney } from "@/lib/order-journey";
 import { effectiveStatus, listConsignments } from "@/features/shipping/consignments";
 import { listLiveShipments } from "@/features/shipping/booking";
 import { getOrderTracking, type ParcelTracking } from "@/features/shipping/tracking";
@@ -196,6 +197,8 @@ export type UserOrderDetail = {
 };
 
 export type UserOrderParcel = {
+  /** Ordered → Shipped → Out for delivery → Delivered with dates; null while unpaid. */
+  journey: ParcelJourney | null;
   seller_name: string;
   status: string;
   delivery_fee: number;
@@ -287,9 +290,19 @@ export async function getUserOrderDetail(
   const itemRows = withSeller.map(({ seller_id: _seller, ...rest }) => rest);
   const parcels: UserOrderParcel[] = consignments.map(c => {
     const booking = shipments.find(s => s.seller_id === c.seller_id && s.status !== "creating");
+    const status = effectiveStatus(row.status as string, c.status);
+    const parcelTracking = tracking.find(t => t.seller_id === c.seller_id && t.tracking_id) ?? null;
     return {
+      journey: buildJourney({
+        status,
+        placedAt: row.placed_at,
+        deliveredAt: c.delivered_at,
+        etd: parcelTracking?.etd ?? booking?.etd ?? null,
+        promisedAt: row.estimated_delivery_at,
+        events: parcelTracking?.events ?? []
+      }),
       seller_name: c.seller_name,
-      status: effectiveStatus(row.status as string, c.status),
+      status,
       delivery_fee: c.delivery_fee,
       fee_source: c.fee_source,
       item_names: withSeller.filter(i => i.seller_id === c.seller_id).map(i => i.name),
@@ -299,7 +312,7 @@ export async function getUserOrderDetail(
       tracking_status: booking?.tracking_status ?? null,
       etd: booking?.etd ?? null,
       delivered_at: c.delivered_at,
-      tracking: tracking.find(t => t.seller_id === c.seller_id && t.tracking_id) ?? null
+      tracking: parcelTracking
     };
   });
   // Lets the page link each line back to the full product listing, where the

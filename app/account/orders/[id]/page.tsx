@@ -5,6 +5,7 @@ import { getAuthUserId } from "@/features/cart/server";
 import { getUserOrderDetail } from "@/features/orders/server";
 import { rupees, variantSummary } from "@/lib/format";
 import { TrackingTimeline } from "@/features/shipping/components/TrackingTimeline";
+import { OrderJourney } from "@/features/orders/components/OrderJourney";
 import { OrderActions } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -120,6 +121,11 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                     {p.status.replace("_", " ")}
                   </span>
                 </div>
+                {p.journey && (
+                  <div className="mt-3 pt-3 border-t border-ink-100">
+                    <OrderJourney journey={p.journey} />
+                  </div>
+                )}
                 <dl className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1 text-[12px]">
                   <dt className="text-ink-500">Delivery charge</dt>
                   <dd className="text-right text-ink-700 tabular-nums">
