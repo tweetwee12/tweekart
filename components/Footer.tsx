@@ -1,6 +1,6 @@
 import Link from "next/link";
 import Image from "next/image";
-import { Instagram, Youtube, Facebook, Linkedin } from "lucide-react";
+import { Instagram, Youtube, Facebook, Linkedin, Smartphone } from "lucide-react";
 import { getFooter } from "@/features/cms/queries";
 import { PaymentMarks } from "@/components/PaymentMarks";
 import type { FooterSocialPlatform } from "@/features/cms/types";
@@ -87,6 +87,13 @@ export async function Footer() {
             <p className="text-sm leading-relaxed text-white/60 mt-4 max-w-[280px]">
               {footer.tagline}
             </p>
+            {/* In code, not the CMS: the app download should not depend on a footer row existing. */}
+            <Link
+              href="/download"
+              className="mt-5 inline-flex items-center gap-2 h-10 px-4 rounded-md border border-white/25 text-white text-sm font-semibold hover:bg-white/10 transition-colors"
+            >
+              <Smartphone size={16} strokeWidth={1.75} /> Get the Android app
+            </Link>
           </div>
           {footer.columns.map((c, i) => (
             <div key={`${c.heading}-${i}`}>
