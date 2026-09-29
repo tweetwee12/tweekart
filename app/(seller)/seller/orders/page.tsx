@@ -60,25 +60,9 @@ export default async function SellerOrdersPage({
             >
               <Download size={16} strokeWidth={1.75} /> Export CSV
             </a>
-            {courierManaged ? (
-              <>
-                <Link
-                  href={labelsHref}
-                  className="h-10 px-3 inline-flex items-center gap-1.5 rounded-md border border-ink-200 text-sm font-semibold text-ink-700 hover:bg-ink-100"
-                >
-                  Packing slips
-                </Link>
-                {/* Every parcel booked and waiting for Ekart to collect it. */}
-                <a
-                  href="/api/seller/shipments/labels"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="h-10 px-3 inline-flex items-center gap-1.5 rounded-md bg-orange-500 text-white text-sm font-bold shadow-orange hover:bg-orange-600"
-                >
-                  <Printer size={16} strokeWidth={1.75} /> Ekart labels
-                </a>
-              </>
-            ) : (
+            {/* With Ekart connected, labels are printed from each order's own
+                page (Ekart's label, once booked) — not in bulk from here. */}
+            {!courierManaged && (
               <Link
                 href={labelsHref}
                 className="h-10 px-3 inline-flex items-center gap-1.5 rounded-md bg-orange-500 text-white text-sm font-bold shadow-orange hover:bg-orange-600"
@@ -91,7 +75,10 @@ export default async function SellerOrdersPage({
       </div>
       <p className="text-sm text-ink-600">
         Showing orders containing seller&apos;s products. The delivery address is on the shipping label, not in this
-        list — tick the orders you are packing and print their labels together.
+        list —{" "}
+        {courierManaged
+          ? "open an order and press “Ready to ship” to book Ekart and print its label."
+          : "tick the orders you are packing and print their labels together."}
       </p>
 
       <OrdersToolbar />

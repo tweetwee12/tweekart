@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Download, PackageCheck, Truck } from "lucide-react";
+import { AlertTriangle, PackageCheck, Printer, Truck } from "lucide-react";
 import { rupees } from "@/lib/format";
 import type { SellerOrderStatus } from "../types";
 
@@ -134,7 +134,7 @@ export function ShipmentBookingCard({
           rel="noopener noreferrer"
           className="mt-3 h-11 w-full inline-flex items-center justify-center gap-1.5 rounded-md bg-orange-500 text-white text-sm font-bold shadow-orange hover:bg-orange-600"
         >
-          <Download size={16} strokeWidth={1.75} /> Download Ekart label
+          <Printer size={16} strokeWidth={1.75} /> Print Ekart label
         </a>
       ) : (
         (stuck || done) && (

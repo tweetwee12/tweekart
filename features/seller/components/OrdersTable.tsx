@@ -59,7 +59,12 @@ export function OrdersTable({
   // never selectable — see `labellable` below.
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
-  const labellable = useMemo(() => items.filter(o => o.status !== "cancelled"), [items]);
+  // With Ekart connected the label is Ekart's, printed from each order's own
+  // page once it is booked — there is no batch to tick orders into.
+  const labellable = useMemo(
+    () => (courierManaged ? [] : items.filter(o => o.status !== "cancelled")),
+    [items, courierManaged]
+  );
   const selectedIds = useMemo(
     () => labellable.filter(o => selected.has(o.order_id)).map(o => o.order_id),
     [labellable, selected]
@@ -174,33 +179,12 @@ export function OrdersTable({
             >
               Clear
             </button>
-            {courierManaged ? (
-              <>
-                <Link
-                  href={labelsHref}
-                  className="h-9 px-3 inline-flex items-center gap-1.5 rounded-md border border-white/30 text-white text-[13px] font-bold hover:bg-white/10"
-                >
-                  Packing slips
-                </Link>
-                {/* Ekart's own label, the one its rider scans. Only booked
-                    parcels have one; the route leaves the rest out. */}
-                <a
-                  href={`/api/seller/shipments/labels?orders=${selectedIds.join(",")}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="h-9 px-3 inline-flex items-center gap-1.5 rounded-md bg-orange-500 text-white text-[13px] font-bold shadow-orange hover:bg-orange-600"
-                >
-                  <Printer size={15} strokeWidth={1.75} /> Ekart labels
-                </a>
-              </>
-            ) : (
-              <Link
-                href={labelsHref}
-                className="h-9 px-3 inline-flex items-center gap-1.5 rounded-md bg-orange-500 text-white text-[13px] font-bold shadow-orange hover:bg-orange-600"
-              >
-                <Printer size={15} strokeWidth={1.75} /> Print labels
-              </Link>
-            )}
+            <Link
+              href={labelsHref}
+              className="h-9 px-3 inline-flex items-center gap-1.5 rounded-md bg-orange-500 text-white text-[13px] font-bold shadow-orange hover:bg-orange-600"
+            >
+              <Printer size={15} strokeWidth={1.75} /> Print labels
+            </Link>
           </div>
         </div>
       )}
@@ -212,7 +196,7 @@ export function OrdersTable({
           <DataCard key={`m-${o.order_id}`}>
             <DataCardHeader trailing={<OrderStatusBadge status={o.status} />}>
               <div className="flex items-start gap-2.5">
-                {o.status !== "cancelled" && (
+                {!courierManaged && o.status !== "cancelled" && (
                   <SelectBox
                     checked={selected.has(o.order_id)}
                     onChange={() => toggleSelected(o.order_id)}
@@ -288,7 +272,7 @@ export function OrdersTable({
               <Fragment key={o.order_id}>
                 <tr className="align-top">
                   <td className="pl-4 pr-1 py-3">
-                    {o.status !== "cancelled" && (
+                    {!courierManaged && o.status !== "cancelled" && (
                       <SelectBox
                         checked={selected.has(o.order_id)}
                         onChange={() => toggleSelected(o.order_id)}

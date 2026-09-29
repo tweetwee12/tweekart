@@ -115,14 +115,24 @@ export default async function SellerOrderDetailPage({ params }: { params: Promis
               suspended={auth.suspended}
               courierManaged={courierManaged}
             />
-            {order.status !== "cancelled" && (
-              <Link
-                href={`/seller/orders/labels?ids=${order.order_id}`}
-                className="mt-3 h-10 w-full inline-flex items-center justify-center gap-1.5 rounded-md border border-ink-200 text-sm font-semibold text-ink-700 hover:bg-ink-100"
-              >
-                <Printer size={16} strokeWidth={1.75} /> {courierManaged ? "Packing slip" : "Shipping label"}
-              </Link>
-            )}
+            {order.status !== "cancelled" &&
+              (courierManaged ? (
+                // Ekart's label is the one to print (courier card below); our
+                // own sheet is only a packing list for inside the box.
+                <Link
+                  href={`/seller/orders/labels?ids=${order.order_id}`}
+                  className="mt-3 inline-flex items-center gap-1 text-[13px] font-semibold text-ink-600 hover:text-ink-900 underline underline-offset-2"
+                >
+                  Packing slip
+                </Link>
+              ) : (
+                <Link
+                  href={`/seller/orders/labels?ids=${order.order_id}`}
+                  className="mt-3 h-10 w-full inline-flex items-center justify-center gap-1.5 rounded-md border border-ink-200 text-sm font-semibold text-ink-700 hover:bg-ink-100"
+                >
+                  <Printer size={16} strokeWidth={1.75} /> Shipping label
+                </Link>
+              ))}
           </div>
           <ShipmentBookingCard
             orderId={order.order_id}
