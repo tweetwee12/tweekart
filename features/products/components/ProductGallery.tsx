@@ -22,7 +22,7 @@ export function ProductGallery({ images, alt, isRefurb }: { images: string[]; al
         <div className="relative">
           {isRefurb && (
             <span className="absolute z-10 top-3 left-3 bg-orange-50 text-orange-700 text-[10px] font-bold px-2 py-1 rounded-pill">
-              CERTIFIED REFURBISHED · 32-POINT CHECK
+              REFURBISHED
             </span>
           )}
           <div
@@ -79,7 +79,7 @@ export function ProductGallery({ images, alt, isRefurb }: { images: string[]; al
         <div className="flex-1 relative aspect-square bg-white border border-ink-200 rounded-xl flex items-center justify-center overflow-hidden">
           {isRefurb && (
             <span className="absolute top-4 left-4 bg-orange-50 text-orange-700 text-[11px] font-bold px-2.5 py-1 rounded-pill">
-              CERTIFIED REFURBISHED · 32-POINT CHECK
+              REFURBISHED
             </span>
           )}
           <ProductImage src={safe[idx]} alt={alt} width={420} height={420} className="object-contain" />

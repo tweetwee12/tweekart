@@ -68,7 +68,7 @@ export async function generateMetadata({
   const page = sp.page ? Number(sp.page) : 1;
 
   const title = `Refurbished & New ${category.name} Online`;
-  const description = `Shop ${category.name.toLowerCase()} at Tweekart — certified new & refurbished ${category.name.toLowerCase()} with warranty, easy returns, and cash on delivery across India. Compare prices and buy online.`;
+  const description = `Shop ${category.name.toLowerCase()} at Tweekart — compare prices from sellers across India, with tracked delivery, easy returns, and cash on delivery on eligible orders.`;
   // Canonical = clean category URL; only pagination is a distinct canonical.
   const canonical = page > 1 ? `/category/${slug}?page=${page}` : `/category/${slug}`;
   const indexable = !hasFacets(sp);
@@ -159,10 +159,9 @@ export default async function CategoryPage({
             </div>
 
             <p className="hidden md:block text-sm text-ink-600 max-w-3xl mb-5 leading-relaxed">
-              Buy {category.name.toLowerCase()} online at Tweekart — every listing is tested and
-              certified, covered by warranty, and backed by easy returns and cash on delivery across
-              India. Browse new and refurbished {category.name.toLowerCase()} and compare prices from
-              trusted sellers.
+              Buy {category.name.toLowerCase()} online at Tweekart and compare prices from sellers across
+              India. Each listing shows its condition, any warranty the seller offers, and whether cash
+              on delivery is available, with tracked delivery and easy returns.
             </p>
 
             <div className="flex gap-6 items-start">

@@ -383,7 +383,7 @@ async function productScreen(url: URL, slug: string): Promise<SduiScreen | null>
         ...(p.delivery_eta_days != null ? [{ icon: "clock" as const, text: `Arrives in ${p.delivery_eta_days} day${p.delivery_eta_days === 1 ? "" : "s"}` }] : []),
         { icon: "cash", text: p.cod_available ? "Cash on delivery available" : "Prepaid only" },
         ...(warranty ? [{ icon: "shield" as const, text: warranty }] : []),
-        ...(p.condition === "refurbished" ? [{ icon: "check" as const, text: "Refurbished and quality checked" }] : [])
+        ...(p.condition === "refurbished" ? [{ icon: "check" as const, text: "Refurbished — condition as described by the seller" }] : [])
       ]
     }]
   });

@@ -20,7 +20,7 @@ export default function BuyerProtectionPage() {
             "Items that never arrive within the promised delivery window.",
             "Items that arrive damaged, defective, or not as described.",
             "Wrong items or missing accessories.",
-            "Refurbished items that don't match their certified condition."
+            "Refurbished items that don't match the condition described in the listing."
           ]}
         />
       </Section>

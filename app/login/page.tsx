@@ -193,7 +193,7 @@ function LoginForm() {
 
           <ul className="mt-7 space-y-4">
             {[
-              { Icon: BadgeCheck, text: "Tested and certified, with warranty." },
+              { Icon: BadgeCheck, text: "Sellers reviewed and approved by Tweekart." },
               { Icon: Truck, text: "Tracked delivery and easy 7-day returns." },
               { Icon: ShieldCheck, text: "Secure checkout — Razorpay or cash on delivery." }
             ].map(({ Icon, text }) => (

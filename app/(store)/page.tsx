@@ -13,7 +13,7 @@ const organizationLd = {
   name: SITE_NAME,
   url: SITE_URL,
   logo: absoluteUrl("/tweekart-logo.png"),
-  description: "India's online shopping platform — get all your favorite products in one place, tested, certified, and warrantied."
+  description: "India's online shopping platform — get all your favorite products in one place, from sellers across India, with tracked delivery and easy returns."
 };
 
 const websiteLd = {

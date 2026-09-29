@@ -18,7 +18,7 @@ const CONTACTS = [
 ];
 
 const ROLES = [
-  { name: "Customers", body: "Browse and buy all kinds of products — new or certified-refurbished — pay by card or cash on delivery." },
+  { name: "Customers", body: "Browse and buy all kinds of products — new or refurbished — pay by card or cash on delivery." },
   { name: "B2B buyers", body: "Order in bulk with MOQ and tier pricing, settle by bank transfer." },
   { name: "Sellers", body: "List products, manage inventory, and track payouts in one dashboard." },
   { name: "Agents", body: "Refer B2B buyers and earn commission as they order." },
@@ -57,8 +57,8 @@ export default function AboutPage() {
 
       <Section id="values" title="What we stand for">
         <p>
-          <span className="font-semibold text-ink-900">Trust first.</span> Verified sellers, certified
-          refurbishment, and buyer protection on every order.
+          <span className="font-semibold text-ink-900">Trust first.</span> Sellers reviewed before they can list, tracked delivery,
+          and buyer protection on every order.
         </p>
         <p>
           <span className="font-semibold text-ink-900">Honest pricing.</span> Clear, tax-inclusive

@@ -13,7 +13,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: `${SITE_NAME} — Online Shopping Platform`,
     short_name: SITE_NAME,
-    description: "India's online shopping platform — get all your favorite products in one place, tested, certified, and warrantied.",
+    description: "India's online shopping platform — get all your favorite products in one place, from sellers across India, with tracked delivery and easy returns.",
     start_url: "/",
     scope: "/",
     display: "standalone",

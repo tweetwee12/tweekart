@@ -33,7 +33,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const title = `${displayName} — ${p.brand}`;
   const description =
     p.description?.trim() ||
-    `Buy ${displayName} by ${p.brand} (${p.condition}) at Tweekart — certified, warrantied, with easy returns and cash on delivery across India.`;
+    `Buy ${displayName} by ${p.brand} (${p.condition}) at Tweekart — tracked delivery, easy returns${p.cod_available ? " and cash on delivery" : ""}.`;
   const canonical = `/products/${slug}`;
   return {
     title,
@@ -74,7 +74,7 @@ function productJsonLd(p: LoadedProduct) {
     image: p.images ?? [],
     description:
       p.description?.trim() ||
-      `${variantName(p)} by ${p.brand} — ${p.condition} ${p.category}, certified and warrantied at Tweekart.`,
+      `${variantName(p)} by ${p.brand} — ${p.condition} ${p.category} at Tweekart.`,
     brand: { "@type": "Brand", name: p.brand },
     category: p.category,
     itemCondition: condition,

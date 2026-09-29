@@ -14,7 +14,7 @@ const GA_ID = process.env.NEXT_PUBLIC_GA_ID;
 const GOOGLE_SITE_VERIFICATION = process.env.GOOGLE_SITE_VERIFICATION;
 
 const DESCRIPTION =
-  "India's online shopping platform — get all your favorite products in one place: mobiles, electronics, appliances, home, fashion, groceries and more. Certified quality, easy returns, and cash on delivery.";
+  "India's online shopping platform — get all your favorite products in one place: mobiles, electronics, appliances, home, fashion, groceries and more. Easy returns, tracked delivery, and cash on delivery on eligible orders.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
