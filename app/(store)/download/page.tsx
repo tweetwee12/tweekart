@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Download, ShieldCheck, Smartphone, Truck, Bell, Wallet } from "lucide-react";
+import { Download, Smartphone, Truck, Bell, Wallet } from "lucide-react";
 import { ANDROID_APP } from "@/lib/app-download";
 
 // Static (no cookies), like every storefront page.
@@ -81,18 +81,6 @@ export default function DownloadPage() {
         <p className="mt-3 text-ink-600">
           Only download Tweekart from <b>tweekart.com</b>{a.onPlayStore ? " or Google Play" : ""}. Copies from anywhere else
           may not be genuine.
-        </p>
-      </section>
-
-      <section className="bg-ink-50 border border-ink-200 rounded-xl p-4 mt-4 text-[12px] text-ink-600">
-        <div className="flex items-center gap-1.5 font-semibold text-ink-800">
-          <ShieldCheck size={14} strokeWidth={2} className="text-success-600" /> Check your download
-        </div>
-        <p className="mt-1">
-          Package <span className="font-mono">{a.packageName}</span> · version {a.version} ({a.versionCode})
-        </p>
-        <p className="mt-1 break-all">
-          SHA-256 <span className="font-mono">{a.sha256}</span>
         </p>
       </section>
     </div>
