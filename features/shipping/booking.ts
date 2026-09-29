@@ -108,25 +108,6 @@ export async function getLiveShipment(orderId: string, sellerId: string): Promis
   return (data as OrderShipment | null) ?? null;
 }
 
-/**
- * A seller's booked parcels whose Ekart labels can be printed, oldest first.
- * With `orderIds`, just those orders; without, every parcel still waiting for
- * Ekart to collect it — the day's print run.
- */
-export async function listSellerLabelShipments(sellerId: string, orderIds?: string[]): Promise<OrderShipment[]> {
-  let q = supabaseAdmin()
-    .from("order_shipments")
-    .select(COLUMNS)
-    .eq("seller_id", sellerId)
-    .eq("provider", "ekart")
-    .not("awb_code", "is", null)
-    .order("created_at", { ascending: true });
-  q = orderIds ? q.in("order_id", orderIds).neq("status", "cancelled") : q.eq("status", "pickup_scheduled");
-  const { data, error } = await q;
-  if (error) throw error;
-  return (data as unknown as OrderShipment[]) ?? [];
-}
-
 /** Every live booking on an order — the admin and customer views. */
 export async function listLiveShipments(orderId: string): Promise<OrderShipment[]> {
   const { data } = await supabaseAdmin()
