@@ -6,6 +6,7 @@ import { Heart, User, ShoppingCart, Store } from "lucide-react";
 import { useCart } from "@/features/cart/CartProvider";
 import { useIsSeller } from "@/features/seller/useIsSeller";
 import { SearchBox } from "@/components/SearchBox";
+import { GetAppBanner } from "@/components/GetAppBanner";
 
 export function TopNav() {
   const { cart, openDrawer } = useCart();
@@ -20,6 +21,9 @@ export function TopNav() {
   const showSellerCta = !isSeller && !pathname.startsWith("/seller");
 
   return (
+    <>
+    {/* Phones only; the desktop link is in the footer. Not on the page it points to. */}
+    {!pathname.startsWith("/download") && <GetAppBanner />}
     <header className="sticky top-0 z-50 bg-white border-b border-ink-200 shadow-xs">
       <div className="max-w-[1280px] mx-auto px-4 md:px-6 py-2.5 md:py-0 md:h-[68px] flex flex-wrap md:flex-nowrap items-center gap-x-3 gap-y-2.5 md:gap-6">
         {/* flex-1 is basis-0, so once the desktop row gets tight (~1024px with
@@ -74,5 +78,6 @@ export function TopNav() {
         </div>
       </div>
     </header>
+    </>
   );
 }
