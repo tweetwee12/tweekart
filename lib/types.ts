@@ -64,6 +64,13 @@ export type Product = {
   // whose other members are all currently unbuyable — see
   // getVariantGroupSiblings.
   siblings?: VariantGroupSibling[];
+  /**
+   * Lowest and highest price across the listing's variants — listing cards
+   * only, and only when it has variants. A card showing the parent price for a
+   * listing whose sizes cost different amounts misquotes most of them.
+   */
+  variant_price_min?: number;
+  variant_price_max?: number;
   /** Who sells it — product page only. Absent on listings with no seller row (admin catalogue). */
   seller?: ProductSeller | null;
   // This listing's own variation label, e.g. '128 GB'. Null for a standalone

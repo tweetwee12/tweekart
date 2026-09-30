@@ -155,7 +155,7 @@ export async function listProducts(filters: ListingFilters): Promise<{ items: Pr
     const scored = ((data ?? []) as unknown as Row[])
       .map(mapRow)
       .sort((a, b) => relevance(b, qLower, tokens) - relevance(a, qLower, tokens) || b.rating_avg - a.rating_avg || b.review_count - a.review_count);
-    return { items: scored.slice(from, from + size), total: count ?? scored.length };
+    return { items: await withVariantPrices(scored.slice(from, from + size)), total: count ?? scored.length };
   }
 
   switch (filters.sort) {
@@ -187,7 +187,7 @@ export async function listProducts(filters: ListingFilters): Promise<{ items: Pr
 
   const { data, count, error } = await q;
   if (error) throw error;
-  return { items: ((data ?? []) as unknown as Row[]).map(mapRow), total: count ?? 0 };
+  return { items: await withVariantPrices(((data ?? []) as unknown as Row[]).map(mapRow)), total: count ?? 0 };
 }
 
 function clampInt(value: number | undefined, fallback: number, min: number, max: number): number {
@@ -216,6 +216,35 @@ function relevance(p: Product, qLower: string, tokens: string[]): number {
   return s;
 }
 
+/**
+ * Attach each listing's variant price range, for "From ₹…" on cards.
+ *
+ * One query for the whole page. Cookieless service-role client: the anon
+ * storefront role cannot read product_variants (066), and this runs inside
+ * cached and ISR renders that must not touch cookies. A variant with no price
+ * of its own sells at the listing's price, as it does in the cart.
+ */
+async function withVariantPrices(items: Product[]): Promise<Product[]> {
+  if (items.length === 0) return items;
+  const { data, error } = await supabaseAdmin()
+    .from("product_variants")
+    .select("product_id, price")
+    .in("product_id", items.map(p => p.id));
+  // Prices are decoration here; a failed lookup must not blank the listing.
+  if (error || !data) return items;
+  const byProduct = new Map<string, number[]>();
+  for (const v of data as Array<{ product_id: string; price: number | null }>) {
+    const list = byProduct.get(v.product_id) ?? [];
+    list.push(v.price ?? Number.NaN);
+    byProduct.set(v.product_id, list);
+  }
+  return items.map(p => {
+    const prices = byProduct.get(p.id)?.map(x => (Number.isFinite(x) ? x : p.price));
+    if (!prices?.length) return p;
+    return { ...p, variant_price_min: Math.min(...prices), variant_price_max: Math.max(...prices) };
+  });
+}
+
 // Used by CMS product rows. Tag-based for "refurbished picks" / "new arrivals" / "flash sale".
 // Cached across requests (revalidate 60s) via the cookieless anon client — the
 // homepage renders several of these rows, so this keeps it off N per-request DB
@@ -232,7 +261,7 @@ export const listProductsByTag = unstable_cache(
 
     const { data, error } = await q;
     if (error) throw error;
-    return ((data ?? []) as unknown as Row[]).map(mapRow);
+    return withVariantPrices(((data ?? []) as unknown as Row[]).map(mapRow));
   },
   ["products-by-tag"],
   { revalidate: 60, tags: ["catalog:products"] }

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { Product } from "@/lib/types";
+import { rupees } from "@/lib/format";
 import { PriceBadge } from "./PriceBadge";
 import { ProductImage } from "./ProductImage";
 import { WishlistButton } from "@/features/wishlist/components/WishlistButton";
@@ -50,7 +51,29 @@ export function ProductCard({ p }: { p: Product }) {
         <span className="text-[11px] text-ink-500 font-semibold uppercase tracking-wider">{p.brand}</span>
         <h3 className="font-display font-bold text-sm leading-snug line-clamp-2 min-h-[36px]">{p.name}</h3>
         <div className="mt-1">
-          <PriceBadge price={p.price} mrp={p.mrp} discountPct={p.discount_pct} size="sm" />
+          {p.variant_price_min != null && p.variant_price_max != null && p.variant_price_min < p.variant_price_max ? (
+            // Sizes/colours at different prices: quote the cheapest, as "From",
+            // and drop the MRP/discount, which belong to one variant only.
+            <span className="inline-flex items-baseline gap-1" style={{ fontVariantNumeric: "tabular-nums" }}>
+              <span className="text-[12px] text-ink-500 font-semibold">From</span>
+              <span className="font-display font-extrabold text-success-600 tracking-tight text-base">
+                {rupees(p.variant_price_min)}
+              </span>
+            </span>
+          ) : (
+            <PriceBadge
+              price={p.variant_price_min ?? p.price}
+              mrp={p.mrp}
+              discountPct={
+                p.variant_price_min != null && p.mrp > p.variant_price_min
+                  ? Math.floor(((p.mrp - p.variant_price_min) / p.mrp) * 100)
+                  : p.variant_price_min != null
+                    ? null
+                    : p.discount_pct
+              }
+              size="sm"
+            />
+          )}
         </div>
         {lowStock != null && (
           <span className="text-[11px] mt-0.5 text-warning-700 font-semibold">Only {lowStock} left</span>
