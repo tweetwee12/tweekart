@@ -2,6 +2,7 @@
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { track, type TrackedEvent } from "./beacon";
+import { recordView } from "@/lib/recent-activity";
 
 // Classifies the current path into a tracked event, or null to skip.
 // Internal staff surfaces (/admin, /seller, /agent) are not counted as traffic.
@@ -26,6 +27,8 @@ export function PageTracker() {
     const event_type = classify(pathname);
     if (!event_type) return;
     track(event_type, pathname);
+    // On-device only, for the personalised homepage grid (092); a no-op when switched off.
+    if (event_type === "product_view") recordView(decodeURIComponent(pathname.slice("/products/".length)));
   }, [pathname]);
 
   return null;

@@ -39,6 +39,13 @@ export default function PrivacyPage() {
             "To improve the storefront and respond to support requests."
           ]}
         />
+        <p className="mt-3">
+          <b>Personalised recommendations.</b> We order the products on the home page using what you viewed, searched,
+          added to your cart or wishlist, and bought on Tweekart, plus the categories and price range you shop in. If you
+          are not signed in, this activity stays on your device and is not saved on our servers. You can turn this off or
+          clear your history at any time on{" "}
+          <Link href="/recommendations" className="text-orange-600 hover:underline">Why these products?</Link>
+        </p>
       </Section>
 
       <Section id="sharing" title="3. When we share data">

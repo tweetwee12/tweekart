@@ -190,6 +190,24 @@ export async function listProducts(filters: ListingFilters): Promise<{ items: Pr
   return { items: await withVariantPrices(((data ?? []) as unknown as Row[]).map(mapRow)), total: count ?? 0 };
 }
 
+/**
+ * Storefront cards for these ids, in the order given — the personalised
+ * homepage feed ranks ids first and fetches cards per page. Same visibility
+ * rules as every listing (approved, visible, in stock, B2C), so anything that
+ * went out of stock or offline since the ranking simply drops out.
+ */
+export async function getProductsByIds(ids: string[]): Promise<Product[]> {
+  const wanted = [...new Set(ids)].slice(0, MAX_PAGE_SIZE * 3);
+  if (wanted.length === 0) return [];
+  let q = supabasePublic().from("products").select(SELECT).in("id", wanted);
+  q = applyStorefrontVisibility(q);
+  const { data, error } = await q;
+  if (error) throw error;
+  const byId = new Map(((data ?? []) as unknown as Row[]).map(r => [r.id, mapRow(r)]));
+  const ordered = wanted.map(id => byId.get(id)).filter((p): p is Product => !!p);
+  return withVariantPrices(ordered);
+}
+
 function clampInt(value: number | undefined, fallback: number, min: number, max: number): number {
   const n = Math.floor(Number(value));
   if (!Number.isFinite(n)) return fallback;

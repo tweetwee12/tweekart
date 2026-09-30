@@ -10,6 +10,7 @@ import {
   writeGuestLines
 } from "./guestStore";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { recordCartAdd } from "@/lib/recent-activity";
 import type { Cart } from "./types";
 
 const EMPTY_CART: Cart = {
@@ -134,6 +135,8 @@ export function CartProvider({ children, isAuth: isAuthProp }: { children: React
 
   const add = useCallback(
     async (productId: string, qty = 1, variantId: string | null = null) => {
+      // On-device only, for the personalised homepage grid (092).
+      recordCartAdd(productId);
       if (!isAuth) {
         addGuestQty(productId, qty, variantId);
         const lines = readGuestLines();
