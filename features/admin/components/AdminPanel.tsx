@@ -19,6 +19,7 @@ import {
   Percent,
   Receipt,
   RotateCcw,
+  LifeBuoy,
   Star,
   Ticket,
   Truck,
@@ -80,6 +81,7 @@ const SECTIONS: PanelNavSection[] = [
       { href: "/admin/push", label: "App push", Icon: BellRing },
       { href: "/admin/push/analytics", label: "Push analytics", Icon: ChartNoAxesColumn },
       { href: "/admin/returns", label: "Returns", Icon: RotateCcw },
+      { href: "/admin/support", label: "Support", Icon: LifeBuoy },
       { href: "/admin/reviews", label: "Reviews", Icon: Star }
     ]
   },

@@ -40,6 +40,47 @@ function formatEtd(etd: string): string {
   return Number.isNaN(d.getTime()) ? etd : d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 }
 
+const RETURN_LABEL: Record<string, string> = {
+  requested: "Under review",
+  approved: "Approved",
+  rejected: "Rejected",
+  received: "Item received",
+  refunded: "Refunded"
+};
+const RETURN_BADGE: Record<string, string> = {
+  requested: "bg-warning-50 text-warning-700",
+  approved: "bg-orange-50 text-orange-700",
+  rejected: "bg-danger-50 text-danger-700",
+  received: "bg-orange-50 text-orange-700",
+  refunded: "bg-success-50 text-success-700"
+};
+const RETURN_NEXT: Record<string, string> = {
+  requested: "We're reviewing your request, usually within 2 working days.",
+  approved: "Approved — we'll arrange the pickup. Keep the item packed with its tags and accessories.",
+  rejected: "",
+  received: "We've received the item and are checking it. Your refund follows once it passes.",
+  refunded: "Done — your refund has been issued."
+};
+const REFUND_LABEL: Record<string, string> = {
+  initiated: "In progress",
+  processed: "Credited",
+  failed: "Failed — being retried",
+  awaiting_details: "Waiting for your details"
+};
+const REFUND_BADGE: Record<string, string> = {
+  initiated: "bg-warning-50 text-warning-700",
+  processed: "bg-success-50 text-success-700",
+  failed: "bg-danger-50 text-danger-700",
+  awaiting_details: "bg-warning-50 text-warning-700"
+};
+const REFUND_CAUSE: Record<string, string> = {
+  cancellation: "Order cancelled",
+  return: "Return",
+  late_payment: "Payment received after the order expired",
+  duplicate_payment: "Duplicate payment",
+  admin: "Refund"
+};
+
 export default async function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const userId = await getAuthUserId();
   if (!userId) return null;
@@ -93,8 +134,72 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           returnStatus={order.return_status}
           returnDeadline={returnDeadline}
           returnDamageOnly={order.return_damage_only}
+          paymentMethod={order.payment_method}
+          paymentStatus={order.payment_status}
+          total={order.total}
         />
       </header>
+
+      {/* The customer's return request and where it stands (094). A rejection
+          shows the reviewer's reason, with the way to contest it. */}
+      {order.return_request && (
+        <section className="bg-white border border-ink-200 rounded-xl p-5">
+          <h2 className="font-display font-extrabold text-base mb-2">Return request</h2>
+          <p className="text-sm">
+            <span className={`text-[11px] font-bold px-2 py-0.5 rounded-pill ${RETURN_BADGE[order.return_request.status] ?? "bg-ink-100 text-ink-700"}`}>
+              {(RETURN_LABEL[order.return_request.status] ?? order.return_request.status).toUpperCase()}
+            </span>
+            <span className="ml-2 text-ink-600">
+              Requested {new Date(order.return_request.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+              {order.return_request.resolution ? ` · ${order.return_request.resolution === "replacement" ? "replacement" : "refund"} requested` : ""}
+            </span>
+          </p>
+          <p className="text-[13px] text-ink-600 mt-2">{RETURN_NEXT[order.return_request.status] ?? ""}</p>
+          {order.return_request.reviewer_note && (
+            <p className="text-[13px] text-ink-700 mt-2 bg-ink-100 rounded-md p-2.5">
+              <b>{order.return_request.status === "rejected" ? "Reason: " : "Note from Tweekart: "}</b>
+              {order.return_request.reviewer_note}
+            </p>
+          )}
+          {order.return_request.status === "rejected" && (
+            <Link
+              href={`/account/support/new?order=${order.id}&topic=return_refund`}
+              className="inline-block mt-2 text-[13px] font-bold text-orange-600 hover:text-orange-700"
+            >
+              Disagree? Ask us to review it again
+            </Link>
+          )}
+        </section>
+      )}
+
+      {/* Refunds (094): amount, method, status, reference and expected date. */}
+      {order.refunds.length > 0 && (
+        <section className="bg-white border border-ink-200 rounded-xl p-5">
+          <h2 className="font-display font-extrabold text-base mb-2">Refunds</h2>
+          <ul className="divide-y divide-ink-100">
+            {order.refunds.map(r => (
+              <li key={r.id} className="py-2.5 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold" style={{ fontVariantNumeric: "tabular-nums" }}>{rupees(r.amount)}</span>
+                  <span className={`text-[11px] font-bold px-2 py-0.5 rounded-pill ${REFUND_BADGE[r.status]}`}>{REFUND_LABEL[r.status]}</span>
+                </div>
+                <div className="text-[12px] text-ink-500 mt-0.5">
+                  {REFUND_CAUSE[r.cause]} · {r.method === "razorpay" ? "to your original payment method" : r.method === "upi" ? "to your UPI ID" : "to your bank account"}
+                  {r.status === "processed" && r.processed_at
+                    ? ` · credited ${new Date(r.processed_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`
+                    : r.expected_by
+                      ? ` · expected by ${new Date(r.expected_by).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`
+                      : ""}
+                  {r.reference ? <> · ref <span className="font-mono">{r.reference}</span></> : null}
+                </div>
+                {r.status === "failed" && (
+                  <div className="text-[12px] text-danger-700 mt-0.5">This refund didn&apos;t go through. Our team has been alerted and will retry it.</div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {order.parcels.length > 0 && order.status !== "pending_payment" && (
         <section id="tracking" className="bg-white border border-ink-200 rounded-xl p-5 scroll-mt-24">

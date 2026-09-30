@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { notifyOrderPlaced, notifyPaymentFailed, notifyRefundCompleted } from "@/features/notifications/order-push";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { recoverUnappliedPayment } from "@/features/checkout/payment-recovery";
+import { markRazorpayRefundProcessed } from "@/features/refunds/server";
 
 // POST /api/payments/razorpay/webhook
 // Razorpay POSTs payment events here. We verify the X-Razorpay-Signature header
@@ -69,6 +70,7 @@ export async function POST(req: Request) {
   }
   if (kind === "refund.processed") {
     const refund = event.payload?.refund?.entity;
+    if (refund?.id) await markRazorpayRefundProcessed(refund.id);
     if (refund?.payment_id && refund.id) {
       const { data } = await supabaseAdmin().from("orders").select("id").eq("razorpay_payment_id", refund.payment_id).maybeSingle();
       const order = data as { id: string } | null;

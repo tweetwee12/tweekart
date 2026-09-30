@@ -49,8 +49,9 @@ export default function ReturnsPage() {
       <Section id="refunds" title="Refunds">
         <p>
           Once we receive and inspect the item, your refund is issued to the original payment method.
-          Online payments are typically refunded within 5&ndash;7 business days; cash-on-delivery
-          orders are refunded to your bank account or as Tweekart credit.
+          Online payments are typically refunded within 5&ndash;7 business days. Cash-on-delivery
+          orders are refunded as money to the UPI ID you give when you request the return &mdash; never as
+          store credit. Every refund, with its reference and expected date, is shown on your order page.
         </p>
       </Section>
 

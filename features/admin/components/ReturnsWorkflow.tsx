@@ -1,5 +1,6 @@
 "use client";
 
+import { RETURN_REASON_LABEL } from "@/lib/return-reasons";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -82,8 +83,41 @@ export function ReturnsWorkflow({ rows }: { rows: AdminReturnRow[] }) {
 
             <div className="mt-3 text-sm">
               <div className="text-[11px] font-bold uppercase tracking-wider text-ink-500">Buyer reason</div>
-              <p className="text-ink-800 whitespace-pre-wrap mt-1">{r.reason}</p>
+              {r.reason_code && (
+                <p className="font-semibold text-ink-900 mt-1">
+                  {RETURN_REASON_LABEL[r.reason_code] ?? r.reason_code}
+                  {r.resolution && <span className="font-normal text-ink-600"> · wants a {r.resolution}</span>}
+                </p>
+              )}
+              {r.reason && <p className="text-ink-800 whitespace-pre-wrap mt-1">{r.reason}</p>}
             </div>
+
+            <div className="mt-3 text-sm">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-ink-500">Items</div>
+              <p className="text-ink-800 mt-1">
+                {r.items
+                  ? r.items.map(i => `${i.name}${i.variant ? ` (${i.variant})` : ""} × ${i.qty}`).join(", ")
+                  : "Whole order"}
+              </p>
+            </div>
+
+            {r.photo_urls.length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {r.photo_urls.map((u, i) => (
+                  <a key={i} href={u} target="_blank" rel="noopener noreferrer">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={u} alt={`Evidence photo ${i + 1}`} className="w-20 h-20 rounded-md object-cover border border-ink-200" />
+                  </a>
+                ))}
+              </div>
+            )}
+
+            {r.payment_method === "cod" && (
+              <p className="mt-3 text-[13px]">
+                <span className="text-ink-500">Cash on delivery — refund to UPI: </span>
+                <span className="font-mono font-bold">{r.refund_upi ?? "not given"}</span>
+              </p>
+            )}
 
             {r.reviewer_note && (
               <div className="mt-3 text-sm">
@@ -147,7 +181,15 @@ export function ReturnsWorkflow({ rows }: { rows: AdminReturnRow[] }) {
                 <button
                   type="button"
                   onClick={() => {
-                    if (!confirm(`Issue refund of ${rupees(r.refund_amount ?? 0)} and mark the order as refunded?`)) return;
+                    if (r.payment_method === "cod") {
+                      // Cash on delivery: pay the UPI/bank first, then record the UTR.
+                      const reference = prompt(
+                        `Send ${rupees(r.refund_amount ?? 0)} to ${r.refund_upi ?? "the customer's UPI/bank"}, then enter the transfer reference (UTR):`
+                      );
+                      if (reference && reference.trim()) act(r.id, "refund", { reference: reference.trim() });
+                      return;
+                    }
+                    if (!confirm(`Refund ${rupees(r.refund_amount ?? 0)} through Razorpay to the original payment method?`)) return;
                     act(r.id, "refund");
                   }}
                   className="inline-flex items-center gap-1.5 h-8 px-3 rounded bg-orange-500 text-white text-[12px] font-bold hover:bg-orange-600 shadow-orange"

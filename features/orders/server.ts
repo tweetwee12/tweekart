@@ -1,7 +1,11 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
 import { RETURN_WINDOW_DAYS } from "@/lib/policies";
+import { refundPayment } from "@/lib/razorpay";
+import { recordRefund, listOrderRefunds, type OrderRefund } from "@/features/refunds/server";
+import { notifyRefund } from "@/features/notifications/order-push";
 import { isReturnPolicy } from "@/lib/return-policy";
+import { isReturnReasonCode, isSellerFault, RETURN_PHOTO_MAX, RETURN_REASON_LABEL, RETURN_REASONS, UPI_RE } from "@/lib/return-reasons";
 import { COMPANY } from "@/lib/company";
 import { trackingUrl } from "@/lib/shipment-tracking";
 import { buildJourney, type ParcelJourney } from "@/lib/order-journey";
@@ -174,6 +178,8 @@ export type UserOrderDetail = {
     pincode: string;
   };
   items: Array<{
+    /** order_items.id — what a partial return names (094). */
+    id: string;
     product_id: string;
     name: string;
     brand: string | null;
@@ -193,6 +199,16 @@ export type UserOrderDetail = {
   parcels: UserOrderParcel[];
   // UI-actionable flags
   can_cancel: boolean;
+  /** Money sent back on this order, newest first (094). */
+  refunds: OrderRefund[];
+  /** The customer's latest return request, with the reviewer's note (a rejection's reason). */
+  return_request: {
+    status: string;
+    reviewer_note: string | null;
+    reason_code: string | null;
+    resolution: string | null;
+    created_at: string;
+  } | null;
   return_status: "eligible" | "window_closed" | "already_requested" | "not_delivered";
   return_deadline_iso: string | null;
   /** Every item is non-returnable: a return is only for damaged, defective or wrong items (093). */
@@ -284,7 +300,7 @@ export async function getUserOrderDetail(
   const [{ data: items }, consignments, shipments] = await Promise.all([
     sb
       .from("order_items")
-      .select("product_id, name, brand, condition, image, unit_price, qty, line_total, variant_attributes, seller_id")
+      .select("id, product_id, name, brand, condition, image, unit_price, qty, line_total, variant_attributes, seller_id")
       .eq("order_id", orderId),
     listConsignments(orderId),
     listLiveShipments(orderId)
@@ -346,7 +362,22 @@ export async function getUserOrderDetail(
     }
   }
 
-  const can_cancel = row.status === "pending_payment" && row.payment_status === "pending";
+  // Unpaid online orders, and (094) placed orders not yet booked with the
+  // courier — the same rule customer_cancel_order enforces.
+  const can_cancel =
+    (row.status === "pending_payment" && row.payment_status === "pending") ||
+    ((row.status === "placed" || row.status === "confirmed") && shipments.length === 0);
+  const [refunds, { data: lastReturn }] = await Promise.all([
+    listOrderRefunds(orderId),
+    sb
+      .from("returns")
+      .select("status, reviewer_note, reason_code, resolution, created_at")
+      .eq("order_id", orderId)
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle()
+  ]);
 
   return {
     id: row.id,
@@ -367,6 +398,8 @@ export async function getUserOrderDetail(
     items: itemRows.map(it => ({ ...it, slug: slugById[it.product_id] ?? null })),
     parcels,
     can_cancel,
+    refunds,
+    return_request: (lastReturn as UserOrderDetail["return_request"]) ?? null,
     return_status,
     return_deadline_iso,
     return_damage_only: terms.damageOnly
@@ -388,30 +421,124 @@ export async function cancelPendingOrder(
   return { ok: true };
 }
 
+/**
+ * A customer cancelling an order that has been placed but not yet booked
+ * with the courier (migration 094). Stock goes back (to the variant where
+ * there is one) and the parcels follow the order to cancelled. A prepaid
+ * order is refunded in full through Razorpay; the refund is recorded either
+ * way, so a failed refund is visible to support rather than lost.
+ */
+export async function cancelPlacedOrder(
+  userId: string,
+  orderId: string
+): Promise<{ ok: true; refunded: number | null } | { ok: false; reason: string }> {
+  const sb = await supabaseServer();
+  const { data: before } = await sb
+    .from("orders")
+    .select("payment_method, payment_status, razorpay_payment_id, total")
+    .eq("id", orderId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (!before) return { ok: false, reason: "not_found" };
+
+  const { data, error } = await sb.rpc("customer_cancel_order", { p_order_id: orderId, p_user_id: userId });
+  if (error) return { ok: false, reason: error.message };
+  if (data !== "ok") return { ok: false, reason: String(data) };
+
+  const o = before as { payment_method: string; payment_status: string; razorpay_payment_id: string | null; total: number };
+  if (o.payment_method !== "razorpay" || o.payment_status !== "paid" || !o.razorpay_payment_id) {
+    return { ok: true, refunded: null };
+  }
+  const refund = await refundPayment(o.razorpay_payment_id, { notes: { reason: "customer_cancelled", order_id: orderId } });
+  await recordRefund({
+    order_id: orderId,
+    user_id: userId,
+    cause: "cancellation",
+    amount: o.total,
+    method: "razorpay",
+    status: refund.ok ? "initiated" : "failed",
+    razorpay_payment_id: o.razorpay_payment_id,
+    razorpay_refund_id: refund.ok ? refund.refundId : null,
+    failure_reason: refund.ok ? null : refund.message
+  });
+  if (refund.ok) {
+    await sb.from("orders").update({ payment_status: "refunded" }).eq("id", orderId);
+    notifyRefund(orderId, o.total);
+  } else {
+    console.error("cancel_refund_failed", { orderId, message: refund.message });
+  }
+  return { ok: true, refunded: o.total };
+}
+
 // Customer-initiated return request. Guarded by status + window + dedupe.
 // The actual refund decision is made by admin via /admin/returns.
+export type ReturnRequestInput = {
+  reason: string;
+  /** 094 — all optional so the installed app's { order_id, reason } still works. */
+  reason_code?: string | null;
+  resolution?: string | null;
+  item_ids?: string[] | null;
+  photos?: string[] | null;
+  refund_upi?: string | null;
+};
+
 export async function requestReturn(
   userId: string,
   orderId: string,
-  reason: string
+  input: string | ReturnRequestInput
 ): Promise<{ ok: true; return_id: string } | { ok: false; reason: string }> {
-  const trimmed = reason.trim();
-  if (trimmed.length < 10) return { ok: false, reason: "reason_too_short" };
+  const req: ReturnRequestInput = typeof input === "string" ? { reason: input } : input;
+  const trimmed = (req.reason ?? "").trim();
+  const code = req.reason_code && isReturnReasonCode(req.reason_code) ? req.reason_code : null;
+  if (req.reason_code && !code) return { ok: false, reason: "invalid_reason" };
+  // With a reason picked, the description is optional unless it is "other";
+  // the old free-text-only request still needs its 10 characters.
+  if ((!code || code === "other") && trimmed.length < 10) return { ok: false, reason: "reason_too_short" };
   if (trimmed.length > 1000) return { ok: false, reason: "reason_too_long" };
 
   const sb = await supabaseServer();
   const { data: order } = await sb
     .from("orders")
-    .select("id, user_id, status, delivered_at")
+    .select("id, user_id, status, delivered_at, payment_method")
     .eq("id", orderId)
     .maybeSingle();
   if (!order || order.user_id !== userId) return { ok: false, reason: "not_found" };
   if (order.status !== "delivered" || !order.delivered_at) {
     return { ok: false, reason: "not_delivered" };
   }
-  const { windowDays } = await orderReturnTerms(orderId);
+  const { windowDays, damageOnly } = await orderReturnTerms(orderId);
   const deadline = new Date(order.delivered_at).getTime() + windowDays * 86400 * 1000;
   if (Date.now() > deadline) return { ok: false, reason: "window_closed" };
+  // Non-returnable items still come back when the seller got it wrong.
+  if (damageOnly && code && !isSellerFault(code)) return { ok: false, reason: "not_returnable_reason" };
+
+  // Items: null = the whole order, as before. Otherwise every id must be a
+  // line of THIS order — the request cannot name someone else's line.
+  let itemIds: string[] | null = null;
+  if (Array.isArray(req.item_ids)) {
+    const wanted = [...new Set(req.item_ids.map(String))];
+    if (wanted.length === 0) return { ok: false, reason: "no_items" };
+    const { data: lines } = await sb.from("order_items").select("id").eq("order_id", orderId);
+    const own = new Set(((lines ?? []) as Array<{ id: string }>).map(l => l.id));
+    if (wanted.some(id => !own.has(id))) return { ok: false, reason: "invalid_items" };
+    itemIds = wanted.length === own.size ? null : wanted;
+  }
+
+  // Photos: keys issued by /api/returns/upload-url for this customer and order.
+  const prefix = `return-photos/${userId}/${orderId}/`;
+  const photos = (Array.isArray(req.photos) ? req.photos : []).map(String);
+  if (photos.length > RETURN_PHOTO_MAX) return { ok: false, reason: "too_many_photos" };
+  if (photos.some(k => !k.startsWith(prefix) || k.includes(".."))) return { ok: false, reason: "invalid_photos" };
+  if (code && RETURN_REASONS.find(r => r.code === code)?.needsPhotos && photos.length === 0) {
+    return { ok: false, reason: "photos_required" };
+  }
+
+  const resolution = req.resolution === "replacement" ? "replacement" : req.resolution === "refund" ? "refund" : null;
+  // Cash on delivery has nothing to reverse: a money refund needs a UPI ID.
+  const upi = (req.refund_upi ?? "").trim();
+  if (order.payment_method === "cod" && resolution === "refund") {
+    if (!UPI_RE.test(upi)) return { ok: false, reason: "upi_required" };
+  }
 
   const { data: existing } = await sb
     .from("returns")
@@ -426,8 +553,13 @@ export async function requestReturn(
     .insert({
       order_id: orderId,
       user_id: userId,
-      reason: trimmed,
-      status: "requested"
+      reason: trimmed || (code ? RETURN_REASON_LABEL[code] : ""),
+      status: "requested",
+      reason_code: code,
+      resolution,
+      item_ids: itemIds,
+      photos,
+      refund_upi: order.payment_method === "cod" && upi ? upi : null
     })
     .select("id")
     .single();

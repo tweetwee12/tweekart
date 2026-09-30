@@ -40,7 +40,7 @@ const DOWNLOAD_URL_TTL = 60; // 1 min — signed URLs are minted per click via t
 // outside this list is rejected so a future caller (or a path-traversal bug in
 // a key-builder) can't accidentally hand out signed URLs for arbitrary objects.
 // Keep in sync with the upload paths in the API routes.
-export const PRIVATE_DOWNLOAD_PREFIXES = ["b2b-receipts/"] as const;
+export const PRIVATE_DOWNLOAD_PREFIXES = ["b2b-receipts/", "return-photos/"] as const;
 
 function assertAllowedPrivateKey(key: string): void {
   // Reject traversal, absolute paths, and anything outside the allowlist.

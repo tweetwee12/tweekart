@@ -4,6 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import { getAuthUserId } from "@/features/cart/server";
 import { getUserOrderDetail } from "@/features/orders/server";
 import { ReturnForm } from "./form";
+import { variantSummary } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -31,14 +32,25 @@ export default async function RequestReturnPage({ params }: { params: Promise<{ 
       </Link>
 
       <header>
-        <h1 className="font-display font-extrabold text-3xl tracking-tight">Request a return</h1>
+        <h1 className="font-display font-extrabold text-3xl tracking-tight">Return or replace</h1>
         <p className="text-sm text-ink-600 mt-1">
           Order <span className="font-mono font-bold">{order.order_no}</span>
           {deadline && <> · window closes <b>{deadline}</b></>}
         </p>
       </header>
 
-      <ReturnForm orderId={id} />
+      <ReturnForm
+        orderId={id}
+        cod={order.payment_method === "cod"}
+        damageOnly={order.return_damage_only}
+        items={order.items.map(it => ({
+          id: it.id,
+          name: it.name,
+          image: it.image,
+          variant: variantSummary(it.variant_attributes),
+          qty: it.qty
+        }))}
+      />
     </div>
   );
 }

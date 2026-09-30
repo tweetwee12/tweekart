@@ -2,6 +2,7 @@ import "server-only";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { refundPayment } from "@/lib/razorpay";
 import { notifyRefund } from "@/features/notifications/order-push";
+import { recordRefund } from "@/features/refunds/server";
 
 /**
  * A captured payment that `mark_order_paid` did not apply.
@@ -78,6 +79,16 @@ export async function recoverUnappliedPayment(opts: {
     refund_id: refund.refundId,
     already: refund.already
   });
+  if (!refund.already) {
+    await recordRefund({
+      order_id: order.id,
+      cause: expired ? "late_payment" : "duplicate_payment",
+      amount: opts.amountPaise != null ? opts.amountPaise / 100 : order.total,
+      method: "razorpay",
+      razorpay_payment_id: opts.paymentId,
+      razorpay_refund_id: refund.refundId
+    });
+  }
   if (!refund.already) notifyRefund(order.id, opts.amountPaise != null ? opts.amountPaise / 100 : expired ? order.total : null);
   return { ok: true, outcome: refund.already ? "already_refunded" : "refunded" };
 }

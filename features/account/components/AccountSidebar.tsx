@@ -1,13 +1,15 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutGrid, Package, MapPin, Heart } from "lucide-react";
+import { LayoutGrid, Package, MapPin, Heart, LifeBuoy, UserCog } from "lucide-react";
 
 const ITEMS = [
   { href: "/account", label: "Overview", Icon: LayoutGrid, exact: true },
   { href: "/account/orders", label: "Orders", Icon: Package },
   { href: "/account/addresses", label: "Addresses", Icon: MapPin },
-  { href: "/wishlist", label: "Wishlist", Icon: Heart }
+  { href: "/wishlist", label: "Wishlist", Icon: Heart },
+  { href: "/account/support", label: "Help & support", Icon: LifeBuoy },
+  { href: "/account/profile", label: "Profile & security", Icon: UserCog }
 ];
 
 export function AccountSidebar() {

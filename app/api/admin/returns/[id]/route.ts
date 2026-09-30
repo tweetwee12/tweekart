@@ -3,12 +3,18 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { requireAdmin } from "@/features/admin/auth";
 import { writeAuditLog } from "@/features/admin/audit";
 import { notifyRefund, notifyReturnDecision } from "@/features/notifications/order-push";
+import { refundPayment } from "@/lib/razorpay";
+import { recordRefund } from "@/features/refunds/server";
 
 // POST /api/admin/returns/[id]
 //   { action: "approve",  refund_amount: number, note?: string }
 //   { action: "reject",   note: string }
 //   { action: "receive",  note?: string }
-//   { action: "refund",   note?: string }
+//   { action: "refund",   note?: string, reference?: string }
+//
+// "refund" moves the money (094): a prepaid order is refunded through Razorpay
+// for the approved amount; a cash-on-delivery order is paid by the admin to the
+// customer's UPI/bank first, and `reference` (the UTR) is required as proof.
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireAdmin();
   if (!auth.ok) return NextResponse.json({ ok: false }, { status: 403 });
@@ -20,7 +26,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const sb = await supabaseServer();
   const { data: ret, error: readErr } = await sb
     .from("returns")
-    .select("id, order_id, status, refund_amount")
+    .select("id, order_id, user_id, status, refund_amount, refund_upi")
     .eq("id", id)
     .maybeSingle();
   if (readErr || !ret) return NextResponse.json({ ok: false, reason: "not_found" }, { status: 404 });
@@ -64,6 +70,30 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   } else if (action === "refund") {
     if (ret.status !== "received") {
       return NextResponse.json({ ok: false, reason: "wrong_state" }, { status: 400 });
+    }
+    const { data: order } = await sb
+      .from("orders")
+      .select("payment_method, payment_status, razorpay_payment_id")
+      .eq("id", ret.order_id)
+      .maybeSingle();
+    const o = order as { payment_method: string; payment_status: string; razorpay_payment_id: string | null } | null;
+    const amount = ret.refund_amount ?? 0;
+    if (o?.payment_method === "razorpay" && o.razorpay_payment_id && amount > 0) {
+      const r = await refundPayment(o.razorpay_payment_id, {
+        amountPaise: amount * 100,
+        notes: { reason: "return", return_id: id }
+      });
+      if (!r.ok) {
+        await recordRefund({ order_id: ret.order_id, user_id: ret.user_id, return_id: id, cause: "return", amount, method: "razorpay", status: "failed", razorpay_payment_id: o.razorpay_payment_id, failure_reason: r.message });
+        return NextResponse.json({ ok: false, reason: "razorpay_failed", message: r.message }, { status: 502 });
+      }
+      await recordRefund({ order_id: ret.order_id, user_id: ret.user_id, return_id: id, cause: "return", amount, method: "razorpay", razorpay_payment_id: o.razorpay_payment_id, razorpay_refund_id: r.refundId });
+    } else if (amount > 0) {
+      // Cash on delivery: nothing to reverse through Razorpay. The admin pays
+      // the customer's UPI/bank and records the transfer reference.
+      const reference = String(body?.reference ?? "").trim();
+      if (!reference) return NextResponse.json({ ok: false, reason: "reference_required" }, { status: 400 });
+      await recordRefund({ order_id: ret.order_id, user_id: ret.user_id, return_id: id, cause: "return", amount, method: ret.refund_upi ? "upi" : "bank", status: "processed", reference });
     }
     patch.status = "refunded";
     patch.refunded_at = now;
