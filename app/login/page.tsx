@@ -296,6 +296,14 @@ function LoginForm() {
                     className={inputClass}
                     placeholder="••••••••"
                   />
+                  <div className="mt-1.5 text-right">
+                    <Link
+                      href={`/forgot-password${email ? `?email=${encodeURIComponent(email)}` : ""}`}
+                      className="text-[13px] font-semibold text-orange-600 hover:text-orange-700"
+                    >
+                      Forgot password?
+                    </Link>
+                  </div>
                 </div>
 
                 <button
