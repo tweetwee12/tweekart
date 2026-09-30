@@ -14,6 +14,8 @@ import { B2BPriceStrip } from "@/features/products/components/B2BPriceStrip";
 import { ProductPurchasePanel } from "@/features/products/components/ProductPurchasePanel";
 import { ReviewsList } from "@/features/products/components/ReviewsList";
 import { SimilarProducts } from "@/features/products/components/SimilarProducts";
+import { RelatedProductsFeed } from "@/features/products/components/RelatedProductsFeed";
+import { WishlistProvider } from "@/features/wishlist/WishlistContext";
 import { WriteReviewSection } from "@/features/products/components/WriteReviewSection";
 
 // Dynamic: the page renders TopNav -> useCart, which needs the per-request
@@ -244,7 +246,7 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
           )}
 
           {/* Delivery promise */}
-          <section className="mt-10 mb-12">
+          <section className="mt-10">
             <h2 className="font-display font-extrabold text-xl mb-3">Delivery</h2>
             <div className="bg-white border border-ink-200 rounded-lg p-6 text-sm text-ink-600">
               {p.free_delivery ? "Free delivery" : "Courier charges added at checkout"} ·{" "}
@@ -254,6 +256,13 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
                 : "Delivery ETA confirmed at checkout"}
             </div>
           </section>
+
+          {/* Related products, then the shopper's feed as they keep scrolling.
+              Last on the page because it does not end. */}
+          {/* Product cards carry the wishlist heart, which needs its provider. */}
+          <WishlistProvider isAuth={isAuth}>
+            <RelatedProductsFeed productId={p.id} exclude={(p.siblings ?? []).map(s => s.id)} />
+          </WishlistProvider>
         </div>
       </main>
       <StorefrontFooter />

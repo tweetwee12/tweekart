@@ -243,3 +243,48 @@ export function rankFeed(
   }
   return { ids: out, personalized: true };
 }
+
+const STOP = new Set(["the", "and", "for", "with", "pack", "set", "new", "of", "in", "to", "by", "cm", "ml", "pcs", "piece", "pieces"]);
+/** Most products shown as "related" before the list continues into the shopper's general feed. */
+const RELATED_MAX = 40;
+
+/**
+ * "You may also like" under a product page: products like `anchorId`, best
+ * first — same category 0.45, close price 0.20, shared name words 0.15, same
+ * brand 0.10, popularity 0.10 — then the rest of the catalogue in the
+ * shopper's own order (rankFeed), so the scroll never runs dry and never
+ * repeats. `exclude` is the product's own variation siblings.
+ */
+export function rankRelated(
+  items: RankItem[],
+  anchorId: string,
+  signals: Signals,
+  opts: { seed?: string; now?: number; exclude?: string[] } = {}
+): { ids: string[]; related: number } {
+  const anchor = items.find(p => p.id === anchorId);
+  const skip = new Set([anchorId, ...(opts.exclude ?? [])]);
+  const pool = items.filter(p => !skip.has(p.id));
+  const rest = rankFeed(pool, signals, opts).ids;
+  if (!anchor) return { ids: rest, related: 0 };
+
+  const words = tokens(anchor.text.replace(/\s+/g, " ")).filter(w => w.length >= 3 && !STOP.has(w));
+  const maxPop = Math.max(1e-9, ...pool.map(popularity));
+  const seed = opts.seed ?? "";
+  const scored = pool
+    .map(p => {
+      const sameCat = anchor.category_id != null && p.category_id === anchor.category_id ? 1 : 0;
+      const sameBrand = anchor.brand_id != null && p.brand_id === anchor.brand_id ? 1 : 0;
+      const priceS = anchor.price > 0 && p.price > 0 ? Math.exp(-(Math.log(p.price / anchor.price) ** 2) / (2 * 0.5 * 0.5)) : 0;
+      const textS = words.length ? words.filter(w => p.text.includes(w)).length / words.length : 0;
+      const s = 0.45 * sameCat + 0.2 * priceS + 0.15 * textS + 0.1 * sameBrand + 0.1 * (popularity(p) / maxPop) + 0.02 * jitter(seed, p.id);
+      // Only genuinely related products: same category, or clearly the same kind of thing by name.
+      return { id: p.id, s, related: sameCat === 1 || textS >= 0.34 };
+    })
+    .filter(x => x.related)
+    .sort((a, b) => b.s - a.s)
+    .slice(0, RELATED_MAX);
+
+  const head = scored.map(x => x.id);
+  const seen = new Set(head);
+  return { ids: [...head, ...rest.filter(id => !seen.has(id))], related: head.length };
+}

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { EMPTY_SIGNALS, coldStartOrder, rankFeed, type RankItem } from "@/lib/recommendations";
+import { EMPTY_SIGNALS, coldStartOrder, rankFeed, rankRelated, type RankItem } from "@/lib/recommendations";
 
 // Pure: the homepage feed ranking (lib/recommendations.ts, migration 092).
 
@@ -77,6 +77,19 @@ test("something already bought sinks below its neighbours", () => {
   const { ids } = rankFeed(catalog, signals, { seed: "s", now });
   const kurtas = ids.filter(id => id.startsWith("kurta-"));
   expect(kurtas.indexOf("kurta-4")).toBe(kurtas.length - 1);
+});
+
+test("related: same kind of product first, never itself or its variants, then everything else once", () => {
+  const { ids, related } = rankRelated(catalog, "kurta-3", EMPTY_SIGNALS, { seed: "s", now, exclude: ["kurta-4"] });
+  expect(ids).not.toContain("kurta-3");
+  expect(ids).not.toContain("kurta-4");
+  expect(related).toBe(8); // the other kurtas
+  expect(ids.slice(0, related).every(id => id.startsWith("kurta-"))).toBe(true);
+  // Closest price first: kurta-2 and kurta-5 (±₹20..40) before kurta-9 (+₹120).
+  expect(ids.indexOf("kurta-2")).toBeLessThan(ids.indexOf("kurta-9"));
+  // The scroll continues through the whole catalogue with no repeats.
+  expect(ids.length).toBe(catalog.length - 2);
+  expect(new Set(ids).size).toBe(ids.length);
 });
 
 test("no long runs of one category, and exploration slots appear", () => {

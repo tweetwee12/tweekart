@@ -4,7 +4,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getProductsByIds } from "@/features/products/queries";
 import { getCourierRates, pincodeServiceability, isEkartConfigured } from "@/lib/ekart";
 import { isValidPincode } from "@/lib/pincode";
-import { EMPTY_SIGNALS, rankFeed, type RankItem, type Signals } from "@/lib/recommendations";
+import { EMPTY_SIGNALS, rankFeed, rankRelated, type RankItem, type Signals } from "@/lib/recommendations";
 import type { Product } from "@/lib/types";
 
 /**
@@ -275,6 +275,42 @@ export type HomeFeed =
       pincode: string | null;
       unserviceable: boolean;
     };
+
+/**
+ * "You may also like" under a product page (lib/recommendations rankRelated):
+ * products like this one first, then the shopper's own feed, as one fixed id
+ * list the page scrolls through with feedPage. Relatedness is about the
+ * product, not the person, so it works with personalisation off — only the
+ * continuation after the related block then uses the standard order.
+ */
+export async function buildRelatedFeed(input: {
+  productId: string;
+  exclude: string[];
+  userId: string | null;
+  device: unknown;
+  pincode: string | null;
+  seed: string;
+  deviceOff: boolean;
+}): Promise<{ ids: string[]; related: number; items: Product[]; consumed: number; pincode: string | null }> {
+  const catalog = await getRankingCatalog();
+  let signals = input.deviceOff ? EMPTY_SIGNALS : deviceSignals(input.device, catalog.items);
+  let pincode = input.pincode && isValidPincode(input.pincode) ? input.pincode : null;
+  if (input.userId && !input.deviceOff) {
+    const acct = await accountSignals(input.userId);
+    signals = acct.enabled ? merge(signals, acct.signals) : EMPTY_SIGNALS;
+    pincode ??= acct.pincode && isValidPincode(acct.pincode) ? acct.pincode : null;
+  }
+  // Siblings arrive as ids (website) or slugs (app).
+  const idBySlug = new Map(catalog.items.map(p => [p.slug, p.id]));
+  const exclude = input.exclude.map(x => idBySlug.get(x) ?? x);
+  const { ids, related } = rankRelated(catalog.items, input.productId, signals, {
+    seed: input.seed.slice(0, 64),
+    exclude
+  });
+  const ranked = ids.slice(0, MAX_IDS);
+  const page = await feedPage(ranked, pincode);
+  return { ids: ranked, related, items: page.items, consumed: page.consumed, pincode };
+}
 
 export async function buildHomeFeed(input: {
   userId: string | null;
