@@ -246,7 +246,11 @@ function CheckoutInner() {
           if (verify.ok) {
             router.replace(`/orders/${order.id}/confirmation`);
           } else {
-            setServerError("Payment couldn't be verified. If money was deducted it'll be refunded in 5–7 days.");
+            setServerError(
+              verify.reason === "order_expired"
+                ? "This order expired before your payment reached us, so it wasn't placed. The payment is being refunded automatically — banks usually take 5–7 working days. Please place the order again."
+                : "Payment couldn't be verified. If money was deducted it'll be refunded in 5–7 days."
+            );
           }
         },
         onDismiss: () => setPending(false)

@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { notifyOrderPlaced, notifyPaymentFailed, notifyRefundCompleted } from "@/features/notifications/order-push";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { recoverUnappliedPayment } from "@/features/checkout/payment-recovery";
 
 // POST /api/payments/razorpay/webhook
 // Razorpay POSTs payment events here. We verify the X-Razorpay-Signature header
@@ -33,7 +34,7 @@ export async function POST(req: Request) {
   let event: {
     event?: string;
     payload?: {
-      payment?: { entity?: { id?: string; order_id?: string; notes?: Record<string, string> } };
+      payment?: { entity?: { id?: string; order_id?: string; amount?: number; notes?: Record<string, string> } };
       order?: { entity?: { id?: string; notes?: Record<string, string> } };
       refund?: { entity?: { id?: string; payment_id?: string; amount?: number } };
     };
@@ -103,5 +104,21 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, reason: error.message }, { status: 500 });
   }
   if (transitioned === true) notifyOrderPlaced(internalOrderId, "online");
+
+  // Captured, but the order was no longer waiting for it (expired, cancelled,
+  // or already paid by another payment): refund it rather than keep money for
+  // an order that never happened. Only on payment.captured — order.paid is the
+  // same money arriving as a second event.
+  if (transitioned !== true && kind === "payment.captured") {
+    const recovered = await recoverUnappliedPayment({
+      orderId: internalOrderId,
+      paymentId,
+      razorpayOrderId: rzpOrderId,
+      amountPaise: typeof payment?.amount === "number" ? payment.amount : null
+    });
+    // 5xx so Razorpay retries a refund that failed; the retry is idempotent.
+    if (!recovered.ok) return NextResponse.json({ ok: false, reason: "refund_failed" }, { status: 500 });
+    return NextResponse.json({ ok: true, transitioned: false, recovery: recovered.outcome });
+  }
   return NextResponse.json({ ok: true, transitioned: transitioned === true });
 }

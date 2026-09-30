@@ -43,5 +43,14 @@ export async function POST(req: Request) {
   const paid = await markOrderPaid(order.id, razorpayPaymentId, razorpayOrderId);
   // The webhook may have got there first; only the call that moved it notifies.
   if (paid.transitioned) notifyOrderPlaced(order.id, "online");
+  if (!paid.transitioned) {
+    // Either the webhook already applied this payment, or the order was no
+    // longer waiting for one (it expired while the customer was paying). The
+    // second must not be shown as a placed order; the webhook refunds it.
+    const { data: now } = await sb.from("orders").select("payment_status").eq("id", order.id).maybeSingle();
+    if ((now as { payment_status: string } | null)?.payment_status !== "paid") {
+      return NextResponse.json({ ok: false, reason: "order_expired" }, { status: 409 });
+    }
+  }
   return NextResponse.json({ ok: true });
 }

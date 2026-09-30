@@ -39,3 +39,24 @@ export async function createRazorpayOrder(opts: {
   if (!res.ok) throw new Error(`Razorpay order creation failed: ${res.status} ${await res.text()}`);
   return res.json();
 }
+
+/**
+ * Refund a captured payment. No `amountPaise` refunds whatever is left of it.
+ * A payment Razorpay says is already fully refunded counts as success: a
+ * webhook retry must not turn a refund that happened into an error.
+ */
+export async function refundPayment(
+  paymentId: string,
+  opts: { amountPaise?: number; notes?: Record<string, string> } = {}
+): Promise<{ ok: true; refundId: string | null; already: boolean } | { ok: false; message: string }> {
+  const res = await fetch(`${BASE}/payments/${encodeURIComponent(paymentId)}/refund`, {
+    method: "POST",
+    headers: { Authorization: authHeader(), "Content-Type": "application/json" },
+    body: JSON.stringify({ ...(opts.amountPaise ? { amount: opts.amountPaise } : {}), notes: opts.notes ?? {} })
+  });
+  const json = (await res.json().catch(() => null)) as { id?: string; error?: { description?: string } } | null;
+  if (res.ok) return { ok: true, refundId: json?.id ?? null, already: false };
+  const message = json?.error?.description ?? `Razorpay refund failed (${res.status})`;
+  if (/fully refunded/i.test(message)) return { ok: true, refundId: null, already: true };
+  return { ok: false, message };
+}
