@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAuthUserIdFromRequest } from "@/features/cart/server";
 import { buildHomeFeed } from "@/features/recommendations/server";
+import { productCard } from "@/features/sdui/screens";
 
 // POST /api/feed/home  { activity?, pincode?, seed?, off? }
 //
@@ -15,6 +16,7 @@ export async function POST(req: Request) {
     pincode?: unknown;
     seed?: unknown;
     off?: unknown;
+    format?: unknown;
   };
   const userId = await getAuthUserIdFromRequest(req);
   try {
@@ -25,7 +27,9 @@ export async function POST(req: Request) {
       seed: typeof body.seed === "string" ? body.seed : "",
       deviceOff: body.off === true
     });
-    return NextResponse.json({ ok: true, ...feed }, { headers: { "Cache-Control": "private, no-store" } });
+    // The app renders SDUI product cards; the website renders Product rows.
+    const out = body.format === "cards" && !feed.off ? { ...feed, items: feed.items.map(productCard) } : feed;
+    return NextResponse.json({ ok: true, ...out }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (e) {
     console.error("home_feed_failed", { error: e instanceof Error ? e.message : String(e) });
     return NextResponse.json({ ok: false, reason: "failed" }, { status: 500, headers: { "Cache-Control": "no-store" } });

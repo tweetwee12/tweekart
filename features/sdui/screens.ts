@@ -195,7 +195,15 @@ async function homeScreen(): Promise<SduiScreen> {
     if (items.length) {
       body.push(
         { type: "section_header", title: mode.title ?? "All products", size: 20, margin_top: 40 },
-        { type: "product_grid", items: items.map(productCard), total, next: nextPage({ sort }, 1, ALL_PRODUCTS_PAGE_SIZE, total) }
+        {
+          type: "product_grid",
+          items: items.map(productCard),
+          total,
+          next: nextPage({ sort }, 1, ALL_PRODUCTS_PAGE_SIZE, total),
+          // App builds that know it swap in this shopper's order from
+          // POST /api/v1/feed/home (092); older builds ignore it.
+          feed: "home"
+        }
       );
     }
   }

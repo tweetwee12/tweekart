@@ -85,7 +85,14 @@ type SduiNodeBody =
    * `next`: API path returning `{ items: ProductCard[], next: string | null }`
    * for infinite scroll; absent when everything is already here.
    */
-  | { type: "product_grid"; items: ProductCard[]; next?: string | null; total?: number }
+  | {
+      type: "product_grid";
+      items: ProductCard[];
+      next?: string | null;
+      total?: number;
+      /** "home": the homepage feed — the app may reorder it per shopper via POST feed/home (092). */
+      feed?: "home";
+    }
   | { type: "text"; text: string; style?: TextStyle; tone?: Tone; max_lines?: number }
   | { type: "image_gallery"; images: ImageRef[] }
   | { type: "price_block"; price: number; mrp: number; discount_pct: number | null; note?: string }
