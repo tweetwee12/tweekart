@@ -5,6 +5,8 @@ import { supabasePublic } from "@/lib/supabase/public";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import type { ListingFilters, Product, ProductSeller, ProductVariant, VariantGroupSibling } from "@/lib/types";
 import { MAX_VARIANT_GROUP_SIZE } from "@/lib/variant-group";
+import type { SizeChart } from "@/lib/size-chart";
+import type { ReturnPolicy } from "@/lib/return-policy";
 
 export const PAGE_SIZE = 24;
 
@@ -312,7 +314,7 @@ export async function getProductBySlug(slug: string): Promise<Product | null> {
   // `warranty_months` for the cover a buyer is promised (migration 058).
   const { data, error } = await sb
     .from("products")
-    .select(`${SELECT}, description, variant_group_id, variant_label, warranty_months, seller_id`)
+    .select(`${SELECT}, description, variant_group_id, variant_label, warranty_months, seller_id, size_chart, return_policy, return_window_days`)
     .eq("slug", slug)
     .maybeSingle();
   if (error) throw error;
@@ -323,6 +325,9 @@ export async function getProductBySlug(slug: string): Promise<Product | null> {
     variant_label: string | null;
     warranty_months: number | null;
     seller_id: string | null;
+    size_chart: SizeChart | null;
+    return_policy: ReturnPolicy;
+    return_window_days: number;
   };
   // Per spec: not approved + visible → 404. Out of stock is rendered, not 404.
   // B2B-only listings (b2c_available=false) are also 404 on the customer surface.
@@ -346,6 +351,9 @@ export async function getProductBySlug(slug: string): Promise<Product | null> {
     description: row.description,
     variant_label: row.variant_label,
     warranty_months: row.warranty_months,
+    size_chart: row.size_chart,
+    return_policy: row.return_policy,
+    return_window_days: row.return_window_days,
     seller,
     ...(variants.length > 0 ? { variants } : {}),
     ...(siblings.length > 0 ? { siblings } : {})

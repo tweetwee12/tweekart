@@ -7,6 +7,8 @@ import { getCategoryTaxonomy } from "@/features/categories/server";
 import { ProductForm } from "@/features/seller/components/ProductForm";
 import { toPackageNumber, type PackageSize } from "@/lib/shipping-package";
 import { toWarrantyMonths } from "@/lib/warranty";
+import type { SizeChart } from "@/lib/size-chart";
+import type { ReturnPolicy } from "@/lib/return-policy";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +31,7 @@ export default async function AgentEditReferredProductPage({
       approval_status, visible, cod_available,
       b2b_moq, b2b_available, b2c_available, sku, hsn_code,
       package_size, package_length_cm, package_width_cm, package_height_cm, package_weight_kg,
-      warranty_months,
+      warranty_months, size_chart, return_policy, return_window_days,
       rejection_reason, submitted_at, rejected_at,
       seller_id,
       category:categories(slug, name), brand:brands(slug, name)
@@ -59,6 +61,9 @@ export default async function AgentEditReferredProductPage({
     package_length_cm: number | string | null; package_width_cm: number | string | null;
     package_height_cm: number | string | null; package_weight_kg: number | string | null;
     warranty_months: number | null;
+    size_chart: SizeChart | null;
+    return_policy: ReturnPolicy;
+    return_window_days: number;
     category: { slug: string; name: string } | null;
     brand: { slug: string; name: string } | null;
   };
@@ -106,6 +111,9 @@ export default async function AgentEditReferredProductPage({
           package_height_cm: toPackageNumber(product.package_height_cm),
           package_weight_kg: toPackageNumber(product.package_weight_kg),
           warranty_months: toWarrantyMonths(product.warranty_months),
+          size_chart: product.size_chart,
+          return_policy: product.return_policy,
+          return_window_days: product.return_window_days,
           variants
         }}
         updateUrl={`/api/agent/sellers/${sellerId}/products/${product.id}`}

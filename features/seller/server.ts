@@ -12,6 +12,8 @@ import { LOW_STOCK_THRESHOLD, SELLER_PAGE_SIZE, validateTierLadder, listingStatu
 import { sortTiers } from "@/features/b2b/pricing";
 import { MAX_VARIANT_GROUP_SIZE } from "@/lib/variant-group";
 import { SELLER_AGREEMENT_VERSION } from "@/lib/policies";
+import type { SizeChart } from "@/lib/size-chart";
+import { DEFAULT_RETURN_POLICY, DEFAULT_RETURN_WINDOW_DAYS, type ReturnPolicy } from "@/lib/return-policy";
 import { PACKAGE_MISSING_FILTER, toPackageNumber, type PackageSize } from "@/lib/shipping-package";
 import { toWarrantyMonths } from "@/lib/warranty";
 import { isValidPincode } from "@/lib/pincode";
@@ -280,7 +282,7 @@ export async function getVariationSource(
       id, name, description, condition, hsn_code, images, videos, specs, price, mrp, stock,
       b2b_available, b2b_moq, variant_group_id, variant_label,
       package_size, package_length_cm, package_width_cm, package_height_cm, package_weight_kg,
-      warranty_months,
+      warranty_months, size_chart, return_policy, return_window_days,
       brand:brands(slug), category:categories(slug)
     `)
     .eq("seller_id", sellerId)
@@ -303,6 +305,7 @@ export async function getVariationSource(
     package_length_cm: number | string | null; package_width_cm: number | string | null;
     package_height_cm: number | string | null; package_weight_kg: number | string | null;
     warranty_months: number | null;
+    size_chart: SizeChart | null; return_policy: ReturnPolicy; return_window_days: number;
     variant_group_id: string | null; variant_label: string | null;
     brand: { slug: string } | null; category: { slug: string } | null;
   };
@@ -338,6 +341,10 @@ export async function getVariationSource(
     // survive as null (see toWarrantyMonths): a source listing that never
     // stated a warranty must reopen the form unanswered, not at "No warranty".
     warranty_months: toWarrantyMonths(row.warranty_months),
+    // A new size or colour of the same garment keeps its chart and terms.
+    size_chart: row.size_chart,
+    return_policy: row.return_policy,
+    return_window_days: row.return_window_days,
     variant_group_id: row.variant_group_id,
     variant_label: row.variant_label,
     group_size: groupSize,
@@ -451,6 +458,9 @@ export async function createSellerProduct(sellerId: string, draft: ProductDraft)
       // for one — the form sends null rather than omitting the field, so a
       // listing moved out of electronics stops claiming a warranty.
       warranty_months: draft.warranty_months ?? null,
+      size_chart: draft.size_chart ?? null,
+      return_policy: draft.return_policy ?? DEFAULT_RETURN_POLICY,
+      return_window_days: draft.return_window_days ?? DEFAULT_RETURN_WINDOW_DAYS,
       b2b_moq: isB2B ? draft.b2b_moq ?? null : null,
       b2b_available: isB2B,
       b2c_available: !isB2B,
@@ -502,6 +512,9 @@ export async function resubmitSellerProduct(sellerId: string, id: string, draft:
       // for one — the form sends null rather than omitting the field, so a
       // listing moved out of electronics stops claiming a warranty.
       warranty_months: draft.warranty_months ?? null,
+      size_chart: draft.size_chart ?? null,
+      return_policy: draft.return_policy ?? DEFAULT_RETURN_POLICY,
+      return_window_days: draft.return_window_days ?? DEFAULT_RETURN_WINDOW_DAYS,
       b2b_moq: isB2B ? draft.b2b_moq ?? null : null,
       b2b_available: isB2B,
       b2c_available: !isB2B,

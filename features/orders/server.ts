@@ -1,6 +1,7 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
 import { RETURN_WINDOW_DAYS } from "@/lib/policies";
+import { isReturnPolicy } from "@/lib/return-policy";
 import { COMPANY } from "@/lib/company";
 import { trackingUrl } from "@/lib/shipment-tracking";
 import { buildJourney, type ParcelJourney } from "@/lib/order-journey";
@@ -194,6 +195,8 @@ export type UserOrderDetail = {
   can_cancel: boolean;
   return_status: "eligible" | "window_closed" | "already_requested" | "not_delivered";
   return_deadline_iso: string | null;
+  /** Every item is non-returnable: a return is only for damaged, defective or wrong items (093). */
+  return_damage_only: boolean;
 };
 
 export type UserOrderParcel = {
@@ -324,10 +327,11 @@ export async function getUserOrderDetail(
   // matches the admin reviewer UX which expects one request to decide.
   let return_status: UserOrderDetail["return_status"];
   let return_deadline_iso: string | null = null;
+  const terms = await orderReturnTerms(orderId);
   if (row.status !== "delivered" || !row.delivered_at) {
     return_status = "not_delivered";
   } else {
-    const deadline = new Date(row.delivered_at).getTime() + RETURN_WINDOW_DAYS * 86400 * 1000;
+    const deadline = new Date(row.delivered_at).getTime() + terms.windowDays * 86400 * 1000;
     return_deadline_iso = new Date(deadline).toISOString();
     if (Date.now() > deadline) {
       return_status = "window_closed";
@@ -364,7 +368,8 @@ export async function getUserOrderDetail(
     parcels,
     can_cancel,
     return_status,
-    return_deadline_iso
+    return_deadline_iso,
+    return_damage_only: terms.damageOnly
   };
 }
 
@@ -404,7 +409,8 @@ export async function requestReturn(
   if (order.status !== "delivered" || !order.delivered_at) {
     return { ok: false, reason: "not_delivered" };
   }
-  const deadline = new Date(order.delivered_at).getTime() + RETURN_WINDOW_DAYS * 86400 * 1000;
+  const { windowDays } = await orderReturnTerms(orderId);
+  const deadline = new Date(order.delivered_at).getTime() + windowDays * 86400 * 1000;
   if (Date.now() > deadline) return { ok: false, reason: "window_closed" };
 
   const { data: existing } = await sb
@@ -427,4 +433,28 @@ export async function requestReturn(
     .single();
   if (error || !inserted) return { ok: false, reason: error?.message ?? "insert_failed" };
   return { ok: true, return_id: inserted.id };
+}
+
+/**
+ * An order's return terms, from its listings' own (migration 093). Returns are
+ * requested per order, so the window is the longest one among its returnable
+ * or replacement-only items. An order of only non-returnable items still gets
+ * the platform window, but only for items that arrived damaged, defective or
+ * wrong — which every listing's terms promise. Read from the listings as they
+ * are now: order lines do not snapshot the terms.
+ */
+async function orderReturnTerms(orderId: string): Promise<{ windowDays: number; damageOnly: boolean }> {
+  const sb = await supabaseServer();
+  const { data: lines } = await sb.from("order_items").select("product_id").eq("order_id", orderId);
+  const ids = [...new Set(((lines ?? []) as Array<{ product_id: string | null }>).map(l => l.product_id).filter(Boolean))] as string[];
+  if (ids.length === 0) return { windowDays: RETURN_WINDOW_DAYS, damageOnly: false };
+  const { data: products } = await sb.from("products").select("return_policy, return_window_days").in("id", ids);
+  const rows = (products ?? []) as Array<{ return_policy: string | null; return_window_days: number | null }>;
+  // A listing since deleted keeps the platform default.
+  const windows = rows
+    .filter(r => !isReturnPolicy(r.return_policy) || r.return_policy !== "non_returnable")
+    .map(r => r.return_window_days ?? RETURN_WINDOW_DAYS);
+  if (rows.length < ids.length) windows.push(RETURN_WINDOW_DAYS);
+  if (windows.length === 0) return { windowDays: RETURN_WINDOW_DAYS, damageOnly: true };
+  return { windowDays: Math.max(...windows), damageOnly: false };
 }

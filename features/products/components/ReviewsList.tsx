@@ -33,7 +33,11 @@ export async function ReviewsList({ productId }: { productId: string }) {
               </span>
             </div>
           </header>
-          {r.body && <p className="text-[14px] text-ink-700 mt-2 leading-relaxed whitespace-pre-line">{r.body}</p>}
+          {r.body?.trim() ? (
+            <p className="text-[14px] text-ink-700 mt-2 leading-relaxed whitespace-pre-line">{r.body}</p>
+          ) : (
+            !r.title && <p className="text-[12px] text-ink-500 mt-1.5">Rating only — no written review.</p>
+          )}
         </li>
       ))}
     </ul>

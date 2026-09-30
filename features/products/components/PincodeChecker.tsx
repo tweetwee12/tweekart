@@ -1,14 +1,18 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { MapPin, Loader2 } from "lucide-react";
+import { rupees } from "@/lib/format";
 
-// The API also quotes delivery charges and COD; the product page shows only
-// whether the item can be delivered — payment options come at checkout.
+// The API also quotes delivery charges and COD, shown under the ETA once a
+// pincode is set (the per-seller parcel split still comes at checkout).
 type Result = {
   serviceable: boolean;
   pincode: string;
   eta_days: number | null;
   in_stock?: boolean;
+  cod_available?: boolean;
+  delivery_fee?: number;
+  delivery_fee_cod?: number;
   reason?:
     | "invalid_pincode"
     | "not_configured"
@@ -125,6 +129,18 @@ export function PincodeChecker({ productSlug }: { productSlug?: string }) {
                 ? `Delivery in ${result!.eta_days} day${result!.eta_days === 1 ? "" : "s"}`
                 : "Delivery available"}
             </span>
+            {/* What delivery costs to this pincode, and whether COD is on —
+                known here, so said here rather than at checkout. */}
+            {typeof result!.delivery_fee === "number" && (
+              <span className="basis-full pl-6 text-ink-600">
+                {result!.delivery_fee === 0 ? "Free delivery" : `Delivery ${rupees(result!.delivery_fee)}`}
+                {result!.cod_available === false
+                  ? " · Prepaid only (no cash on delivery)"
+                  : typeof result!.delivery_fee_cod === "number" && result!.delivery_fee_cod !== result!.delivery_fee
+                    ? ` · Cash on delivery available (${rupees(result!.delivery_fee_cod)} delivery)`
+                    : " · Cash on delivery available"}
+              </span>
+            )}
           </>
         ) : (
           <form onSubmit={onSubmit} className="flex items-center gap-2 flex-1">

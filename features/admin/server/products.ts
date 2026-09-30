@@ -3,6 +3,8 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { resolveOrCreateBrand, resolveBrandIdBySlug, generateProductCode, saveProductVariants } from "../reference-data";
 import { generateNextSellerCode } from "./sellers";
 import { PACKAGE_MISSING_FILTER } from "@/lib/shipping-package";
+import type { SizeChart } from "@/lib/size-chart";
+import type { ReturnPolicy } from "@/lib/return-policy";
 
 // ----------- Products ----------------------------------------------------
 
@@ -156,6 +158,10 @@ export async function updateAdminProduct(
     package_weight_kg?: number | null;
     // Warranty in months (migration 058) — see lib/warranty.ts.
     warranty_months?: number | null;
+    // Size chart and return terms (migration 093).
+    size_chart?: SizeChart | null;
+    return_policy?: ReturnPolicy;
+    return_window_days?: number;
     variants?: Array<{ attributes: Record<string, string>; sku?: string | null; price?: number | null; mrp?: number | null; stock: number; images: string[] }> | null;
   },
   flags: { cod_available?: boolean; visible?: boolean } = {},
@@ -196,6 +202,10 @@ export async function updateAdminProduct(
     // for one — the form sends null rather than omitting the field, so a
     // listing moved out of electronics stops claiming a warranty.
     warranty_months: draft.warranty_months ?? null,
+    // Only when the form sent them, so an older client cannot wipe a chart.
+    ...(draft.size_chart !== undefined ? { size_chart: draft.size_chart } : {}),
+    ...(draft.return_policy !== undefined ? { return_policy: draft.return_policy } : {}),
+    ...(draft.return_window_days !== undefined ? { return_window_days: draft.return_window_days } : {}),
     b2b_moq: isB2B ? draft.b2b_moq ?? null : null,
     b2b_available: isB2B,
     b2c_available: !isB2B
@@ -278,6 +288,10 @@ export async function createAdminProduct(
     package_weight_kg?: number | null;
     // Warranty in months (migration 058) — see lib/warranty.ts.
     warranty_months?: number | null;
+    // Size chart and return terms (migration 093).
+    size_chart?: SizeChart | null;
+    return_policy?: ReturnPolicy;
+    return_window_days?: number;
     variants?: Array<{ attributes: Record<string, string>; sku?: string | null; price?: number | null; mrp?: number | null; stock: number; images: string[] }> | null;
   }
 ): Promise<{ id: string }> {
@@ -323,6 +337,10 @@ export async function createAdminProduct(
       // for one — the form sends null rather than omitting the field, so a
       // listing moved out of electronics stops claiming a warranty.
       warranty_months: draft.warranty_months ?? null,
+    // Only when the form sent them, so an older client cannot wipe a chart.
+    ...(draft.size_chart !== undefined ? { size_chart: draft.size_chart } : {}),
+    ...(draft.return_policy !== undefined ? { return_policy: draft.return_policy } : {}),
+    ...(draft.return_window_days !== undefined ? { return_window_days: draft.return_window_days } : {}),
       b2b_moq: isB2B ? draft.b2b_moq ?? null : null,
       b2b_available: isB2B,
       b2c_available: !isB2B,

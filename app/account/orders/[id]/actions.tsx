@@ -10,12 +10,15 @@ export function OrderActions({
   orderId,
   canCancel,
   returnStatus,
-  returnDeadline
+  returnDeadline,
+  returnDamageOnly = false
 }: {
   orderId: string;
   canCancel: boolean;
   returnStatus: ReturnStatus;
   returnDeadline: string | null;
+  /** Only non-returnable items: a return is for damaged, defective or wrong items only. */
+  returnDamageOnly?: boolean;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -60,6 +63,11 @@ export function OrderActions({
           Request return
           {returnDeadline && <span className="text-[11px] font-semibold text-ink-500">by {returnDeadline}</span>}
         </Link>
+      )}
+      {returnStatus === "eligible" && returnDamageOnly && (
+        <p className="basis-full text-[12px] text-ink-500">
+          These items aren&apos;t returnable, except if they arrived damaged, defective or different from what you ordered.
+        </p>
       )}
 
       {returnStatus === "already_requested" && (

@@ -6,6 +6,8 @@ import { getCategoryTaxonomy } from "@/features/categories/server";
 import { ProductForm } from "@/features/seller/components/ProductForm";
 import { toPackageNumber, type PackageSize } from "@/lib/shipping-package";
 import { toWarrantyMonths } from "@/lib/warranty";
+import type { SizeChart } from "@/lib/size-chart";
+import type { ReturnPolicy } from "@/lib/return-policy";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +24,7 @@ export default async function EditSellerProductPage({ params }: { params: Promis
       approval_status, visible, rejection_reason, submitted_at, rejected_at,
       b2b_moq, b2b_available, b2c_available, sku, hsn_code,
       package_size, package_length_cm, package_width_cm, package_height_cm, package_weight_kg,
-      warranty_months, variant_group_id, variant_label,
+      warranty_months, size_chart, return_policy, return_window_days, variant_group_id, variant_label,
       category:categories(slug, name), brand:brands(slug, name)
     `)
     .eq("id", id)
@@ -56,6 +58,9 @@ export default async function EditSellerProductPage({ params }: { params: Promis
     package_height_cm: number | string | null;
     package_weight_kg: number | string | null;
     warranty_months: number | null;
+    size_chart: SizeChart | null;
+    return_policy: ReturnPolicy;
+    return_window_days: number;
     category: { slug: string; name: string } | null;
     brand: { slug: string; name: string } | null;
   };
@@ -97,6 +102,9 @@ export default async function EditSellerProductPage({ params }: { params: Promis
           package_height_cm: toPackageNumber(product.package_height_cm),
           package_weight_kg: toPackageNumber(product.package_weight_kg),
           warranty_months: toWarrantyMonths(product.warranty_months),
+          size_chart: product.size_chart,
+          return_policy: product.return_policy,
+          return_window_days: product.return_window_days,
           variants,
           // Passing these turns on the "This variation" field, so a seller can
           // fix a mistyped variation name (migration 051). The admin and agent

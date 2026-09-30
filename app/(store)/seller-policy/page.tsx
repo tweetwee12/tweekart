@@ -18,7 +18,7 @@ const AT_A_GLANCE: { term: string; value: string }[] = [
   { term: "Commission", value: "Set per category, 12% standard" },
   { term: "Commission is fixed", value: "At the moment the order is placed" },
   { term: "Payout released", value: "7 days after delivery, if no return is open" },
-  { term: "Buyer return window", value: "7 days from delivery" },
+  { term: "Buyer return window", value: "Set per listing — 7 to 30 days from delivery (7 by default)" },
   { term: "Pricing", value: "GST-inclusive — the listed price is what the buyer pays" },
   { term: "Channels", value: "B2C, B2B, or both — per listing" },
   { term: "Settlement", value: "Bank transfer to your registered account, with UTR" }
@@ -212,16 +212,17 @@ export default function SellerPolicyPage() {
 
       <Section id="returns" title="11. Returns, replacements, and refunds">
         <p>
-          Buyers can raise a return within <span className="font-semibold text-ink-900">7 days</span> of
-          delivery under our{" "}
+          Buyers can raise a return within the window you set on the listing{" "}
+          (<span className="font-semibold text-ink-900">7 days</span> by default, up to 30) of delivery under our{" "}
           <Link href="/returns" className="text-orange-600 hover:underline">returns policy</Link>. You
           agree to honour that policy on every order, and to accept the returned item back at your
           pickup address.
         </p>
         <List
           items={[
-            "Where the item was defective, damaged in transit, wrongly described, or the wrong item was sent, the return and refund cost is yours.",
-            "Where the buyer simply changed their mind, the cost is allocated as set out in the returns policy.",
+            "Return shipping is yours on every return, whatever the reason — the buyer never pays the return courier.",
+            "Where the item was defective, damaged in transit, wrongly described, or the wrong item was sent, the refund cost is yours as well.",
+            "You choose each listing's return terms (returnable, replacement only, or not returnable, and the window) when you list it. Items that arrive damaged, defective or wrong can always be returned.",
             "Inspect returns promptly and raise a dispute within 48 hours of receipt if the item comes back used, incomplete, or substituted.",
             "If an item was already paid out and is later refunded, the amount is recovered from your next settlement.",
             "Manufacturer warranty on what you sell remains your obligation, or the brand's, for the period stated on the listing."

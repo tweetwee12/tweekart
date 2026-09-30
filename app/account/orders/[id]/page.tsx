@@ -92,6 +92,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           canCancel={order.can_cancel}
           returnStatus={order.return_status}
           returnDeadline={returnDeadline}
+          returnDamageOnly={order.return_damage_only}
         />
       </header>
 

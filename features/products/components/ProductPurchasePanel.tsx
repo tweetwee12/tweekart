@@ -2,7 +2,8 @@
 import { useState, type ReactNode } from "react";
 import { BadgeCheck, CalendarCheck, ShieldCheck, RotateCcw, Truck } from "lucide-react";
 import type { Product, ProductVariant } from "@/lib/types";
-import { RETURN_WINDOW_DAYS } from "@/lib/policies";
+import { DEFAULT_RETURN_POLICY, DEFAULT_RETURN_WINDOW_DAYS, returnBadge } from "@/lib/return-policy";
+import { SizeChartButton } from "./SizeChartButton";
 import { formatWarranty } from "@/lib/warranty";
 import { rupees, savings } from "@/lib/format";
 import { ProductGallery } from "./ProductGallery";
@@ -67,12 +68,20 @@ export function ProductPurchasePanel({
           {p.name}
         </h1>
         <div className="flex items-center gap-2 mb-3.5">
-          <span className="bg-success-50 text-success-700 px-2 py-0.5 rounded-sm text-xs font-bold inline-flex items-center gap-1">
-            ★ {p.rating_avg.toFixed(1)}
-          </span>
-          <span className="text-[13px] text-ink-500">
-            {p.rating_count.toLocaleString("en-IN")} ratings · {p.review_count.toLocaleString("en-IN")} reviews
-          </span>
+          {p.rating_count > 0 ? (
+            <>
+              <span className="bg-success-50 text-success-700 px-2 py-0.5 rounded-sm text-xs font-bold inline-flex items-center gap-1">
+                ★ {p.rating_avg.toFixed(1)}
+              </span>
+              <a href="#reviews" className="text-[13px] text-ink-500 hover:text-ink-800">
+                {p.rating_count.toLocaleString("en-IN")} rating{p.rating_count === 1 ? "" : "s"} ·{" "}
+                {p.review_count.toLocaleString("en-IN")} review{p.review_count === 1 ? "" : "s"}
+              </a>
+            </>
+          ) : (
+            // A ★ 0.0 badge reads as "rated zero stars" — say what it means.
+            <a href="#reviews" className="text-[13px] text-ink-500 hover:text-ink-800">No reviews yet</a>
+          )}
         </div>
 
         <div className="bg-white border border-ink-200 rounded-lg p-5 mb-4">
@@ -96,6 +105,11 @@ export function ProductPurchasePanel({
           {hasVariants && (
             <div className="mt-4">
               <VariantPicker variants={p.variants!} selected={selected!} onSelect={setSelected} basePrice={p.price} />
+            </div>
+          )}
+          {p.size_chart && (
+            <div className="mt-3">
+              <SizeChartButton chart={p.size_chart} selectedSize={selected?.attributes?.Size ?? selected?.attributes?.size ?? null} />
             </div>
           )}
 
@@ -124,7 +138,7 @@ export function ProductPurchasePanel({
           {[
             ...(warranty ? [{ Icon: CalendarCheck, t: warranty }] : []),
             { Icon: ShieldCheck, t: "Buyer protection" },
-            { Icon: RotateCcw, t: `${RETURN_WINDOW_DAYS}-day replace` },
+            { Icon: RotateCcw, t: returnBadge(p.return_policy ?? DEFAULT_RETURN_POLICY, p.return_window_days ?? DEFAULT_RETURN_WINDOW_DAYS) },
             // Free only where the seller pays for it; otherwise the courier's
             // rate is added at checkout (migration 067).
             { Icon: Truck, t: p.free_delivery ? "Free delivery" : "Tracked delivery" }

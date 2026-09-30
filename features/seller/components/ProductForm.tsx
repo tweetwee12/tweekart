@@ -16,6 +16,16 @@ import { HsnCodeField } from "@/components/HsnCodeField";
 import type { MainCategory } from "@/features/categories/taxonomy";
 import { categoryTakesWarranty, ELECTRONICS_PARENT_SLUG } from "@/features/categories/taxonomy";
 import { WARRANTY_MONTH_OPTIONS, warrantyDuration } from "@/lib/warranty";
+import type { SizeChart } from "@/lib/size-chart";
+import {
+  DEFAULT_RETURN_POLICY,
+  DEFAULT_RETURN_WINDOW_DAYS,
+  RETURN_POLICIES,
+  RETURN_POLICY_LABEL,
+  RETURN_WINDOW_OPTIONS,
+  type ReturnPolicy
+} from "@/lib/return-policy";
+import { SizeChartEditor } from "./SizeChartEditor";
 import { buildCategoryGroups, parentGroupOf, type CategoryOption } from "@/features/categories/select-tree";
 import {
   MAX_PRODUCT_IMAGES,
@@ -81,6 +91,11 @@ type Props = {
     // categories, simply has none — which reopens as an unanswered select for
     // electronics and appliances, and no field at all for everything else.
     warranty_months: number | null;
+    // Size chart and return terms (migration 093). Optional so a surface that
+    // does not load them still compiles; every edit page passes them.
+    size_chart?: SizeChart | null;
+    return_policy?: ReturnPolicy;
+    return_window_days?: number;
     /**
      * The listing's saved variants (sizes, colours), loaded with
      * `getProductVariantDrafts`. Saving replaces the whole variant set, so a
@@ -193,7 +208,11 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
     // covered for exactly as long as the 128 GB one — and still editable. "" is
     // "not answered yet", which is what an electronics listing created before
     // the migration reopens as; 0 is the deliberate "No warranty".
-    warranty_months: existing?.warranty_months ?? variation?.warranty_months ?? ("" as number | "")
+    warranty_months: existing?.warranty_months ?? variation?.warranty_months ?? ("" as number | ""),
+    // Migration 093. A variation starts from the source's chart and terms.
+    size_chart: (existing?.size_chart ?? variation?.size_chart ?? null) as SizeChart | null,
+    return_policy: (existing?.return_policy ?? variation?.return_policy ?? DEFAULT_RETURN_POLICY) as ReturnPolicy,
+    return_window_days: existing?.return_window_days ?? variation?.return_window_days ?? DEFAULT_RETURN_WINDOW_DAYS
   });
   // Variation labels (migration 051). `variantLabel` names the listing being
   // created. `sourceLabel` names the ORIGINAL, and is only collected on the
@@ -540,6 +559,11 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
       // Null for every category that isn't asked, so a listing moved out of
       // electronics into Home & Furniture stops claiming a warranty.
       warranty_months: takesWarranty && draft.warranty_months !== "" ? Number(draft.warranty_months) : null,
+      // Only clothing and footwear carry a chart; moving the listing out of
+      // them drops it rather than leaving a stale table behind.
+      size_chart: apparelGroup ? draft.size_chart : null,
+      return_policy: draft.return_policy,
+      return_window_days: draft.return_policy === "non_returnable" ? 0 : draft.return_window_days,
       variants: hasVariants ? variants : null,
       variant_of: variation?.id ?? null,
       // Sent when creating a variation OR when editing a listing already in a
@@ -845,6 +869,57 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
             </select>
           </Field>
         )}
+        {/* Size chart (migration 093) — clothing and footwear, the way Meesho
+            asks for it: garment measurements per size. */}
+        {apparelGroup && (
+          <Field
+            label="Size chart"
+            error={errors.size_chart}
+            span={2}
+            name="size_chart"
+            hint="Strongly recommended — buyers who can check measurements return far less. Shown on the product page in inches and cm."
+          >
+            <SizeChartEditor
+              value={draft.size_chart}
+              onChange={next => set("size_chart", next)}
+              sizes={sizeValues}
+              error={errors.size_chart}
+            />
+          </Field>
+        )}
+        {/* Return terms (migration 093) — every listing. */}
+        <Field
+          label="Returns"
+          error={errors.return_policy ?? errors.return_window_days}
+          span={2}
+          required
+          name="return_policy"
+          hint="Shown on the product page before the buyer pays. Return shipping is always paid by you, the seller. Items that arrive damaged, defective or wrong can always be returned."
+        >
+          <div className="flex flex-wrap gap-2">
+            <select
+              value={draft.return_policy}
+              onChange={e => set("return_policy", e.target.value as ReturnPolicy)}
+              className={input(!!errors.return_policy)}
+            >
+              {RETURN_POLICIES.map(p => (
+                <option key={p} value={p}>{RETURN_POLICY_LABEL[p]}</option>
+              ))}
+            </select>
+            {draft.return_policy !== "non_returnable" && (
+              <select
+                value={draft.return_window_days}
+                onChange={e => set("return_window_days", Number(e.target.value))}
+                className={input(!!errors.return_window_days)}
+                aria-label="Return window"
+              >
+                {RETURN_WINDOW_OPTIONS.map(d => (
+                  <option key={d} value={d}>Within {d} days of delivery</option>
+                ))}
+              </select>
+            )}
+          </div>
+        </Field>
       </Section>
 
       <Section
@@ -1617,6 +1692,9 @@ const FIELD_LABELS: Record<string, string> = {
   brand_slug: "Brand",
   condition: "Condition",
   warranty_months: "Warranty",
+  size_chart: "Size chart",
+  return_policy: "Returns",
+  return_window_days: "Return window",
   channel: "Who you are selling to",
   base_price: "MRP",
   discount_price: "Selling price",

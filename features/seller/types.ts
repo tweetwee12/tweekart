@@ -9,6 +9,8 @@ import {
   type PackageSize
 } from "@/lib/shipping-package";
 import { isWarrantyMonths, MAX_WARRANTY_MONTHS } from "@/lib/warranty";
+import { parseSizeChart, type SizeChart } from "@/lib/size-chart";
+import { DEFAULT_RETURN_POLICY, DEFAULT_RETURN_WINDOW_DAYS, isReturnPolicy, RETURN_WINDOW_OPTIONS, type ReturnPolicy } from "@/lib/return-policy";
 
 export type SellerApprovalStatus = "pending" | "approved" | "rejected";
 
@@ -446,6 +448,12 @@ export type ProductDraft = {
   // for, because only it knows the chosen category's PARENT; this validator
   // sees a sub-category slug and can only check the range.
   warranty_months?: number | null;
+  // Migration 093. The size chart is offered for clothing and footwear (the
+  // form decides); return terms are asked of every listing, defaulting to
+  // the platform rule — returnable within 7 days.
+  size_chart?: SizeChart | null;
+  return_policy?: ReturnPolicy;
+  return_window_days?: number;
   // Present only for a category with configured attributes (migration 046).
   // When set, `stock`/`images` above are the DERIVED totals (sum of variant
   // stock, union of variant images) — computed by the form before submit —
@@ -505,6 +513,10 @@ export type VariationSource = {
    * categories, in which case the form asks (or doesn't) from scratch.
    */
   warranty_months: number | null;
+  /** Size chart and return terms (093), carried over like the warranty. */
+  size_chart: SizeChart | null;
+  return_policy: ReturnPolicy;
+  return_window_days: number;
   /** Null until this listing gains its first sibling. */
   variant_group_id: string | null;
   /** The source's own variation label; null means the form must ask for it. */
@@ -605,6 +617,17 @@ export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; valu
     errors.warranty_months = `Pick a warranty of up to ${MAX_WARRANTY_MONTHS} months`;
   }
 
+  const sizeChart = parseSizeChart(d.size_chart ?? null);
+  if (!sizeChart.ok) errors.size_chart = sizeChart.error;
+  if (d.return_policy != null && !isReturnPolicy(d.return_policy)) errors.return_policy = "Pick a return option";
+  if (
+    d.return_window_days != null &&
+    d.return_policy !== "non_returnable" &&
+    !(RETURN_WINDOW_OPTIONS as readonly number[]).includes(d.return_window_days)
+  ) {
+    errors.return_window_days = `Pick ${RETURN_WINDOW_OPTIONS.join(", ")} days`;
+  }
+
   // A variation must say what makes it different, or the storefront thumbnail
   // has no label and the group reads as five identical products. Only
   // required when this draft is actually joining a family — a standalone
@@ -688,6 +711,9 @@ export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; valu
       // months within range. Kept nullable: a listing outside the warranty
       // categories never states one.
       warranty_months: d.warranty_months ?? null,
+      size_chart: sizeChart.ok ? sizeChart.value : null,
+      return_policy: d.return_policy ?? DEFAULT_RETURN_POLICY,
+      return_window_days: d.return_policy === "non_returnable" ? 0 : d.return_window_days ?? DEFAULT_RETURN_WINDOW_DAYS,
       variants: Array.isArray(d.variants) && d.variants.length > 0 ? d.variants : null,
       variant_of: d.variant_of?.trim() || null,
       // Passed through whenever supplied, not gated on variant_of: on update

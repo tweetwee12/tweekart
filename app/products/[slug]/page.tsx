@@ -12,6 +12,7 @@ import { getAuthUserId } from "@/features/cart/server";
 import { getProductBySlug } from "@/features/products/queries";
 import { B2BPriceStrip } from "@/features/products/components/B2BPriceStrip";
 import { ProductPurchasePanel } from "@/features/products/components/ProductPurchasePanel";
+import { DEFAULT_RETURN_POLICY, DEFAULT_RETURN_WINDOW_DAYS, returnBadge, returnSummary } from "@/lib/return-policy";
 import { ReviewsList } from "@/features/products/components/ReviewsList";
 import { SimilarProducts } from "@/features/products/components/SimilarProducts";
 import { RelatedProductsFeed } from "@/features/products/components/RelatedProductsFeed";
@@ -206,7 +207,7 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
           )}
 
           {/* Reviews */}
-          <section className="mt-10 space-y-4">
+          <section id="reviews" className="mt-10 space-y-4 scroll-mt-24">
             <h2 className="font-display font-extrabold text-xl">Reviews</h2>
             <WriteReviewSection productId={p.id} productSlug={p.slug} />
             <ReviewsList productId={p.id} />
@@ -244,6 +245,30 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
               </div>
             </section>
           )}
+
+          {/* Returns (migration 093) — the listing's own terms, and who pays
+              the return courier, stated before the buyer pays. */}
+          <section className="mt-10">
+            <h2 className="font-display font-extrabold text-xl mb-3">Returns</h2>
+            <div className="bg-white border border-ink-200 rounded-lg p-6 text-sm text-ink-600 space-y-2">
+              <p className="font-semibold text-ink-900">
+                {returnBadge(p.return_policy ?? DEFAULT_RETURN_POLICY, p.return_window_days ?? DEFAULT_RETURN_WINDOW_DAYS)}
+              </p>
+              <p>{returnSummary(p.return_policy ?? DEFAULT_RETURN_POLICY, p.return_window_days ?? DEFAULT_RETURN_WINDOW_DAYS)}</p>
+              {p.return_policy !== "non_returnable" && (
+                <p>
+                  The item must be unused, with its tags, accessories and original packaging. Start from your order
+                  page; we arrange the pickup.
+                </p>
+              )}
+              <p>Return pickup is free — the courier is paid by the seller, never by you.</p>
+              <p>
+                <Link href="/returns" className="font-semibold text-orange-600 hover:text-orange-700">
+                  Full returns &amp; refunds policy
+                </Link>
+              </p>
+            </div>
+          </section>
 
           {/* Delivery promise */}
           <section className="mt-10">

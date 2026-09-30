@@ -16,9 +16,12 @@ export default function ReturnsPage() {
     >
       <Section id="window" title="Return window">
         <p>
-          Most items can be returned within <span className="font-semibold text-ink-900">7 days</span> of
-          delivery. Some categories — such as opened software or hygiene-sensitive accessories — may be
-          non-returnable; this is noted on the product page before you buy.
+          Every product page shows that item&apos;s own terms before you buy:{" "}
+          <span className="font-semibold text-ink-900">returnable</span> (refund or replacement),{" "}
+          <span className="font-semibold text-ink-900">replacement only</span>, or{" "}
+          <span className="font-semibold text-ink-900">not returnable</span>, and the window — usually 7 days
+          from delivery, up to 30 for some items. An item that arrives damaged, defective or different from what
+          you ordered can always be returned, whatever its terms.
         </p>
       </Section>
 
@@ -28,7 +31,7 @@ export default function ReturnsPage() {
             "The item is unused and in its original condition.",
             "All original accessories, manuals, and packaging are included.",
             "The invoice or order ID is available for verification.",
-            "For refurbished items, the certification seal is intact."
+            "For refurbished items, any seal or sticker the seller applied is intact."
           ]}
         />
       </Section>
@@ -39,6 +42,7 @@ export default function ReturnsPage() {
           <Link href="/account/orders" className="text-orange-600 hover:underline">your orders</Link>,
           open the order, and choose <span className="font-semibold text-ink-900">Return</span>. Tell us
           what&apos;s wrong and what you&apos;d like us to do. We&apos;ll arrange a pickup or share a drop-off option.
+          Return pickup is free for you — the seller pays the courier, whatever the reason for the return.
         </p>
       </Section>
 

@@ -13,6 +13,9 @@ export type ProductVariant = {
 };
 
 /** The seller shown on a product page: identity a buyer can check, nothing private. */
+import type { SizeChart } from "./size-chart";
+import type { ReturnPolicy } from "./return-policy";
+
 export type ProductSeller = {
   name: string;
   code: string | null;
@@ -71,6 +74,10 @@ export type Product = {
    */
   variant_price_min?: number;
   variant_price_max?: number;
+  /** Size chart and return terms (migration 093) — product page only. */
+  size_chart?: SizeChart | null;
+  return_policy?: ReturnPolicy;
+  return_window_days?: number;
   /** Who sells it — product page only. Absent on listings with no seller row (admin catalogue). */
   seller?: ProductSeller | null;
   // This listing's own variation label, e.g. '128 GB'. Null for a standalone
