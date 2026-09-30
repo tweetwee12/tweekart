@@ -2,7 +2,8 @@ import "server-only";
 import { unstable_cache } from "next/cache";
 import { supabaseServer } from "@/lib/supabase/server";
 import { supabasePublic } from "@/lib/supabase/public";
-import type { ListingFilters, Product, ProductVariant, VariantGroupSibling } from "@/lib/types";
+import { supabaseAdmin } from "@/lib/supabase/admin";
+import type { ListingFilters, Product, ProductSeller, ProductVariant, VariantGroupSibling } from "@/lib/types";
 import { MAX_VARIANT_GROUP_SIZE } from "@/lib/variant-group";
 
 export const PAGE_SIZE = 24;
@@ -263,7 +264,7 @@ export async function getProductBySlug(slug: string): Promise<Product | null> {
   // `warranty_months` for the cover a buyer is promised (migration 058).
   const { data, error } = await sb
     .from("products")
-    .select(`${SELECT}, description, variant_group_id, variant_label, warranty_months`)
+    .select(`${SELECT}, description, variant_group_id, variant_label, warranty_months, seller_id`)
     .eq("slug", slug)
     .maybeSingle();
   if (error) throw error;
@@ -273,6 +274,7 @@ export async function getProductBySlug(slug: string): Promise<Product | null> {
     variant_group_id: string | null;
     variant_label: string | null;
     warranty_months: number | null;
+    seller_id: string | null;
   };
   // Per spec: not approved + visible → 404. Out of stock is rendered, not 404.
   // B2B-only listings (b2c_available=false) are also 404 on the customer surface.
@@ -286,15 +288,45 @@ export async function getProductBySlug(slug: string): Promise<Product | null> {
   if (variantErr) throw variantErr;
   const variants = (variantRows ?? []) as ProductVariant[];
 
-  const siblings = await getVariantGroupSiblings(row.variant_group_id, row.id);
+  const [siblings, seller] = await Promise.all([
+    getVariantGroupSiblings(row.variant_group_id, row.id),
+    getProductSeller(row.seller_id)
+  ]);
 
   return {
     ...mapRow(row),
     description: row.description,
     variant_label: row.variant_label,
     warranty_months: row.warranty_months,
+    seller,
     ...(variants.length > 0 ? { variants } : {}),
     ...(siblings.length > 0 ? { siblings } : {})
+  };
+}
+
+/**
+ * Who sells a listing, for the product page's "Sold by". Public identity only
+ * (business name, code, pickup city, joining year, whether the GSTIN is
+ * proved) — never contact details. Joined in TypeScript: nothing has a foreign
+ * key to `sellers`, so a PostgREST embed would fail the whole product query.
+ */
+async function getProductSeller(sellerId: string | null): Promise<ProductSeller | null> {
+  if (!sellerId) return null;
+  const { data, error } = await supabaseAdmin()
+    .from("sellers")
+    .select("business_name, seller_code, pickup_city, gst_verified_at, created_at")
+    .eq("user_id", sellerId)
+    .maybeSingle();
+  if (error || !data) return null;
+  const s = data as { business_name: string; seller_code: string | null; pickup_city: string | null; gst_verified_at: string | null; created_at: string | null };
+  const city = s.pickup_city?.trim();
+  return {
+    name: s.business_name,
+    code: s.seller_code,
+    // Title-cased: pickup cities are typed free-hand ("ashoknagar Kalyangarh").
+    ships_from: city ? city.replace(/\b\p{Ll}/gu, c => c.toUpperCase()) : null,
+    since: s.created_at ? new Date(s.created_at).getFullYear() : null,
+    gst_verified: !!s.gst_verified_at
   };
 }
 

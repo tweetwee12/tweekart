@@ -85,7 +85,7 @@ function productJsonLd(p: LoadedProduct) {
       price: p.price,
       itemCondition: condition,
       availability: p.stock > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
-      seller: { "@type": "Organization", name: "Tweekart" }
+      seller: { "@type": "Organization", name: p.seller?.name ?? "Tweekart" }
     }
   };
   // Warranty (migration 058) — only when there is cover to declare. A null
@@ -209,6 +209,39 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
             <WriteReviewSection productId={p.id} productSlug={p.slug} />
             <ReviewsList productId={p.id} />
           </section>
+
+          {/* Seller — who the buyer is actually buying from, and what "reviewed"
+              means, so the badge is not a claim we cannot back. */}
+          {p.seller && (
+            <section className="mt-10">
+              <h2 className="font-display font-extrabold text-xl mb-3">Seller</h2>
+              <div className="bg-white border border-ink-200 rounded-lg p-6 text-sm text-ink-600 space-y-2">
+                <p className="flex flex-wrap items-center gap-2">
+                  <span className="font-display font-extrabold text-base text-ink-900">{p.seller.name}</span>
+                  {p.seller.code && <span className="font-mono text-[12px] text-ink-500">{p.seller.code}</span>}
+                  {p.seller.gst_verified && (
+                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-pill bg-success-50 text-success-700">GST VERIFIED</span>
+                  )}
+                </p>
+                <p>
+                  {[p.seller.ships_from && `Ships from ${p.seller.ships_from}`, p.seller.since && `Selling on Tweekart since ${p.seller.since}`]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+                <p className="text-[13px] text-ink-500 leading-relaxed">
+                  Every seller is reviewed by Tweekart before they can list: their business details, PAN and pickup
+                  address are checked, and each listing is approved before it goes live.
+                  {p.seller.gst_verified
+                    ? " This seller has also proved their GSTIN with the GST department's one-time password."
+                    : ""}{" "}
+                  <Link href="/buyer-protection" className="font-semibold text-orange-600 hover:text-orange-700">
+                    Buyer protection
+                  </Link>{" "}
+                  covers every order.
+                </p>
+              </div>
+            </section>
+          )}
 
           {/* Delivery promise */}
           <section className="mt-10 mb-12">

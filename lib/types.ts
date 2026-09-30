@@ -12,6 +12,18 @@ export type ProductVariant = {
   images: string[];
 };
 
+/** The seller shown on a product page: identity a buyer can check, nothing private. */
+export type ProductSeller = {
+  name: string;
+  code: string | null;
+  /** Pickup city — where the parcel leaves from. */
+  ships_from: string | null;
+  /** Year they started selling on Tweekart. */
+  since: number | null;
+  /** GSTIN proved with the GST department's OTP (migration 070). */
+  gst_verified: boolean;
+};
+
 export type Product = {
   id: string;
   slug: string;
@@ -52,6 +64,8 @@ export type Product = {
   // whose other members are all currently unbuyable — see
   // getVariantGroupSiblings.
   siblings?: VariantGroupSibling[];
+  /** Who sells it — product page only. Absent on listings with no seller row (admin catalogue). */
+  seller?: ProductSeller | null;
   // This listing's own variation label, e.g. '128 GB'. Null for a standalone
   // product. Distinct from the `label` on a VariantGroupSibling, which falls
   // back to the product name when unset — page titles need the raw value, or

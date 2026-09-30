@@ -84,6 +84,13 @@ export function ProductPurchasePanel({
             </div>
           )}
 
+          {p.seller && (
+            <p className="mt-3 text-[13px] text-ink-600">
+              Sold by <span className="font-semibold text-ink-900">{p.seller.name}</span>
+              {p.seller.ships_from ? ` · ships from ${p.seller.ships_from}` : ""}
+            </p>
+          )}
+
           <PincodeChecker productSlug={p.slug} />
 
           {hasVariants && (
