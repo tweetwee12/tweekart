@@ -235,7 +235,8 @@ async function withVariantPrices(items: Product[]): Promise<Product[]> {
   const byProduct = new Map<string, number[]>();
   for (const v of data as Array<{ product_id: string; price: number | null }>) {
     const list = byProduct.get(v.product_id) ?? [];
-    list.push(v.price ?? Number.NaN);
+    // A variant priced 0 is a data error, not a free item: quote the listing price.
+    list.push(v.price != null && v.price > 0 ? v.price : Number.NaN);
     byProduct.set(v.product_id, list);
   }
   return items.map(p => {
