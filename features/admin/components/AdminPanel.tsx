@@ -4,6 +4,7 @@ import {
   Activity,
   BarChart3,
   Boxes,
+  Camera,
   Briefcase,
   ClipboardList,
   Contact,
@@ -54,7 +55,8 @@ const SECTIONS: PanelNavSection[] = [
       { href: "/admin/products", label: "Product approval", Icon: FileCheck2 },
       { href: "/admin/products/master-sheet", label: "Product master sheet", Icon: FileSpreadsheet },
       { href: "/admin/catalog", label: "Catalog", Icon: Boxes },
-      { href: "/admin/categories", label: "Categories", Icon: Percent }
+      { href: "/admin/categories", label: "Categories", Icon: Percent },
+      { href: "/admin/image-search", label: "Search by photo", Icon: Camera }
     ]
   },
   {

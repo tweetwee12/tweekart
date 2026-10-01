@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { Search, TrendingUp, Tag, Clock, X } from "lucide-react";
+import { Camera, Search, TrendingUp, Tag, Clock, X } from "lucide-react";
+import { PhotoSearchModal } from "@/features/image-search/components/PhotoSearchModal";
 import { rupees } from "@/lib/format";
 import { TypewriterPlaceholder } from "@/components/TypewriterPlaceholder";
 import { SEARCH_HINT_WORDS } from "@/lib/search-hints";
@@ -17,6 +18,8 @@ type FlatItem = { href: string; term?: string };
 const HINT_WORDS = SEARCH_HINT_WORDS;
 
 const EMPTY: SearchSuggestions = { keywords: [], products: [], categories: [], brands: [] };
+/** Search by photo (features/image-search): build-time switch, off unless set. */
+const PHOTO_SEARCH = process.env.NEXT_PUBLIC_IMAGE_SEARCH_ENABLED === "1";
 const RECENT_KEY = "tk_recent_searches";
 const MAX_RECENT = 8;
 
@@ -49,6 +52,7 @@ export function SearchBox() {
   const [q, setQ] = useState("");
   const [data, setData] = useState<SearchSuggestions>(EMPTY);
   const [open, setOpen] = useState(false);
+  const [photoOpen, setPhotoOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [recent, setRecent] = useState<string[]>([]);
   const [trending, setTrending] = useState<string[]>([]);
@@ -228,7 +232,7 @@ export function SearchBox() {
           aria-expanded={showSuggest || showEmpty}
           role="combobox"
           aria-controls="search-suggestions"
-          className={`w-full h-10 md:h-11 pl-10 pr-4 rounded-pill border border-ink-200 bg-[var(--bg-page)] text-sm font-ui outline-none focus:bg-white focus:border-orange-500 transition-colors ${
+          className={`w-full h-10 md:h-11 pl-10 ${PHOTO_SEARCH ? "pr-12" : "pr-4"} rounded-pill border border-ink-200 bg-[var(--bg-page)] text-sm font-ui outline-none focus:bg-white focus:border-orange-500 transition-colors ${
             showHint ? "placeholder:text-transparent" : ""
           }`}
         />
@@ -236,10 +240,25 @@ export function SearchBox() {
           <TypewriterPlaceholder
             prefix="Search for "
             words={HINT_WORDS}
-            className="left-10 right-4 top-1/2 -translate-y-1/2 text-sm font-ui text-ink-400"
+            className={`left-10 ${PHOTO_SEARCH ? "right-12" : "right-4"} top-1/2 -translate-y-1/2 text-sm font-ui text-ink-400`}
           />
         )}
+        {PHOTO_SEARCH && (
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              setPhotoOpen(true);
+            }}
+            aria-label="Search by photo"
+            title="Search by photo"
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 md:w-9 md:h-9 rounded-full grid place-items-center text-ink-600 hover:text-orange-600 hover:bg-orange-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+          >
+            <Camera size={18} strokeWidth={1.75} />
+          </button>
+        )}
       </form>
+      {PHOTO_SEARCH && <PhotoSearchModal open={photoOpen} onClose={() => setPhotoOpen(false)} />}
 
       {(showSuggest || showEmpty) && (
         <div

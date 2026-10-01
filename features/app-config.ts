@@ -23,6 +23,9 @@ export const APP_CONFIG = {
     enable_cod: true,
     enable_reviews: true,
     enable_wishlist: true,
-    enable_coupons: true
+    enable_coupons: true,
+    // Search by photo (features/image-search): on only where the server has
+    // the inference service configured, so the app never shows a dead button.
+    image_search: process.env.IMAGE_SEARCH_ENABLED === "1" && !!process.env.IMAGE_SEARCH_SERVICE_URL
   } as Record<string, boolean>
 } as const;

@@ -9,6 +9,9 @@
 # Database runner scripts and conn.json (database credentials)
 _dbtools
 
+# The Python inference service (search by photo) is deployed separately.
+services
+
 # Local env files — production values live in Vercel's environment settings
 .env
 .env.*

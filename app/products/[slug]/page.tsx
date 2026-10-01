@@ -112,8 +112,15 @@ function productJsonLd(p: LoadedProduct) {
   return data;
 }
 
-export default async function PdpPage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function PdpPage({
+  params,
+  searchParams
+}: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ variant?: string | string[] }>;
+}) {
   const { slug } = await params;
+  const { variant } = await searchParams;
   const p = await getProductBySlug(slug);
   if (!p) notFound();
 
@@ -169,6 +176,7 @@ export default async function PdpPage({ params }: { params: Promise<{ slug: stri
             product={p}
             b2bStrip={hasVariants ? null : <B2BPriceStrip productId={p.id} productSlug={p.slug} />}
             variationStrip={p.siblings?.length ? <SimilarProducts siblings={p.siblings} /> : null}
+            initialVariantId={typeof variant === "string" ? variant : null}
           />
 
           {/* Description — the seller-authored copy. Rendered with

@@ -6,10 +6,11 @@ import { ProductImage } from "./ProductImage";
 import { WishlistButton } from "@/features/wishlist/components/WishlistButton";
 import { ProductClickTracker } from "@/features/analytics/ProductClickTracker";
 
-export function ProductCard({ p }: { p: Product }) {
+export function ProductCard({ p, variantId }: { p: Product; variantId?: string | null }) {
   const lowStock = p.stock > 0 && p.stock <= 3 ? p.stock : null;
   const cover = p.images[0];
-  const href = `/products/${p.slug}`;
+  // variantId: open the product on that variant (search by photo matched its image).
+  const href = `/products/${p.slug}${variantId ? `?variant=${encodeURIComponent(variantId)}` : ""}`;
 
   return (
     // The tracker is a thin client wrapper (display: contents) so this card

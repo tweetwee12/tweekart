@@ -26,16 +26,21 @@ function defaultVariant(variants: ProductVariant[]): ProductVariant {
 export function ProductPurchasePanel({
   product: p,
   b2bStrip,
-  variationStrip
+  variationStrip,
+  initialVariantId
 }: {
   product: Product;
   b2bStrip: ReactNode;
   variationStrip?: ReactNode;
+  /** ?variant= — e.g. the variant whose photo matched a search by photo. Ignored if unknown or sold out. */
+  initialVariantId?: string | null;
 }) {
   const hasVariants = !!p.variants && p.variants.length > 0;
-  const [selected, setSelected] = useState<ProductVariant | null>(
-    hasVariants ? defaultVariant(p.variants!) : null
-  );
+  const [selected, setSelected] = useState<ProductVariant | null>(() => {
+    if (!hasVariants) return null;
+    const wanted = initialVariantId ? p.variants!.find(v => v.id === initialVariantId && v.stock > 0) : undefined;
+    return wanted ?? defaultVariant(p.variants!);
+  });
 
   const price = selected ? selected.price ?? p.price : p.price;
   const mrp = selected ? selected.mrp ?? p.mrp : p.mrp;
