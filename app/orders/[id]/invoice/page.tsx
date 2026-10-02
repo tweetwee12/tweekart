@@ -3,6 +3,8 @@ import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { getAuthUserId } from "@/features/cart/server";
+import { requireAdmin } from "@/features/admin/auth";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getUserOrderDetail, getInvoiceSellerGroups } from "@/features/orders/server";
 import { GST_RATE } from "@/lib/pricing";
 import { COMPANY } from "@/lib/company";
@@ -19,7 +21,17 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
   const userId = await getAuthUserId();
   if (!userId) redirect("/login?next=/account/orders");
   const { id } = await params;
-  const order = await getUserOrderDetail(userId, id);
+  let order = await getUserOrderDetail(userId, id);
+  let viewedByAdmin = false;
+  // Admin → Sales opens invoices too. The role is checked on the server, and
+  // the order is then read as its owner's — never on an id from the request.
+  if (!order && (await requireAdmin()).ok) {
+    const { data } = await supabaseAdmin().from("orders").select("user_id").eq("id", id).maybeSingle();
+    if (data?.user_id) {
+      order = await getUserOrderDetail(data.user_id as string, id);
+      viewedByAdmin = !!order;
+    }
+  }
   if (!order) notFound();
 
   const sellerGroups = await getInvoiceSellerGroups(order.id);
@@ -37,7 +49,7 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
       <div className="max-w-[800px] mx-auto px-4 md:px-6 py-6">
         <header className="flex items-center justify-between mb-5 print:hidden">
           <Link
-            href={`/account/orders/${order.id}`}
+            href={viewedByAdmin ? `/admin/orders/${order.id}` : `/account/orders/${order.id}`}
             className="inline-flex items-center gap-1 text-[13px] font-semibold text-ink-600 hover:text-orange-600"
             prefetch={false}
           >

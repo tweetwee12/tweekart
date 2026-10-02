@@ -23,6 +23,7 @@ import {
   LifeBuoy,
   Star,
   Ticket,
+  TrendingUp,
   Truck,
   UserCog,
   Users,
@@ -45,6 +46,7 @@ const SECTIONS: PanelNavSection[] = [
     heading: "Overview",
     items: [
       { href: "/admin", label: "Dashboard", Icon: LayoutGrid },
+      { href: "/admin/sales", label: "Sales", Icon: TrendingUp },
       { href: "/admin/analytics", label: "Traffic", Icon: BarChart3 },
       { href: "/admin/behavior", label: "Behavior", Icon: Activity }
     ]

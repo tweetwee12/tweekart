@@ -30,7 +30,9 @@ export type AuditEntity =
   | "platform_fee_rule"
   | "ledger_adjustment"
   // A customer deleting their own account (091).
-  | "customer";
+  | "customer"
+  // Admin → Sales report downloads (097): they carry customer and seller money.
+  | "sales_report";
 
 export type AuditAction =
   | "push_send"
