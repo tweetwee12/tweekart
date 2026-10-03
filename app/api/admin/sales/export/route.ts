@@ -7,6 +7,7 @@ import {
   listSellerSales,
   type CategoryNode
 } from "@/features/admin/server/sales";
+import { listSalesExecution } from "@/features/admin/server/sales-execution";
 import { salesRoute } from "@/features/admin/server/sales-route";
 import { STATUS_LABEL } from "@/features/admin/sales-query";
 import { csvResponse, toCsv } from "@/lib/csv";
@@ -23,7 +24,30 @@ export const GET = salesRoute(async ({ q, adminId }) => {
   let rows: Array<Array<string | number | null>>;
   let name: string;
 
-  if (q.tab === "sellers") {
+  if (q.tab === "execution") {
+    // The owner's Sales Execution Sheet, column for column (A–X), plus the
+    // order number and Notes. A tax head that does not apply is left blank,
+    // as in the sheet; a split that could not be made is blank and explained.
+    const r = await listSalesExecution(q, { limit: EXPORT_LIMIT, offset: 0 });
+    const head = (v: number | null) => (v === null || v === 0 ? "" : v);
+    const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }) : "");
+    name = "sales-execution-sheet";
+    headers = [
+      "Order date", "Seller Id", "Seller GST", "Seller Name", "Seller Address", "Pickup Godown Address",
+      "Buyer ID", "Buyer Name", "Buyer's GST", "Buyers Address", "Buyer Delivery Address",
+      "Amount", "Product Taxable Amount", "Discount", "IGST", "CGST", "SGST",
+      "Delivery Charge", "Discount", "IGST", "CGST", "SGST",
+      "Delivery Date", "Payment Mode", "Order No", "Notes"
+    ];
+    rows = r.rows.map(x => [
+      day(x.order_date), x.seller_code ?? x.seller_id, x.seller_gstin, x.seller_name, x.seller_address, x.pickup_address,
+      x.buyer_id, x.buyer_name, x.buyer_gstin, x.buyer_address, x.delivery_address,
+      x.amount, x.product_taxable, head(x.product_discount), head(x.product.igst), head(x.product.cgst), head(x.product.sgst),
+      x.delivery_charge, head(x.delivery_discount), head(x.delivery.igst), head(x.delivery.cgst), head(x.delivery.sgst),
+      day(x.delivered_at), x.payment_mode, x.order_no,
+      [x.supply === "intra" ? `Intra-state ${x.rate_pct}%` : x.supply === "inter" ? `Inter-state ${x.rate_pct}%` : "", ...x.notes].filter(Boolean).join("; ")
+    ]);
+  } else if (q.tab === "sellers") {
     const r = await listSellerSales(q, { limit: EXPORT_LIMIT, offset: 0 });
     name = "seller-sales";
     headers = ["Seller", "Orders", "Units sold", "Gross sales", "Discounts", "Returns/refunds", "Net sales", "Platform commission", "Seller earnings", "Paid to seller (period)", "Pending payout (now)"];

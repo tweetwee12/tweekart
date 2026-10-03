@@ -17,6 +17,7 @@ export type SalesPreset = (typeof SALES_PRESETS)[number]["value"];
 export const SALES_TABS = [
   { value: "overview", label: "Overview" },
   { value: "transactions", label: "Transactions" },
+  { value: "execution", label: "Execution sheet" },
   { value: "sellers", label: "Seller sales" },
   { value: "products", label: "Product performance" },
   { value: "categories", label: "Categories & brands" },

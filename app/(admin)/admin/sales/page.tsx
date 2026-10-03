@@ -27,7 +27,7 @@ import {
   type SalesFilterOptions,
   type SalesOverview
 } from "@/features/admin/server/sales";
-import { SALES_TABS, daysBetween, salesHref, type SalesGrain, type SalesQuery, parseSalesQuery, type RawParams } from "@/features/admin/sales-query";
+import { PAGE_SIZE, SALES_TABS, daysBetween, salesHref, type SalesGrain, type SalesQuery, parseSalesQuery, type RawParams } from "@/features/admin/sales-query";
 import { AgentSalesTable } from "@/features/admin/components/sales/AgentSalesTable";
 import { CategoryTree } from "@/features/admin/components/sales/CategoryTree";
 import { ProductPerformanceTable } from "@/features/admin/components/sales/ProductPerformanceTable";
@@ -36,6 +36,8 @@ import { SalesControls } from "@/features/admin/components/sales/SalesControls";
 import { SectionError } from "@/features/admin/components/sales/SectionError";
 import { SellerSalesTable } from "@/features/admin/components/sales/SellerSalesTable";
 import { TransactionsTable } from "@/features/admin/components/sales/TransactionsTable";
+import { ExecutionSheetTable } from "@/features/admin/components/sales/ExecutionSheetTable";
+import { executionTotals, listSalesExecution } from "@/features/admin/server/sales-execution";
 import { count, fmtDay, money, pctChange } from "@/features/admin/components/sales/format";
 import { EmptyState, Figure, KpiSkeleton, Panel, PanelSkeleton } from "@/features/admin/components/sales/ui";
 
@@ -130,6 +132,8 @@ async function TabContent({ q }: { q: SalesQuery }) {
   switch (q.tab) {
     case "transactions":
       return <TransactionsSection q={q} />;
+    case "execution":
+      return <ExecutionSection q={q} />;
     case "sellers":
       return <SellersSection q={q} />;
     case "products":
@@ -298,6 +302,29 @@ async function TopSection({ q }: { q: SalesQuery }) {
 }
 
 // --- Tabs -------------------------------------------------------------------
+
+/**
+ * The owner's Sales Execution Sheet format. Every row for the period is read
+ * once (capped at 10,000) so the totals cover the period, not only the page.
+ */
+async function ExecutionSection({ q }: { q: SalesQuery }) {
+  try {
+    const all = await listSalesExecution(q, { limit: 10000, offset: 0 });
+    const start = (q.page - 1) * PAGE_SIZE;
+    return (
+      <Panel
+        title="Sales execution sheet"
+        subtitle="One row per seller per order. GST is taken out of GST-inclusive prices: seller and delivery in the same state → CGST + SGST, otherwise IGST."
+        flush
+      >
+        <ExecutionSheetTable rows={all.rows.slice(start, start + PAGE_SIZE)} total={all.total} totals={executionTotals(all.rows)} query={q} />
+      </Panel>
+    );
+  } catch (e) {
+    console.error("admin_sales_execution_failed", e);
+    return <SectionError title="Sales execution sheet" />;
+  }
+}
 
 async function TransactionsSection({ q }: { q: SalesQuery }) {
   try {
