@@ -95,7 +95,11 @@ export default async function AdminSalesPage({ searchParams }: { searchParams: P
             return (
               <Link
                 key={t.value}
-                href={salesHref(q, { tab: t.value === "overview" ? undefined : t.value, page: undefined })}
+                href={
+                  t.value === "execution"
+                    ? salesHref(q, { tab: undefined, page: undefined }, "/admin/sales/execution")
+                    : salesHref(q, { tab: t.value === "overview" ? undefined : t.value, page: undefined })
+                }
                 scroll={false}
                 aria-current={on ? "page" : undefined}
                 className={`h-10 px-3.5 inline-flex items-center text-[13px] font-bold border-b-2 -mb-px whitespace-nowrap ${

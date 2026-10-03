@@ -37,6 +37,7 @@ const SECTIONS: PanelNavSection[] = [
         Icon: TrendingUp,
         children: [
           { href: "/admin/sales", label: "Sales overview" },
+          { href: "/admin/sales/execution", label: "Execution sheet (GST)" },
           { href: "/admin/sales/master-sheet", label: "Sales master sheet" }
         ]
       },
