@@ -270,7 +270,7 @@ export function PanelShell({
           </button>
         </div>
 
-        <div className={`flex-1 overflow-y-auto overflow-x-hidden py-3 ${narrow ? "px-2" : "px-2.5"}`}>
+        <div className={`flex-1 overflow-y-auto overflow-x-hidden scrollbar-none py-3 ${narrow ? "px-2" : "px-2.5"}`}>
           {sections.map((section, i) => (
             <div key={section.heading ?? `section-${i}`} className={i === 0 ? "" : narrow ? "mt-2 pt-2 border-t border-white/10" : "mt-4"}>
               {section.heading && !narrow && (

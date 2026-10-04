@@ -278,3 +278,16 @@ body {
     padding: 0 !important;
   }
 }
+
+/* Scrolls, but draws no scrollbar — for the panel rail, whose menu can be
+   taller than the screen and where a light system scrollbar would sit as a
+   white stripe down the navy. Wheel, touch and keyboard scrolling all work. */
+@layer utilities {
+  .scrollbar-none {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+}
