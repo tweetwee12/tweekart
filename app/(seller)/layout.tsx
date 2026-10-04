@@ -4,6 +4,7 @@ import { SellerPanel } from "@/features/seller/components/SellerPanel";
 import { SuspendedBanner } from "@/features/seller/components/SuspendedBanner";
 import { ClaimAccountBanner } from "@/features/seller/components/ClaimAccountBanner";
 import { AlternatePhoneBanner } from "@/features/seller/components/AlternatePhoneBanner";
+import { SellerAppBanner } from "@/features/seller/components/SellerAppBanner";
 import { getSellerAlternatePhone } from "@/features/seller/alternate-phone";
 
 export default async function SellerLayout({ children }: { children: React.ReactNode }) {
@@ -30,6 +31,8 @@ export default async function SellerLayout({ children }: { children: React.React
           {needsAlternatePhone && <AlternatePhoneBanner />}
         </div>
       )}
+      {/* After the action banners: those block work, this is only an offer. */}
+      <SellerAppBanner />
       {children}
     </SellerPanel>
   );
