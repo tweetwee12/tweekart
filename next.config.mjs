@@ -18,6 +18,11 @@ const nextConfig = {
   // node_modules with correct CJS/ESM resolution. Only the phone-verify route
   // uses it (lazily); see features/checkout/phone.ts.
   serverExternalPackages: ["firebase-admin"],
+  // The GSTR-8 workbook route fills the GST portal's own .xlsm template, read
+  // from disk at runtime; this makes sure the file ships with that function.
+  outputFileTracingIncludes: {
+    "/api/admin/gst/workbook": ["./lib/gstr8/template/*.xlsm"]
+  },
   // /api/v1/* is the versioned contract the Flutter app calls. It maps onto
   // today's /api/* routes; a real file under app/api/v1/ wins over this
   // rewrite (afterFiles), so when an /api route has to change incompatibly,

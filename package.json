@@ -20,6 +20,7 @@
     "@supabase/ssr": "^0.5.2",
     "@supabase/supabase-js": "^2.45.4",
     "canvas-confetti": "^1.9.4",
+    "fflate": "^0.8.3",
     "firebase": "^12.15.0",
     "firebase-admin": "^14.1.0",
     "lucide-react": "^0.456.0",

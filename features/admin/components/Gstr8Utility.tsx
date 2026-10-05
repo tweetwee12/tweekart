@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Download, Loader2, Plus, Save, Trash2, Wand2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Loader2, Plus, Save, Trash2, Wand2 } from "lucide-react";
 import {
   EMPTY_AMEND,
   EMPTY_AMEND_UNRD,
@@ -170,7 +170,7 @@ export function Gstr8Utility({
     [rows, setRows]
   );
 
-  async function save() {
+  async function save(): Promise<boolean> {
     setSaving(true);
     setNote(null);
     try {
@@ -181,11 +181,26 @@ export function Gstr8Utility({
       });
       const out = await res.json();
       setNote(out.ok ? "Saved." : `Couldn't save: ${out.reason ?? "unknown error"}`);
+      return !!out.ok;
     } catch {
       setNote("Couldn't reach the server.");
+      return false;
     } finally {
       setSaving(false);
     }
+  }
+
+  /**
+   * The GST portal's own .xlsm, filled in, for the CA. Saves first so the file
+   * holds exactly what is on screen; an empty draft is not saved over, so a
+   * period nobody has keyed still downloads Table 3 built from its orders.
+   */
+  async function downloadWorkbook() {
+    const hasRows = draft.tcs.length + draft.unrd.length + draft.amend.length + draft.amendUnrd.length > 0;
+    if (hasRows && !(await save())) return;
+    setNote("Preparing the workbook…");
+    window.location.href = `/api/admin/gst/workbook?fy=${encodeURIComponent(draft.fy)}&month=${encodeURIComponent(draft.month)}`;
+    setTimeout(() => setNote("Workbook downloaded. Open it in Excel and click Enable Content so its Validate and Generate JSON buttons work."), 1500);
   }
 
   async function changePeriod(fy: string, month: string) {
@@ -285,6 +300,16 @@ export function Gstr8Utility({
             >
               {saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} strokeWidth={2} />}
               Save draft
+            </button>
+            <button
+              type="button"
+              onClick={downloadWorkbook}
+              disabled={saving || busy !== null}
+              title="The GST portal's GSTR-8 Offline Utility (.xlsm) filled in for this period — for the CA to complete"
+              className="h-10 px-4 inline-flex items-center gap-1.5 rounded-md border border-navy-800 text-navy-800 text-sm font-bold hover:bg-ink-100 disabled:opacity-50"
+            >
+              <FileSpreadsheet size={15} strokeWidth={2} />
+              Excel for CA (.xlsm)
             </button>
             <a
               href={
