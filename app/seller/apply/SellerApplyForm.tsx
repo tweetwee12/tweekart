@@ -115,11 +115,12 @@ export function SellerApplyForm({
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.contact_email.trim())) next.contact_email = "Enter a valid email";
     const gst = draft.gst_number.trim().toUpperCase();
     const pan = draft.pan_number.trim().toUpperCase();
-    // GSTIN is required, and proved unless an admin has switched that off. The
-    // server re-checks both — this is only so they are not told about it after
-    // a round trip.
-    if (!gst) next.gst_number = "Required";
-    else if (!GSTIN_RE.test(gst)) next.gst_number = "Enter a valid 15-character GSTIN";
+    // GSTIN is optional (2026-10-05). One that is typed must be valid, and
+    // proved unless an admin has switched that off. The server re-checks both —
+    // this is only so they are not told about it after a round trip.
+    if (!gst) {
+      // No GSTIN: nothing to check.
+    } else if (!GSTIN_RE.test(gst)) next.gst_number = "Enter a valid 15-character GSTIN";
     else if (gstVerificationRequired && verified?.gstin !== gst) {
       next.gst_number = "Verify this GSTIN with the GST department to continue";
     }
@@ -275,6 +276,7 @@ export function SellerApplyForm({
           value={draft.gst_number}
           onChange={v => set("gst_number", v)}
           hasError={!!errors.gst_number}
+          optional
           verification={verified}
           onVerified={v => {
             setVerified(v);
@@ -294,7 +296,9 @@ export function SellerApplyForm({
           // Verification switched off: a plain field. The OTP flow is not
           // offered at all, since the reason it is off is that it cannot run.
           <label className="block">
-            <span className="block text-[11px] font-bold text-ink-600 uppercase tracking-wider mb-1">GST number</span>
+            <span className="block text-[11px] font-bold text-ink-600 uppercase tracking-wider mb-1">
+              GST number <span className="normal-case tracking-normal font-semibold text-ink-500">(optional)</span>
+            </span>
             <input
               value={draft.gst_number}
               onChange={e => set("gst_number", e.target.value.toUpperCase().replace(/\s/g, ""))}
@@ -305,7 +309,13 @@ export function SellerApplyForm({
             />
           </label>
         )}
-        {errors.gst_number && <p className="text-danger-700 text-xs mt-1 font-semibold">{errors.gst_number}</p>}
+        {errors.gst_number ? (
+          <p className="text-danger-700 text-xs mt-1 font-semibold">{errors.gst_number}</p>
+        ) : (
+          <p className="text-ink-500 text-xs mt-1">
+            Leave it blank if your business is not registered for GST. You can add it later from your account.
+          </p>
+        )}
       </div>
       <Field
         label="PAN number"

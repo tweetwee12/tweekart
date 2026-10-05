@@ -71,13 +71,19 @@ export function SellerApplicationsList({ applications }: { applications: App[] }
           <div className="flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <div className="font-display font-extrabold text-lg">{a.business_name}</div>
-              {a.gst_number && (
+              {a.gst_number ? (
                 <span
                   className={`text-[11px] font-bold px-2 py-0.5 rounded-pill ${
                     a.gst_verified_at ? "bg-success-50 text-success-700" : "bg-warning-50 text-warning-700"
                   }`}
                 >
                   {a.gst_verified_at ? "GST VERIFIED" : "GST NOT VERIFIED"}
+                </span>
+              ) : (
+                // GSTIN is optional since 2026-10-05. Said out loud at review:
+                // a seller without one should not sell across state lines.
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-pill bg-ink-100 text-ink-700" title="Applied without a GSTIN">
+                  NO GSTIN
                 </span>
               )}
             </div>

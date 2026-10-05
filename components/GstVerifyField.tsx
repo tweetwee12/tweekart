@@ -38,7 +38,8 @@ export function GstVerifyField({
   onChange,
   hasError,
   verification,
-  onVerified
+  onVerified,
+  optional = false
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -46,6 +47,8 @@ export function GstVerifyField({
   /** Already-verified GSTIN for this account, from the server. */
   verification: GstVerificationSummary | null;
   onVerified: (v: GstVerificationSummary) => void;
+  /** Marks the label "(optional)" — the seller application, since GSTIN became optional. */
+  optional?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const verified = verification?.gstin === value.trim().toUpperCase() ? verification : null;
@@ -62,6 +65,7 @@ export function GstVerifyField({
     <div>
       <label htmlFor={inputId} className="text-[11px] font-bold text-ink-600 uppercase tracking-wider">
         GST number
+        {optional && <span className="normal-case tracking-normal font-semibold text-ink-500"> (optional)</span>}
       </label>
       <div className="flex gap-2 mt-1">
         <input

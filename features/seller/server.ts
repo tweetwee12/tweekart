@@ -1442,17 +1442,20 @@ export async function submitSellerApplication(
   const alternate = checkAlternatePhone(body.alternate_phone, body.contact_phone);
   if (!alternate.ok) return { ok: false, reason: `alternate_phone_${alternate.code}` };
 
-  // GSTIN became required of every new seller in migration 070.
+  // GSTIN was required of every new seller from migration 070; it is optional
+  // since 2026-10-05 (the owner's decision), so small sellers without a GST
+  // registration can apply. A GSTIN that IS given still goes through every
+  // check below — format, its PAN, the OTP proof when the 087 switch asks for
+  // it, and one account per GSTIN. PAN stays required: TDS (194-O) needs it.
   const gst = body.gst_number?.trim().toUpperCase() ?? "";
-  if (gst.length === 0) return { ok: false, reason: "gst_required" };
-  if (!GSTIN_RE.test(gst)) return { ok: false, reason: "invalid_gst" };
+  if (gst && !GSTIN_RE.test(gst)) return { ok: false, reason: "invalid_gst" };
 
   const pan = body.pan_number?.trim().toUpperCase() ?? "";
   if (!PAN_RE.test(pan)) return { ok: false, reason: "invalid_pan" };
   // A GSTIN embeds its holder's PAN at characters 3-12, so the two must
   // describe the same entity. Catching the mismatch here beats discovering
   // it at payout time, when TDS is already filed against the wrong PAN.
-  if (gst.slice(2, 12) !== pan) return { ok: false, reason: "pan_gst_mismatch" };
+  if (gst && gst.slice(2, 12) !== pan) return { ok: false, reason: "pan_gst_mismatch" };
 
   // The pickup pincode becomes sellers.pickup_pincode on approval, the origin
   // every courier quote for this seller is made from (migration 064). Its check
@@ -1481,9 +1484,10 @@ export async function submitSellerApplication(
   // a GSP contract before it works in production. Then a GSTIN this account
   // did prove is still stamped, and an unproved one goes in with
   // gst_verified_at null for the admin to see at review.
-  const verification = await getGstVerification(userId);
-  const proved = !!verification && verification.gstin === gst && isTrustworthyVerification(verification);
-  if (!proved) {
+  // No GSTIN given: nothing to prove, and the application goes in without one.
+  const verification = gst ? await getGstVerification(userId) : null;
+  const proved = !!gst && !!verification && verification.gstin === gst && isTrustworthyVerification(verification);
+  if (gst && !proved) {
     if (await isGstVerificationRequired()) {
       if (!verification || verification.gstin !== gst) return { ok: false, reason: "gst_not_verified" };
       // A proof produced by the mock adapter must never open a real seller
@@ -1523,7 +1527,7 @@ export async function submitSellerApplication(
     contact_phone: body.contact_phone,
     alternate_phone: alternate.value,
     contact_email: body.contact_email.trim(),
-    gst_number: gst,
+    gst_number: gst || null,
     // Stamped from the proof, so an admin reviewing this months later can tell
     // a verified application from one that predates the rule.
     gst_verified_at: proved && verification ? verification.verified_at : null,

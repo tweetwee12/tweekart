@@ -10,9 +10,8 @@ export async function POST(req: Request) {
     !body?.business_name ||
     !body?.contact_phone ||
     !body?.contact_email ||
-    // Required since migration 070 — and it must be one this account verified
-    // with the GST department, which submitSellerApplication checks.
-    !body?.gst_number ||
+    // GSTIN is optional since 2026-10-05; one that is sent is checked (and
+    // proved, when the 087 switch asks) by submitSellerApplication.
     !body?.pan_number ||
     !body?.pickup_address
   ) {
@@ -23,7 +22,7 @@ export async function POST(req: Request) {
     contact_phone: body.contact_phone,
     alternate_phone: typeof body.alternate_phone === "string" ? body.alternate_phone : undefined,
     contact_email: body.contact_email,
-    gst_number: body.gst_number,
+    gst_number: typeof body.gst_number === "string" ? body.gst_number : undefined,
     pan_number: body.pan_number,
     pickup_address: body.pickup_address,
     reason: body.reason,
