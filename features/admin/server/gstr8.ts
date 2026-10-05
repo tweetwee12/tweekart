@@ -97,6 +97,9 @@ export type Gstr8Working = {
 };
 
 /** The operator's own TCS registration, from env. Decides intra vs inter-state. */
+/** The blocker every row carries while COMPANY_GSTIN is unset (no tax split possible). */
+export const COLLECTOR_MISSING = "Platform TCS GSTIN not configured";
+
 export function collectorGstin(): string | null {
   return process.env.COMPANY_GSTIN?.trim().toUpperCase() || null;
 }
@@ -237,7 +240,7 @@ export async function getGstr8Working(year: number, month: number): Promise<Gstr
     // Advisory, not blocking — see the note on `blockers`.
     else if (!row.gstin_verified) row.issues.push("GSTIN not verified with the GST department");
     if (!row.pos_code) block("Delivery state could not be mapped to a POS code");
-    if (!collectorState) block("Platform TCS GSTIN not configured");
+    if (!collectorState) block(COLLECTOR_MISSING);
     const { orderIds: _drop, ...clean } = row;
     rows.push(clean);
   }

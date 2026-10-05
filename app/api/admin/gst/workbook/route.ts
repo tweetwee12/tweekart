@@ -34,7 +34,7 @@ export async function GET(req: Request) {
     const draft = await loadDraft(fy, month);
     let tcsSource: "draft" | "orders" = "draft";
     if (draft.tcs.length === 0) {
-      const pre = await prefillFromOrders(fy, month);
+      const pre = await prefillFromOrders(fy, month, { allowMissingCollector: true });
       if (pre.rows.length > 0) {
         draft.tcs = pre.rows;
         tcsSource = "orders";

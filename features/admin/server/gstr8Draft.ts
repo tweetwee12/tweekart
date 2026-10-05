@@ -2,7 +2,7 @@ import "server-only";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { emptyDraft, type Gstr8Draft, type TcsRow } from "@/lib/gstr8/types";
 import { MONTHS } from "@/lib/gstr8/types";
-import { getGstr8Working, collectorGstin } from "./gstr8";
+import { COLLECTOR_MISSING, getGstr8Working, collectorGstin } from "./gstr8";
 import { isFilable } from "./gstr8-json";
 
 /**
@@ -77,7 +77,18 @@ export async function saveDraft(draft: Gstr8Draft, userId: string): Promise<{ ok
  * would move the problem rather than surface it. Amounts are strings because
  * the grid edits text, exactly as a spreadsheet cell does.
  */
-export async function prefillFromOrders(fy: string, month: string): Promise<{ rows: TcsRow[]; skipped: number }> {
+export async function prefillFromOrders(
+  fy: string,
+  month: string,
+  opts: {
+    /**
+     * Also offer rows whose ONLY blocker is the unset COMPANY_GSTIN, with the
+     * tax heads left blank. For the CA's workbook, which a person completes
+     * and validates in the utility itself — never for the JSON path.
+     */
+    allowMissingCollector?: boolean;
+  } = {}
+): Promise<{ rows: TcsRow[]; skipped: number }> {
   const monthIndex = MONTHS.indexOf(month as (typeof MONTHS)[number]);
   if (monthIndex < 0) return { rows: [], skipped: 0 };
   const m = /^(\d{4})-(\d{2})$/.exec(fy);
@@ -86,7 +97,16 @@ export async function prefillFromOrders(fy: string, month: string): Promise<{ ro
   const year = monthIndex >= 3 ? Number(m[1]) : Number(m[1]) + 1;
 
   const working = await getGstr8Working(year, monthIndex + 1);
-  const filable = working.rows.filter(isFilable);
+  const filable = working.rows.filter(
+    r =>
+      isFilable(r) ||
+      (!!opts.allowMissingCollector &&
+        !collectorGstin() &&
+        !!r.gstin &&
+        !!r.pos_code &&
+        r.net > 0 &&
+        r.blockers.every(b => b === COLLECTOR_MISSING))
+  );
   return {
     rows: filable.map(r => ({
       gstin: r.gstin!,
