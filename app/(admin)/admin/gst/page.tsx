@@ -141,7 +141,7 @@ export default async function AdminGstPage({
               GSTR-8 Table 3 working
             </h2>
             <p className="text-[13px] text-ink-600 mt-1 max-w-3xl">
-              One row per seller GSTIN and place of supply, as the return is keyed. Derived from orders placed in
+              One row per seller GSTIN and place of supply, as the return is keyed. Derived from parcels delivered in
               the month. <strong>TCS shown here is withheld from seller settlements</strong> and reported in this
               return.
             </p>
@@ -173,7 +173,7 @@ export default async function AdminGstPage({
         )}
 
         {working.rows.length === 0 ? (
-          <p className="text-sm text-ink-500 mt-4">No orders were placed in {MONTHS[month - 1]} {year}.</p>
+          <p className="text-sm text-ink-500 mt-4">No parcels were delivered in {MONTHS[month - 1]} {year}.</p>
         ) : (
           <div className="mt-4 overflow-x-auto">
             <table className="w-full text-[13px] border-collapse">
@@ -246,8 +246,9 @@ export default async function AdminGstPage({
             <strong>Returns net off per seller.</strong> {RETURNS_CAVEAT}
           </li>
           <li>
-            <strong>Counted when placed.</strong> Value is taken from orders placed in the month, excluding
-            unpaid and cancelled ones &mdash; not when they ship or are delivered.
+            <strong>Counted when delivered.</strong> Value is taken from parcels delivered in the month (India
+            time). A parcel that is placed, packed or shipped but not yet delivered is left out until the month it
+            is delivered.
           </li>
           <li>
             <strong>All customers count as unregistered.</strong> The storefront never collects a customer GSTIN,

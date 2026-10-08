@@ -15,9 +15,11 @@ import { round2, splitTcs, tcsRateForPeriod } from "@/lib/tcs";
  *
  * Choices this derivation makes, each of which an accountant may want changed:
  *
- * - **Supplies are counted when the order is placed**, on `placed_at`, not when
- *   it ships or is delivered. GSTR-8 reports supplies made in the period.
- *   Orders still `pending_payment`, and cancelled ones, are excluded.
+ * - **Only delivered parcels count**, in the month of their `delivered_at`
+ *   (India time). A parcel still on its way — placed, confirmed, packed or
+ *   shipped — is not reported yet; it lands in the month it is delivered.
+ *   Counted per parcel, so one seller's delivered box is in while another
+ *   seller's box in the same order is still pending.
  * - **Every B2C customer counts as an unregistered person.** The storefront
  *   never collects a customer GSTIN, so there is no basis to call any of them
  *   registered. That puts all B2C value in the "unregistered" columns.
@@ -33,8 +35,6 @@ import { round2, splitTcs, tcsRateForPeriod } from "@/lib/tcs";
  * Returns are the known gap — see `RETURNS_CAVEAT`.
  */
 
-/** Order states whose value counts as a supply made. */
-const COUNTED_STATUSES = ["placed", "confirmed", "packed", "shipped", "delivered"] as const;
 
 export const RETURNS_CAVEAT =
   "Returns are attributed per seller and line , so returned value nets off the row whose goods came back. A return still covers the whole order — there is no item picker on the customer side yet — so its refund is split across that order's lines in proportion to their value.";
@@ -106,42 +106,43 @@ export function collectorGstin(): string | null {
 
 export async function getGstr8Working(year: number, month: number): Promise<Gstr8Working> {
   const sb = supabaseAdmin();
-  const from = new Date(Date.UTC(year, month - 1, 1)).toISOString();
-  const to = new Date(Date.UTC(year, month, 1)).toISOString();
   const { rate, straddlesChange } = tcsRateForPeriod(year, month);
   const collectorState = stateCodeFromGstin(collectorGstin());
 
-  const { data: orders, error } = await sb
-    .from("orders")
-    .select("id, address_snapshot, placed_at, status")
-    .gte("placed_at", from)
-    .lt("placed_at", to)
-    .in("status", COUNTED_STATUSES as unknown as string[]);
-  if (error) throw error;
-
-  const orderRows = (orders ?? []) as { id: string; address_snapshot: Record<string, unknown> | null }[];
-  if (orderRows.length === 0) {
+  // Delivered parcels, by the month they were delivered. The period is the
+  // India calendar month (IST = UTC+5:30), as GST periods are.
+  const IST_MS = 330 * 60 * 1000;
+  const from = new Date(Date.UTC(year, month - 1, 1) - IST_MS).toISOString();
+  const to = new Date(Date.UTC(year, month, 1) - IST_MS).toISOString();
+  // Paged: a select stops at 1000 rows without saying so.
+  const parcels: { order_id: string; seller_id: string; tcs_taxable_value: number }[] = [];
+  for (let page = 0; ; page++) {
+    const { data: cons, error: consErr } = await sb
+      .from("order_consignments")
+      .select("order_id, seller_id, tcs_taxable_value")
+      .eq("status", "delivered")
+      .gte("delivered_at", from)
+      .lt("delivered_at", to)
+      .order("order_id")
+      .order("seller_id")
+      .range(page * 1000, page * 1000 + 999);
+    if (consErr) throw consErr;
+    parcels.push(...((cons ?? []) as typeof parcels));
+    if ((cons ?? []).length < 1000) break;
+  }
+  if (parcels.length === 0) {
     return emptyWorking(year, month, rate, straddlesChange, collectorState);
   }
 
-  // POS per order, off the address snapshot taken at order time.
+  // POS per order, off the address snapshot taken at order time. Chunked
+  // because `in` with thousands of ids is refused.
   const posByOrder = new Map<string, string | null>();
-  for (const o of orderRows) {
-    const state = typeof o.address_snapshot?.state === "string" ? (o.address_snapshot.state as string) : null;
-    posByOrder.set(o.id, stateCodeFromName(state));
-  }
-
-  // Taxable value per parcel, as stamped at order time (migration 075). Read
-  // rather than recomputed from line totals: this is the figure TCS was
-  // actually withheld on, so the return and the money agree by construction.
-  // Chunked because `in` with thousands of ids is refused.
-  const parcels: { order_id: string; seller_id: string; tcs_taxable_value: number }[] = [];
   const returnLines: { order_id: string; seller_id: string; amount: number }[] = [];
-  const ids = [...posByOrder.keys()];
+  const ids = [...new Set(parcels.map(p => p.order_id))];
   for (let i = 0; i < ids.length; i += 500) {
     const chunk = ids.slice(i, i + 500);
-    const [{ data: cons, error: consErr }, { data: rets, error: retsErr }] = await Promise.all([
-      sb.from("order_consignments").select("order_id, seller_id, tcs_taxable_value").in("order_id", chunk),
+    const [{ data: orders, error }, { data: rets, error: retsErr }] = await Promise.all([
+      sb.from("orders").select("id, address_snapshot").in("id", chunk),
       // A rejected return is not a return: the goods stayed with the customer,
       // so its value must not come off the seller's supplies.
       sb
@@ -150,9 +151,12 @@ export async function getGstr8Working(year: number, month: number): Promise<Gstr
         .in("order_id", chunk)
         .neq("returns.status", "rejected")
     ]);
-    if (consErr) throw consErr;
+    if (error) throw error;
     if (retsErr) throw retsErr;
-    parcels.push(...((cons ?? []) as typeof parcels));
+    for (const o of (orders ?? []) as { id: string; address_snapshot: Record<string, unknown> | null }[]) {
+      const state = typeof o.address_snapshot?.state === "string" ? (o.address_snapshot.state as string) : null;
+      posByOrder.set(o.id, stateCodeFromName(state));
+    }
     returnLines.push(...((rets ?? []) as unknown as typeof returnLines));
   }
 
@@ -208,10 +212,14 @@ export async function getGstr8Working(year: number, month: number): Promise<Gstr
   // Returned value comes off the seller whose goods came back. `amount` is
   // GST-inclusive like a line total, so the taxable part is extracted to sit on
   // the same footing as the gross above.
+  const inPeriod = new Set(parcels.map(p => `${p.order_id}|${p.seller_id}`));
   for (const line of returnLines) {
+    // Only goods from a parcel reported in this period: another seller's box
+    // in the same order may not be delivered yet.
+    if (!inPeriod.has(`${line.order_id}|${line.seller_id}`)) continue;
     const row = rowFor(line.seller_id, line.order_id);
-    // A return against an order outside this period has no row to reduce; it
-    // belongs to the period the supply was made in, not this one.
+    // A return against a parcel not delivered in this period has no row to
+    // reduce; it belongs to the period the supply was reported in.
     if (!row) continue;
     row.returns_unregistered = round2(row.returns_unregistered + taxableValue(Number(line.amount ?? 0)));
   }
