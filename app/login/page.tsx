@@ -7,6 +7,7 @@ import { BadgeCheck, Truck, ShieldCheck } from "lucide-react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { resolvePostLoginDest } from "@/lib/auth-redirect";
 import { readGuestLines, clearGuestLines } from "@/features/cart/guestStore";
+import { PasswordInput } from "@/components/PasswordInput";
 
 type Mode = "signin" | "signup";
 
@@ -286,8 +287,7 @@ function LoginForm() {
                 </div>
                 <div>
                   <label className="text-[13px] font-semibold text-ink-700 block mb-1">Password</label>
-                  <input
-                    type="password"
+                  <PasswordInput
                     required
                     minLength={6}
                     value={password}
@@ -332,8 +332,7 @@ function LoginForm() {
                 </div>
                 <div>
                   <label className="text-[13px] font-semibold text-ink-700 block mb-1">Password</label>
-                  <input
-                    type="password"
+                  <PasswordInput
                     required
                     minLength={6}
                     value={password}
@@ -345,8 +344,7 @@ function LoginForm() {
                 </div>
                 <div>
                   <label className="text-[13px] font-semibold text-ink-700 block mb-1">Confirm password</label>
-                  <input
-                    type="password"
+                  <PasswordInput
                     required
                     minLength={6}
                     value={confirmPassword}

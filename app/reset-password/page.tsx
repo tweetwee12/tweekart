@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { PasswordInput } from "@/components/PasswordInput";
 
 const inputClass =
   "w-full h-11 px-3.5 rounded-md border border-ink-300 text-sm text-navy-800 outline-none focus:border-orange-500 transition-colors placeholder:text-ink-400";
@@ -65,9 +66,8 @@ export default function ResetPasswordPage() {
               <label htmlFor="password" className="text-[13px] font-semibold text-ink-700 block mb-1">
                 New password
               </label>
-              <input
+              <PasswordInput
                 id="password"
-                type="password"
                 required
                 minLength={6}
                 value={password}
@@ -80,9 +80,8 @@ export default function ResetPasswordPage() {
               <label htmlFor="confirm" className="text-[13px] font-semibold text-ink-700 block mb-1">
                 Confirm new password
               </label>
-              <input
+              <PasswordInput
                 id="confirm"
-                type="password"
                 required
                 minLength={6}
                 value={confirm}

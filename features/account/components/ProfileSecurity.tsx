@@ -3,6 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { PasswordInput } from "@/components/PasswordInput";
 
 const input = "w-full h-10 px-3 rounded-md border border-ink-300 text-sm";
 const card = "bg-white border border-ink-200 rounded-xl p-5 space-y-3";
@@ -115,8 +116,8 @@ export function ProfileSecurity({ name: initialName, email }: { name: string; em
 
       <form onSubmit={changePassword} className={card}>
         <h2 className="font-display font-extrabold text-base">Password</h2>
-        <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="New password" autoComplete="new-password" className={input} aria-label="New password" />
-        <input type="password" value={confirm} onChange={e => setConfirm(e.target.value)} placeholder="Confirm new password" autoComplete="new-password" className={input} aria-label="Confirm new password" />
+        <PasswordInput value={password} onChange={e => setPassword(e.target.value)} placeholder="New password" autoComplete="new-password" className={input} aria-label="New password" />
+        <PasswordInput value={confirm} onChange={e => setConfirm(e.target.value)} placeholder="Confirm new password" autoComplete="new-password" className={input} aria-label="Confirm new password" />
         {note("password")}
         <div className="flex flex-wrap items-center gap-3">
           <button type="submit" disabled={busy !== null || !password} className={button}>{busy === "password" ? "Saving…" : "Change password"}</button>

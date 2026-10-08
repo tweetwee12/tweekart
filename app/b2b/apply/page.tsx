@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Building2, Tags, Wallet, PackageCheck } from "lucide-react";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { PasswordInput } from "@/components/PasswordInput";
 
 type Mode = "signup" | "signin";
 type Method = "password" | "otp";
@@ -330,8 +331,7 @@ function B2BAuthPanel() {
                 </div>
                 <div>
                   <label className="text-[13px] font-semibold text-ink-700 block mb-1">Password</label>
-                  <input
-                    type="password"
+                  <PasswordInput
                     required
                     minLength={6}
                     value={password}
