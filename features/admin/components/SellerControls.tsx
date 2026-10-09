@@ -4,8 +4,8 @@ import { useRouter } from "next/navigation";
 import { MapPin, Pause, Play, Trash2 } from "lucide-react";
 import { RejectionDialog } from "./RejectionDialog";
 import { PickupAddressDialog } from "./PickupAddressDialog";
-import { SellerDeleteDialog } from "./SellerDeleteDialog";
-import { describeDeletion, type DeleteSellerSuccess } from "../seller-delete";
+import { SellerDeleteDialog, SellerDeletedBanner } from "./SellerDeleteDialog";
+import type { DeleteSellerSuccess } from "../seller-delete";
 import { DataCard, DataCardList, DataCardHeader, DataCardActions } from "@/components/DataCard";
 
 type Row = {
@@ -104,27 +104,7 @@ export function SellersTable({ sellers }: { sellers: Row[] }) {
 
   return (
     <>
-      {deleted && (
-        <div className="mb-3 bg-success-50 border border-success-100 rounded-xl px-4 py-3 flex items-start justify-between gap-3">
-          <p className="text-[13px] text-ink-800">
-            <span className="font-bold">{deleted.business_name}</span> was deleted.{" "}
-            {describeDeletion(deleted)}
-            {deleted.auth_user_error && (
-              <span className="block mt-1 font-semibold text-warning-700">
-                The account data is gone, but their login could not be removed ({deleted.auth_user_error}). It
-                grants nothing without a profile — retry from Users if you want it cleared.
-              </span>
-            )}
-          </p>
-          <button
-            type="button"
-            onClick={() => setDeleted(null)}
-            className="text-[12px] font-bold text-ink-500 hover:text-ink-900 shrink-0"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
+      {deleted && <SellerDeletedBanner result={deleted} onDismiss={() => setDeleted(null)} />}
 
       {/* Mobile: stacked cards */}
       <DataCardList>

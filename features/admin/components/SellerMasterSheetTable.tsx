@@ -1,7 +1,14 @@
+"use client";
+import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Pause, Play, Trash2 } from "lucide-react";
 import { rupees } from "@/lib/format";
 import type { SellerMasterRow } from "@/features/admin/server/sellerMasterSheet";
+import type { DeleteSellerSuccess } from "@/features/admin/seller-delete";
 import { DataCard, DataCardList, DataCardHeader, DataCardRow, DataCardActions } from "@/components/DataCard";
+import { RejectionDialog } from "./RejectionDialog";
+import { SellerDeleteDialog, SellerDeletedBanner } from "./SellerDeleteDialog";
 
 function formatAddress(r: SellerMasterRow): string {
   return [r.address_line1, r.city, [r.state, r.pincode].filter(Boolean).join(" ")].filter(Boolean).join(", ") || "—";
@@ -64,16 +71,84 @@ function ReturnsCell({ r }: { r: SellerMasterRow }) {
 }
 
 export function SellerMasterSheetTable({ rows }: { rows: SellerMasterRow[] }) {
-  if (rows.length === 0) {
-    return (
-      <div className="bg-white border border-ink-200 rounded-xl p-8 text-center text-sm text-ink-500">
-        No sellers match these filters.
-      </div>
-    );
+  const router = useRouter();
+  const [suspendTarget, setSuspendTarget] = useState<SellerMasterRow | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<SellerMasterRow | null>(null);
+  const [deleted, setDeleted] = useState<DeleteSellerSuccess | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function setSuspended(sellerId: string, suspended: boolean, reason = "") {
+    setBusyId(sellerId);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/sellers/${sellerId}/suspend`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ suspended, reason })
+      });
+      if (!res.ok) setError(`Couldn't ${suspended ? "suspend" : "unsuspend"} the seller. Please try again.`);
+    } catch {
+      setError("Couldn't reach the server. Please try again.");
+    } finally {
+      setBusyId(null);
+      setSuspendTarget(null);
+      router.refresh();
+    }
   }
+
+  // Suspend for active sellers, unsuspend for suspended ones. A pending seller
+  // gets neither: unsuspending sets 'active', which would skip their approval.
+  const actions = (r: SellerMasterRow) => (
+    <>
+      {r.status === "suspended" ? (
+        <button
+          type="button"
+          disabled={busyId === r.seller_id}
+          onClick={() => setSuspended(r.seller_id, false)}
+          className="inline-flex items-center gap-1 h-8 px-3 rounded bg-success-500 text-white text-[12px] font-bold hover:bg-success-700 disabled:opacity-50 whitespace-nowrap"
+        >
+          <Play size={13} strokeWidth={1.75} /> Unsuspend
+        </button>
+      ) : r.status === "active" ? (
+        <button
+          type="button"
+          onClick={() => setSuspendTarget(r)}
+          className="inline-flex items-center gap-1 h-8 px-3 rounded border border-danger-500 text-danger-700 text-[12px] font-bold hover:bg-danger-50 whitespace-nowrap"
+        >
+          <Pause size={13} strokeWidth={1.75} /> Suspend
+        </button>
+      ) : null}
+      {/* Secondary styling on purpose: this can't be undone, and the dialog
+          refuses any seller with sales — suspend those instead. */}
+      <button
+        type="button"
+        onClick={() => setDeleteTarget(r)}
+        aria-label={`Delete ${r.business_name}`}
+        className="inline-flex items-center gap-1 h-8 px-3 rounded border border-ink-200 text-ink-600 text-[12px] font-bold hover:border-danger-500 hover:text-danger-700 hover:bg-danger-50 whitespace-nowrap"
+      >
+        <Trash2 size={13} strokeWidth={1.75} /> Delete
+      </button>
+    </>
+  );
 
   return (
     <>
+      {deleted && <SellerDeletedBanner result={deleted} onDismiss={() => setDeleted(null)} />}
+      {error && (
+        <p className="mb-3 bg-danger-50 border border-danger-100 text-danger-700 text-[13px] font-semibold rounded-xl px-4 py-3">
+          {error}
+        </p>
+      )}
+
+      {rows.length === 0 && (
+        <div className="bg-white border border-ink-200 rounded-xl p-8 text-center text-sm text-ink-500">
+          No sellers match these filters.
+        </div>
+      )}
+
+      {rows.length > 0 && (
+      <>
       {/* Mobile: stacked cards */}
       <DataCardList>
         {rows.map(r => (
@@ -102,6 +177,7 @@ export function SellerMasterSheetTable({ rows }: { rows: SellerMasterRow[] }) {
               >
                 View dashboard
               </Link>
+              {actions(r)}
             </DataCardActions>
           </DataCard>
         ))}
@@ -109,7 +185,7 @@ export function SellerMasterSheetTable({ rows }: { rows: SellerMasterRow[] }) {
 
       {/* Desktop: table */}
       <div className="hidden md:block bg-white border border-ink-200 rounded-xl overflow-x-auto">
-        <table className="w-full min-w-[1420px] text-sm">
+        <table className="w-full min-w-[1640px] text-sm">
           <thead className="bg-ink-100 text-ink-600 text-[11px] font-bold uppercase tracking-wider">
             <tr>
               <th className="text-left px-4 py-2.5">Seller</th>
@@ -151,18 +227,45 @@ export function SellerMasterSheetTable({ rows }: { rows: SellerMasterRow[] }) {
                 <td className="px-4 py-3"><PayoutsCell r={r} /></td>
                 <td className="px-4 py-3"><ReturnsCell r={r} /></td>
                 <td className="px-4 py-3 text-right">
-                  <Link
-                    href={`/admin/sellers/master-sheet/${r.seller_id}`}
-                    className="inline-flex items-center h-8 px-3 rounded border border-ink-200 text-[12px] font-bold text-ink-700 hover:bg-ink-100 whitespace-nowrap"
-                  >
-                    View
-                  </Link>
+                  <div className="inline-flex items-center gap-2 justify-end">
+                    <Link
+                      href={`/admin/sellers/master-sheet/${r.seller_id}`}
+                      className="inline-flex items-center h-8 px-3 rounded border border-ink-200 text-[12px] font-bold text-ink-700 hover:bg-ink-100 whitespace-nowrap"
+                    >
+                      View
+                    </Link>
+                    {actions(r)}
+                  </div>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      </>
+      )}
+
+      <SellerDeleteDialog
+        open={!!deleteTarget}
+        sellerId={deleteTarget?.seller_id ?? ""}
+        businessName={deleteTarget?.business_name ?? ""}
+        onClose={() => setDeleteTarget(null)}
+        onDeleted={result => {
+          setDeleteTarget(null);
+          setDeleted(result);
+          router.refresh();
+        }}
+      />
+      <RejectionDialog
+        open={!!suspendTarget}
+        title={`Suspend ${suspendTarget?.business_name ?? ""}?`}
+        description="This blocks the seller from all write actions. The reason is audit-logged and shown internally."
+        ctaLabel="Suspend seller"
+        onClose={() => setSuspendTarget(null)}
+        onConfirm={async reason => {
+          if (suspendTarget) await setSuspended(suspendTarget.seller_id, true, reason);
+        }}
+      />
     </>
   );
 }

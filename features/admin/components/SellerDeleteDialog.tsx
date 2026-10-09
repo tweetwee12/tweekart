@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle } from "lucide-react";
-import { describeRefusal, type DeleteSellerRefusal, type DeleteSellerSuccess } from "../seller-delete";
+import { describeDeletion, describeRefusal, type DeleteSellerRefusal, type DeleteSellerSuccess } from "../seller-delete";
 
 // Confirm dialog for deleting a seller account. Deliberately heavier than
 // RejectionDialog: this removes data permanently and there is no undo, so the
@@ -158,6 +158,32 @@ export function SellerDeleteDialog({
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+// Shown after a delete, once the row has gone, so the admin sees what was
+// actually removed rather than the seller silently vanishing from the table.
+export function SellerDeletedBanner({ result, onDismiss }: { result: DeleteSellerSuccess; onDismiss: () => void }) {
+  return (
+    <div className="mb-3 bg-success-50 border border-success-100 rounded-xl px-4 py-3 flex items-start justify-between gap-3">
+      <p className="text-[13px] text-ink-800">
+        <span className="font-bold">{result.business_name}</span> was deleted.{" "}
+        {describeDeletion(result)}
+        {result.auth_user_error && (
+          <span className="block mt-1 font-semibold text-warning-700">
+            The account data is gone, but their login could not be removed ({result.auth_user_error}). It
+            grants nothing without a profile — retry from Users if you want it cleared.
+          </span>
+        )}
+      </p>
+      <button
+        type="button"
+        onClick={onDismiss}
+        className="text-[12px] font-bold text-ink-500 hover:text-ink-900 shrink-0"
+      >
+        Dismiss
+      </button>
     </div>
   );
 }
