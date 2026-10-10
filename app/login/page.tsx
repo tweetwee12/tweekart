@@ -1,5 +1,5 @@
 "use client";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -16,9 +16,19 @@ function LoginForm() {
   const searchParams = useSearchParams();
   const next = searchParams.get("next") || "/";
   const initialMode: Mode = searchParams.get("mode") === "signup" ? "signup" : "signin";
-  // Seller signup while the admin's email-signup switch is off (migration 100):
-  // creating an account offers Google only. Signing in keeps email + password.
-  const googleOnlySignup = searchParams.get("signup") === "google";
+  // The admin's email-signup switch (migration 100): off = creating an account
+  // offers Google only. Signing in keeps email + password. `signup=google`
+  // (from the seller pages) forces it; otherwise ask the server, and keep the
+  // form hidden until it answers so it never flashes on and off.
+  const forcedGoogleOnly = searchParams.get("signup") === "google";
+  const [emailSignup, setEmailSignup] = useState<boolean | null>(forcedGoogleOnly ? false : null);
+  useEffect(() => {
+    if (forcedGoogleOnly) return;
+    fetch("/api/signup-options")
+      .then(r => r.json())
+      .then(d => setEmailSignup(d?.email_signup !== false))
+      .catch(() => setEmailSignup(true));
+  }, [forcedGoogleOnly]);
 
   const [mode, setMode] = useState<Mode>(initialMode);
   const [email, setEmail] = useState("");
@@ -158,10 +168,10 @@ function LoginForm() {
 
   const heading = mode === "signup" ? "Create your account" : "Sign in";
 
-  const emailFormHidden = mode === "signup" && googleOnlySignup;
+  const emailFormHidden = mode === "signup" && emailSignup !== true;
 
   const subheading = emailFormHidden
-    ? "Seller accounts are created with Google."
+    ? "Create your account with Google."
     : mode === "signup"
       ? "Join Tweekart to check out and track orders."
       : "Welcome back to Tweekart.";

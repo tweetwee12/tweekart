@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { isSellerEmailSignupAllowed } from "@/features/seller/signup-settings";
+import { isEmailSignupAllowed } from "@/features/seller/signup-settings";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +9,6 @@ export const dynamic = "force-dynamic";
 // once the account exists. While the admin has seller email signup switched
 // off (migration 100), `signup=google` makes that page offer Google only.
 export default async function SellerRegisterPage() {
-  const googleOnly = !(await isSellerEmailSignupAllowed());
+  const googleOnly = !(await isEmailSignupAllowed());
   redirect(`/login?mode=signup&next=/seller/apply${googleOnly ? "&signup=google" : ""}`);
 }

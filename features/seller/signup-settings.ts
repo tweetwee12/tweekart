@@ -19,16 +19,16 @@ export async function isGstVerificationRequired(): Promise<boolean> {
 }
 
 /**
- * Whether new sellers may create their account with email + password
- * (migration 100, the switch on /admin/sellers). Off = seller accounts are
- * created with Google only: the seller sign-up page hides the email form and
- * an application from an account without a Google identity is refused.
- * Existing sellers are untouched and still sign in with email.
+ * Whether new accounts may be created with email + password (migration 100,
+ * the switch on /admin/sellers). Off = Google only: the "Create your account"
+ * page hides the email form for everyone, and a seller application from an
+ * account without a Google identity is refused. Existing accounts are
+ * untouched and still sign in with email.
  *
  * Fails open: an unreadable row (or 100 not applied yet) keeps email signup,
  * rather than changing signup by accident.
  */
-export async function isSellerEmailSignupAllowed(): Promise<boolean> {
+export async function isEmailSignupAllowed(): Promise<boolean> {
   const { data, error } = await supabaseAdmin()
     .from("seller_signup_settings")
     .select("allow_seller_registration")

@@ -5,7 +5,7 @@ import { CartProvider } from "@/features/cart/CartProvider";
 import { requireSeller } from "@/features/seller/auth";
 import { getAuthUserId } from "@/features/cart/server";
 import { getGstVerification } from "@/features/seller/gst";
-import { hasGoogleIdentity, isGstVerificationRequired, isSellerEmailSignupAllowed } from "@/features/seller/signup-settings";
+import { hasGoogleIdentity, isGstVerificationRequired, isEmailSignupAllowed } from "@/features/seller/signup-settings";
 import { SellerApplyForm } from "./SellerApplyForm";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +14,7 @@ export default async function SellerApplyPage() {
   const auth = await requireSeller();
   if (auth.ok) redirect("/seller/dashboard");
   // Off = the admin's switch (migration 100): new seller accounts are Google only.
-  const emailSignupAllowed = await isSellerEmailSignupAllowed();
+  const emailSignupAllowed = await isEmailSignupAllowed();
   if (auth.reason === "unauthenticated") {
     redirect(`/login?next=/seller/apply${emailSignupAllowed ? "" : "&signup=google"}`);
   }

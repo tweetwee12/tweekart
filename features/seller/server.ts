@@ -7,7 +7,7 @@ import { validateSellerReferralCode } from "@/features/agent/server";
 import { getSellerProfile } from "./auth";
 import { liveIdentity } from "./profile";
 import { getGstVerification, isTrustworthyVerification } from "./gst";
-import { hasGoogleIdentity, isGstVerificationRequired, isSellerEmailSignupAllowed } from "./signup-settings";
+import { hasGoogleIdentity, isGstVerificationRequired, isEmailSignupAllowed } from "./signup-settings";
 import { LOW_STOCK_THRESHOLD, SELLER_PAGE_SIZE, validateTierLadder, listingStatusOf, packageErrors, type PackageDraft } from "./types";
 import { sortTiers } from "@/features/b2b/pricing";
 import { MAX_VARIANT_GROUP_SIZE } from "@/lib/variant-group";
@@ -1428,7 +1428,7 @@ export async function submitSellerApplication(
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   // The admin's "sellers may sign up with email" switch (migration 100): off
   // means a new seller's account has to be a Google one.
-  if (!(await isSellerEmailSignupAllowed()) && !(await hasGoogleIdentity(userId))) {
+  if (!(await isEmailSignupAllowed()) && !(await hasGoogleIdentity(userId))) {
     return { ok: false, reason: "google_account_required" };
   }
 

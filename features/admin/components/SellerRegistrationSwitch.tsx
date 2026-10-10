@@ -2,9 +2,9 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-// "Sellers can create an account with email" (migration 100). Off = a new
-// seller's account is created with Google only; sellers who already have an
-// account still log in with email as usual.
+// "Allow creating an account with email" (migration 100). Off = new accounts
+// (customers and sellers) are created with Google only; anyone who already
+// has an account still logs in with email as usual.
 export function SellerRegistrationSwitch({ open }: { open: boolean }) {
   const router = useRouter();
   const [value, setValue] = useState(open);
@@ -43,12 +43,12 @@ export function SellerRegistrationSwitch({ open }: { open: boolean }) {
         />
         <span>
           <span className="block font-bold text-sm">
-            Sellers can create an account with email {pending && <span className="text-ink-500 font-semibold">· Saving…</span>}
+            Allow creating an account with email {pending && <span className="text-ink-500 font-semibold">· Saving…</span>}
           </span>
           <span className="block text-[12px] text-ink-500 mt-0.5 max-w-2xl">
             {value
-              ? "On: new sellers can create their account with email and password, or with Google."
-              : "Off: new sellers create their account with Google only — the email and password form is hidden on the seller sign-up page. Existing sellers still log in with email as usual."}
+              ? "On: the Create your account page offers email and password, or Google."
+              : "Off: the Create your account page shows Continue with Google only — the email and password fields are hidden, for customers and sellers. Existing accounts still log in with email as usual."}
           </span>
         </span>
       </label>
