@@ -177,8 +177,8 @@ export function SellerApplyForm({
         router.push("/login?next=/seller/apply");
         return;
       }
-      if (data.reason === "registration_closed") {
-        setServerError("New seller registration is closed right now. Please check back later.");
+      if (data.reason === "google_account_required") {
+        setServerError("Seller accounts are created with Google. Sign out, then sign up again with Continue with Google.");
         return;
       }
       if (data.reason === "invalid_email") {

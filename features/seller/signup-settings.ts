@@ -19,14 +19,16 @@ export async function isGstVerificationRequired(): Promise<boolean> {
 }
 
 /**
- * Whether new sellers may register (migration 100, the switch on
- * /admin/sellers). Off only blocks new applications — existing sellers still
- * log in.
+ * Whether new sellers may create their account with email + password
+ * (migration 100, the switch on /admin/sellers). Off = seller accounts are
+ * created with Google only: the seller sign-up page hides the email form and
+ * an application from an account without a Google identity is refused.
+ * Existing sellers are untouched and still sign in with email.
  *
- * Fails open: an unreadable row (or 100 not applied yet) keeps registration as
- * it was, rather than shutting signup by accident.
+ * Fails open: an unreadable row (or 100 not applied yet) keeps email signup,
+ * rather than changing signup by accident.
  */
-export async function isSellerRegistrationOpen(): Promise<boolean> {
+export async function isSellerEmailSignupAllowed(): Promise<boolean> {
   const { data, error } = await supabaseAdmin()
     .from("seller_signup_settings")
     .select("allow_seller_registration")
@@ -34,6 +36,16 @@ export async function isSellerRegistrationOpen(): Promise<boolean> {
     .maybeSingle();
   if (error || !data) return true;
   return (data as { allow_seller_registration: boolean }).allow_seller_registration !== false;
+}
+
+/** Whether this account can sign in with Google (has a Google identity). */
+export async function hasGoogleIdentity(userId: string): Promise<boolean> {
+  const { data, error } = await supabaseAdmin().auth.admin.getUserById(userId);
+  if (error || !data?.user) return false;
+  const u = data.user;
+  if (u.identities?.some(i => i.provider === "google")) return true;
+  const providers = (u.app_metadata?.providers ?? [u.app_metadata?.provider]) as unknown[];
+  return providers.includes("google");
 }
 
 export type SellerSignupSettingsPatch = {

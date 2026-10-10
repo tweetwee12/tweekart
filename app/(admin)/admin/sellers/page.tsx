@@ -6,7 +6,7 @@ import { SellerApplicationsList } from "@/features/admin/components/SellerApplic
 import { SellerProfileChangesList } from "@/features/admin/components/SellerProfileChangesList";
 import { GstVerificationSwitch } from "@/features/admin/components/GstVerificationSwitch";
 import { SellerRegistrationSwitch } from "@/features/admin/components/SellerRegistrationSwitch";
-import { isGstVerificationRequired, isSellerRegistrationOpen } from "@/features/seller/signup-settings";
+import { isGstVerificationRequired, isSellerEmailSignupAllowed } from "@/features/seller/signup-settings";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +16,7 @@ export default async function AdminSellersPage() {
     listSellerApplications("pending"),
     listSellerProfileChangeRequests("pending"),
     isGstVerificationRequired(),
-    isSellerRegistrationOpen()
+    isSellerEmailSignupAllowed()
   ]);
 
   return (

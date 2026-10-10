@@ -5,7 +5,7 @@ import { CartProvider } from "@/features/cart/CartProvider";
 import { requireSeller } from "@/features/seller/auth";
 import { getAuthUserId } from "@/features/cart/server";
 import { getGstVerification } from "@/features/seller/gst";
-import { isGstVerificationRequired, isSellerRegistrationOpen } from "@/features/seller/signup-settings";
+import { hasGoogleIdentity, isGstVerificationRequired, isSellerEmailSignupAllowed } from "@/features/seller/signup-settings";
 import { SellerApplyForm } from "./SellerApplyForm";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +13,11 @@ export const dynamic = "force-dynamic";
 export default async function SellerApplyPage() {
   const auth = await requireSeller();
   if (auth.ok) redirect("/seller/dashboard");
-  if (auth.reason === "unauthenticated") redirect("/login?next=/seller/apply");
+  // Off = the admin's switch (migration 100): new seller accounts are Google only.
+  const emailSignupAllowed = await isSellerEmailSignupAllowed();
+  if (auth.reason === "unauthenticated") {
+    redirect(`/login?next=/seller/apply${emailSignupAllowed ? "" : "&signup=google"}`);
+  }
   if (auth.reason === "pending_application") redirect("/seller/apply/pending");
   // "rejected_application" and "not_seller" both fall through to render the form
   // (rejected applicants re-apply from here — see app/seller/apply/rejected/page.tsx).
@@ -22,24 +26,32 @@ export default async function SellerApplyPage() {
   // permanent proof, so the form starts with the field filled and locked rather
   // than putting them through GSTN's OTP a second time.
   const userId = await getAuthUserId();
-  const [verification, gstVerificationRequired, registrationOpen] = await Promise.all([
+  const [verification, gstVerificationRequired, googleAccount] = await Promise.all([
     userId ? getGstVerification(userId) : null,
     isGstVerificationRequired(),
-    isSellerRegistrationOpen()
+    !emailSignupAllowed && userId ? hasGoogleIdentity(userId) : true
   ]);
 
-  // The admin's "Allow new seller registration" switch (migration 100) is off.
-  if (!registrationOpen) {
+  // Email signup is off for sellers and this account has no Google sign-in.
+  if (!googleAccount) {
     return (
       <CartProvider isAuth={true}>
         <TopNav />
         <main className="bg-[var(--bg-page)] min-h-[calc(100vh-200px)]">
           <div className="max-w-[720px] mx-auto px-4 md:px-6 py-10">
-            <h1 className="font-display font-extrabold text-3xl tracking-tight">Seller registration is closed</h1>
+            <h1 className="font-display font-extrabold text-3xl tracking-tight">Sign up with Google to sell</h1>
             <p className="text-sm text-ink-600 mt-2">
-              We aren&apos;t accepting new sellers right now. Please check back later. Already a seller?{" "}
-              <a href="/seller/login" className="font-bold text-orange-600 underline">Log in here</a>.
+              Seller accounts are created with Google. Sign out, then create your seller account with
+              Continue with Google.
             </p>
+            <form action="/auth/signout?next=/seller/register" method="post" className="mt-5">
+              <button
+                type="submit"
+                className="h-11 px-5 rounded-md bg-orange-500 text-white font-semibold text-sm hover:bg-orange-600"
+              >
+                Sign out and continue with Google
+              </button>
+            </form>
           </div>
         </main>
         <Footer />

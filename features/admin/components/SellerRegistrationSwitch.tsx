@@ -2,8 +2,9 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-// "Allow new seller registration" (migration 100). Off = nobody new can apply
-// to sell; sellers who already have an account still log in as usual.
+// "Sellers can create an account with email" (migration 100). Off = a new
+// seller's account is created with Google only; sellers who already have an
+// account still log in with email as usual.
 export function SellerRegistrationSwitch({ open }: { open: boolean }) {
   const router = useRouter();
   const [value, setValue] = useState(open);
@@ -42,12 +43,12 @@ export function SellerRegistrationSwitch({ open }: { open: boolean }) {
         />
         <span>
           <span className="block font-bold text-sm">
-            Allow new seller registration {pending && <span className="text-ink-500 font-semibold">· Saving…</span>}
+            Sellers can create an account with email {pending && <span className="text-ink-500 font-semibold">· Saving…</span>}
           </span>
           <span className="block text-[12px] text-ink-500 mt-0.5 max-w-2xl">
             {value
-              ? "On: anyone can sign up with their email and apply to become a seller."
-              : "Off: new sellers can't register — the Become a seller page says registration is closed. Existing sellers still log in and sell as usual, and pending applications can still be approved."}
+              ? "On: new sellers can create their account with email and password, or with Google."
+              : "Off: new sellers create their account with Google only — the email and password form is hidden on the seller sign-up page. Existing sellers still log in with email as usual."}
           </span>
         </span>
       </label>

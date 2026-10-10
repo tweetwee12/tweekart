@@ -7,7 +7,7 @@ import { validateSellerReferralCode } from "@/features/agent/server";
 import { getSellerProfile } from "./auth";
 import { liveIdentity } from "./profile";
 import { getGstVerification, isTrustworthyVerification } from "./gst";
-import { isGstVerificationRequired, isSellerRegistrationOpen } from "./signup-settings";
+import { hasGoogleIdentity, isGstVerificationRequired, isSellerEmailSignupAllowed } from "./signup-settings";
 import { LOW_STOCK_THRESHOLD, SELLER_PAGE_SIZE, validateTierLadder, listingStatusOf, packageErrors, type PackageDraft } from "./types";
 import { sortTiers } from "@/features/b2b/pricing";
 import { MAX_VARIANT_GROUP_SIZE } from "@/lib/variant-group";
@@ -1426,8 +1426,11 @@ export async function submitSellerApplication(
     agreement_version?: string;
   }
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
-  // The admin's "Allow new seller registration" switch (migration 100).
-  if (!(await isSellerRegistrationOpen())) return { ok: false, reason: "registration_closed" };
+  // The admin's "sellers may sign up with email" switch (migration 100): off
+  // means a new seller's account has to be a Google one.
+  if (!(await isSellerEmailSignupAllowed()) && !(await hasGoogleIdentity(userId))) {
+    return { ok: false, reason: "google_account_required" };
+  }
 
   // The seller agreement has to be accepted here, not just in the form — this
   // row is the record we would rely on if a seller ever disputes the terms.

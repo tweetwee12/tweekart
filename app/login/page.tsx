@@ -16,6 +16,9 @@ function LoginForm() {
   const searchParams = useSearchParams();
   const next = searchParams.get("next") || "/";
   const initialMode: Mode = searchParams.get("mode") === "signup" ? "signup" : "signin";
+  // Seller signup while the admin's email-signup switch is off (migration 100):
+  // creating an account offers Google only. Signing in keeps email + password.
+  const googleOnlySignup = searchParams.get("signup") === "google";
 
   const [mode, setMode] = useState<Mode>(initialMode);
   const [email, setEmail] = useState("");
@@ -155,8 +158,13 @@ function LoginForm() {
 
   const heading = mode === "signup" ? "Create your account" : "Sign in";
 
-  const subheading =
-    mode === "signup" ? "Join Tweekart to check out and track orders." : "Welcome back to Tweekart.";
+  const emailFormHidden = mode === "signup" && googleOnlySignup;
+
+  const subheading = emailFormHidden
+    ? "Seller accounts are created with Google."
+    : mode === "signup"
+      ? "Join Tweekart to check out and track orders."
+      : "Welcome back to Tweekart.";
 
   const inputClass =
     "w-full h-11 px-3.5 rounded-md border border-ink-300 text-sm text-navy-800 outline-none focus:border-orange-500 transition-colors placeholder:text-ink-400";
@@ -254,11 +262,15 @@ function LoginForm() {
             </button>
 
             {/* Divider */}
-            <div className="flex items-center gap-3 my-5">
-              <div className="h-px flex-1 bg-ink-200" />
-              <span className="text-[12px] text-ink-500 font-semibold">or</span>
-              <div className="h-px flex-1 bg-ink-200" />
-            </div>
+            {emailFormHidden ? (
+              <div className="my-5" />
+            ) : (
+              <div className="flex items-center gap-3 my-5">
+                <div className="h-px flex-1 bg-ink-200" />
+                <span className="text-[12px] text-ink-500 font-semibold">or</span>
+                <div className="h-px flex-1 bg-ink-200" />
+              </div>
+            )}
 
             {error && (
               <div className="bg-danger-50 border border-danger-100 text-danger-700 text-[13px] font-semibold rounded-md px-3 py-2 mb-4">
@@ -316,7 +328,7 @@ function LoginForm() {
               </form>
             )}
 
-            {mode === "signup" && (
+            {mode === "signup" && !emailFormHidden && (
               <form onSubmit={onCreateAccount} className="space-y-3.5">
                 <div>
                   <label className="text-[13px] font-semibold text-ink-700 block mb-1">Email</label>
