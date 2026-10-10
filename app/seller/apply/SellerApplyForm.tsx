@@ -177,6 +177,10 @@ export function SellerApplyForm({
         router.push("/login?next=/seller/apply");
         return;
       }
+      if (data.reason === "registration_closed") {
+        setServerError("New seller registration is closed right now. Please check back later.");
+        return;
+      }
       if (data.reason === "invalid_email") {
         setErrors(e => ({ ...e, contact_email: "Enter a valid email" }));
         return;

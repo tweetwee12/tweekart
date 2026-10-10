@@ -7,7 +7,7 @@ import { validateSellerReferralCode } from "@/features/agent/server";
 import { getSellerProfile } from "./auth";
 import { liveIdentity } from "./profile";
 import { getGstVerification, isTrustworthyVerification } from "./gst";
-import { isGstVerificationRequired } from "./signup-settings";
+import { isGstVerificationRequired, isSellerRegistrationOpen } from "./signup-settings";
 import { LOW_STOCK_THRESHOLD, SELLER_PAGE_SIZE, validateTierLadder, listingStatusOf, packageErrors, type PackageDraft } from "./types";
 import { sortTiers } from "@/features/b2b/pricing";
 import { MAX_VARIANT_GROUP_SIZE } from "@/lib/variant-group";
@@ -1426,6 +1426,9 @@ export async function submitSellerApplication(
     agreement_version?: string;
   }
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
+  // The admin's "Allow new seller registration" switch (migration 100).
+  if (!(await isSellerRegistrationOpen())) return { ok: false, reason: "registration_closed" };
+
   // The seller agreement has to be accepted here, not just in the form — this
   // row is the record we would rely on if a seller ever disputes the terms.
   if (body.agreement_accepted !== true) return { ok: false, reason: "agreement_not_accepted" };

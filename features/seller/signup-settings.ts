@@ -18,11 +18,37 @@ export async function isGstVerificationRequired(): Promise<boolean> {
   return (data as { require_gst_verification: boolean }).require_gst_verification !== false;
 }
 
-export async function setGstVerificationRequired(required: boolean, adminId: string): Promise<{ ok: boolean }> {
+/**
+ * Whether new sellers may register (migration 100, the switch on
+ * /admin/sellers). Off only blocks new applications — existing sellers still
+ * log in.
+ *
+ * Fails open: an unreadable row (or 100 not applied yet) keeps registration as
+ * it was, rather than shutting signup by accident.
+ */
+export async function isSellerRegistrationOpen(): Promise<boolean> {
+  const { data, error } = await supabaseAdmin()
+    .from("seller_signup_settings")
+    .select("allow_seller_registration")
+    .eq("id", 1)
+    .maybeSingle();
+  if (error || !data) return true;
+  return (data as { allow_seller_registration: boolean }).allow_seller_registration !== false;
+}
+
+export type SellerSignupSettingsPatch = {
+  require_gst_verification?: boolean;
+  allow_seller_registration?: boolean;
+};
+
+export async function setSellerSignupSettings(
+  patch: SellerSignupSettingsPatch,
+  adminId: string
+): Promise<{ ok: boolean }> {
   const { error } = await supabaseAdmin()
     .from("seller_signup_settings")
     .upsert(
-      { id: 1, require_gst_verification: required, updated_at: new Date().toISOString(), updated_by: adminId },
+      { id: 1, ...patch, updated_at: new Date().toISOString(), updated_by: adminId },
       { onConflict: "id" }
     );
   return { ok: !error };

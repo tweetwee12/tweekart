@@ -5,16 +5,18 @@ import { SellersTable } from "@/features/admin/components/SellerControls";
 import { SellerApplicationsList } from "@/features/admin/components/SellerApplicationsList";
 import { SellerProfileChangesList } from "@/features/admin/components/SellerProfileChangesList";
 import { GstVerificationSwitch } from "@/features/admin/components/GstVerificationSwitch";
-import { isGstVerificationRequired } from "@/features/seller/signup-settings";
+import { SellerRegistrationSwitch } from "@/features/admin/components/SellerRegistrationSwitch";
+import { isGstVerificationRequired, isSellerRegistrationOpen } from "@/features/seller/signup-settings";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminSellersPage() {
-  const [sellers, apps, profileChanges, gstVerificationRequired] = await Promise.all([
+  const [sellers, apps, profileChanges, gstVerificationRequired, registrationOpen] = await Promise.all([
     listAdminSellers(),
     listSellerApplications("pending"),
     listSellerProfileChangeRequests("pending"),
-    isGstVerificationRequired()
+    isGstVerificationRequired(),
+    isSellerRegistrationOpen()
   ]);
 
   return (
@@ -30,6 +32,7 @@ export default async function AdminSellersPage() {
         </Link>
       </div>
 
+      <SellerRegistrationSwitch open={registrationOpen} />
       <GstVerificationSwitch required={gstVerificationRequired} />
 
       <section className="space-y-3">
