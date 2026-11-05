@@ -1,7 +1,7 @@
 import "server-only";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { trackShipment } from "@/lib/ekart";
-import { statusLabel, statusTone, trackingEffect, trackingUrl, type TrackEvent } from "@/lib/shipment-tracking";
+import { isBackWithSeller, statusLabel, statusTone, trackingEffect, trackingUrl, type TrackEvent } from "@/lib/shipment-tracking";
 import { notifyParcelStatus, notifyTrackingEvent } from "@/features/notifications/order-push";
 
 /**
@@ -28,10 +28,22 @@ export type TrackingUpdate = {
   events?: TrackEvent[];
 };
 
-export type TrackingOutcome = { matched: boolean; moved: "shipped" | "delivered" | null; cancelled: boolean };
+export type TrackingOutcome = {
+  matched: boolean;
+  moved: "shipped" | "delivered" | null;
+  cancelled: boolean;
+  /** An unpaid COD parcel came back to the seller and was cancelled (RTO). */
+  returned?: boolean;
+};
 
 const BEFORE_SHIPPED = ["placed", "confirmed", "packed"];
 const BEFORE_DELIVERED = ["placed", "confirmed", "packed", "shipped"];
+
+/**
+ * audit_logs.actor_user_id for something no person did (the webhook, the cron).
+ * Same nil-uuid marker as the GSTR-8 cron (gstr8Auto.ts).
+ */
+const SYSTEM_ACTOR = "00000000-0000-0000-0000-000000000000";
 
 type ShipmentRef = { id: string; order_id: string; seller_id: string };
 
@@ -121,6 +133,46 @@ export async function applyTracking(update: TrackingUpdate): Promise<TrackingOut
     const didMove = !!moved && moved.length > 0;
     if (didMove) notifyParcelStatus(shipment.order_id, shipment.seller_id, effect);
     return { matched: true, moved: didMove ? effect : null, cancelled: false };
+  }
+
+  // Back with the seller (RTO Delivered). A return otherwise waits for a person,
+  // because it may need a refund — but an unpaid cash-on-delivery parcel has
+  // nothing to refund, so it is closed here: cancelled, never delivered, so no
+  // settlement, no COD, nothing in GSTR-8. A paid one stays for an admin (it
+  // shows under "Returning to seller" on /admin/orders).
+  if (isBackWithSeller(latestStatus) || isBackWithSeller(update.status)) {
+    const { data: order } = await sb
+      .from("orders")
+      .select("payment_method, payment_status")
+      .eq("id", shipment.order_id)
+      .maybeSingle();
+    const o = order as { payment_method: string | null; payment_status: string | null } | null;
+    if (o?.payment_method === "cod" && o.payment_status !== "paid") {
+      const { data: closed } = await sb
+        .from("order_consignments")
+        .update({ status: "cancelled" })
+        .eq("order_id", shipment.order_id)
+        .eq("seller_id", shipment.seller_id)
+        .in("status", BEFORE_DELIVERED)
+        .select("status");
+      if (closed && closed.length > 0) {
+        await recordAppEvent(
+          shipment,
+          "Cancelled",
+          "Returned to the seller undelivered. Cash on delivery was never collected, so the parcel is cancelled."
+        );
+        const { error: auditErr } = await sb.from("audit_logs").insert({
+          actor_user_id: SYSTEM_ACTOR,
+          entity_type: "order",
+          entity_id: shipment.order_id,
+          action: "rto_auto_cancel",
+          payload: { seller_id: shipment.seller_id, tracking_id: id, status: latestStatus, source: "ekart" }
+        });
+        if (auditErr) console.error("rto_auto_cancel_audit_failed", { order: shipment.order_id, error: auditErr.message });
+        return { matched: true, moved: null, cancelled: false, returned: true };
+      }
+    }
+    return { matched: true, moved: null, cancelled: false };
   }
 
   if (effect === "cancelled") {
@@ -340,4 +392,86 @@ async function refreshOne(trackingId: string): Promise<void> {
   } catch (e) {
     console.error("tracking_refresh_failed", { trackingId, error: e instanceof Error ? e.message : e });
   }
+}
+
+// --- returns waiting on a person --------------------------------------------------
+
+export type ReturningParcel = {
+  order_id: string;
+  order_no: string;
+  seller_name: string;
+  tracking_id: string;
+  /** Ekart's latest words: "RTO Requested", "RTO In Transit", "RTO Delivered", … */
+  tracking_status: string;
+  tracking_updated_at: string | null;
+  payment_method: string | null;
+  payment_status: string | null;
+  /** True: Ekart has handed it back to the seller. */
+  back_with_seller: boolean;
+  /** Unpaid COD closes itself once back with the seller; anything paid needs a refund decision. */
+  closes_itself: boolean;
+};
+
+/**
+ * Parcels Ekart is sending back to the seller (RTO) that are still open here.
+ *
+ * Returns are deliberately not settled automatically, except an unpaid COD
+ * parcel once it is back (see applyTracking) — so without this list a paid
+ * parcel coming back would sit at "Shipped" with nobody told. /admin/orders
+ * shows it above the order table.
+ */
+export async function listReturningParcels(): Promise<ReturningParcel[]> {
+  const sb = supabaseAdmin();
+  const { data: shipments, error } = await sb
+    .from("order_shipments")
+    .select("order_id, seller_id, awb_code, tracking_status, tracking_updated_at")
+    .eq("provider", "ekart")
+    .neq("status", "cancelled")
+    .not("awb_code", "is", null)
+    .not("tracking_status", "is", null);
+  if (error) throw error;
+  const rto = ((shipments ?? []) as Array<{
+    order_id: string;
+    seller_id: string;
+    awb_code: string;
+    tracking_status: string;
+    tracking_updated_at: string | null;
+  }>).filter(s => trackingEffect(s.tracking_status) === "returning");
+  if (rto.length === 0) return [];
+
+  const orderIds = [...new Set(rto.map(s => s.order_id))];
+  const sellerIds = [...new Set(rto.map(s => s.seller_id))];
+  const [{ data: parcels }, { data: orders }, { data: sellers }] = await Promise.all([
+    sb.from("order_consignments").select("order_id, seller_id, status").in("order_id", orderIds),
+    sb.from("orders").select("id, order_no, payment_method, payment_status").in("id", orderIds),
+    sb.from("sellers").select("user_id, business_name").in("user_id", sellerIds)
+  ]);
+  const open = new Set(
+    ((parcels ?? []) as Array<{ order_id: string; seller_id: string; status: string }>)
+      .filter(p => p.status !== "delivered" && p.status !== "cancelled")
+      .map(p => `${p.order_id}|${p.seller_id}`)
+  );
+  const orderById = new Map(
+    ((orders ?? []) as Array<{ id: string; order_no: string; payment_method: string | null; payment_status: string | null }>).map(o => [o.id, o])
+  );
+  const sellerName = new Map(((sellers ?? []) as Array<{ user_id: string; business_name: string }>).map(s => [s.user_id, s.business_name]));
+
+  return rto
+    .filter(s => open.has(`${s.order_id}|${s.seller_id}`))
+    .map(s => {
+      const o = orderById.get(s.order_id);
+      return {
+        order_id: s.order_id,
+        order_no: o?.order_no ?? s.order_id,
+        seller_name: sellerName.get(s.seller_id) ?? "Seller",
+        tracking_id: s.awb_code,
+        tracking_status: s.tracking_status,
+        tracking_updated_at: s.tracking_updated_at,
+        payment_method: o?.payment_method ?? null,
+        payment_status: o?.payment_status ?? null,
+        back_with_seller: isBackWithSeller(s.tracking_status),
+        closes_itself: o?.payment_method === "cod" && o?.payment_status !== "paid"
+      };
+    })
+    .sort((a, b) => (b.tracking_updated_at ?? "").localeCompare(a.tracking_updated_at ?? ""));
 }

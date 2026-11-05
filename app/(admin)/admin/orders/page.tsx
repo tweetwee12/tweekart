@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { listAdminOrders } from "@/features/admin/server";
 import { OrdersAdminTable } from "@/features/admin/components/OrdersAdminTable";
+import { ReturningParcelsPanel } from "@/features/admin/components/ReturningParcelsPanel";
+import { listReturningParcels } from "@/features/shipping/tracking";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +18,14 @@ export default async function AdminOrdersPage({
   const status = sp.status ?? "";
   const q = sp.q ?? "";
 
-  const rows = await listAdminOrders({ type, status: status || undefined, q: q || undefined });
+  const [rows, returning] = await Promise.all([
+    listAdminOrders({ type, status: status || undefined, q: q || undefined }),
+    // Never let the panel take the order list down with it.
+    listReturningParcels().catch(e => {
+      console.error("returning_parcels_failed", e instanceof Error ? e.message : e);
+      return [];
+    })
+  ]);
 
   return (
     <div className="space-y-5">
@@ -26,6 +35,8 @@ export default async function AdminOrdersPage({
           Filter by type and status. Manual status overrides require a reason and are audit-logged.
         </p>
       </header>
+
+      <ReturningParcelsPanel parcels={returning} />
 
       <form className="flex flex-wrap gap-3 items-end bg-white border border-ink-200 rounded-xl p-3">
         <FormField label="Type">

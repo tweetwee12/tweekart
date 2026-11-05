@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { statusLabel, statusTone, toTrackEvent, trackingEffect, trackingUrl } from "@/lib/shipment-tracking";
+import { isBackWithSeller, statusLabel, statusTone, toTrackEvent, trackingEffect, trackingUrl } from "@/lib/shipment-tracking";
 
 // Pure-logic tests: no browser, no server, no Ekart. Statuses are Ekart's own
 // words (swift_status in docs/ekart/openapi.yaml).
@@ -20,6 +20,14 @@ test.describe("trackingEffect (Ekart statuses)", () => {
   test("returns are never read as shipments or deliveries", () => {
     for (const s of ["RTO Requested", "Seller RTO Requested", "RTO In Transit", "RTO Out for Delivery", "RTO Failed", "RTO Shipment Delayed"]) {
       expect(trackingEffect(s), s).toBe("returning");
+    }
+  });
+
+  test("only 'RTO Delivered' means the parcel is back with the seller", () => {
+    expect(isBackWithSeller("RTO Delivered")).toBe(true);
+    expect(isBackWithSeller("RTO_DELIVERED")).toBe(true);
+    for (const s of ["RTO Requested", "Seller RTO Requested", "RTO In Transit", "RTO Out for Delivery", "RTO Failed", "RTO Delivery Failed", "Delivered", "", null]) {
+      expect(isBackWithSeller(s), String(s)).toBe(false);
     }
   });
 

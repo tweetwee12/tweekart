@@ -31,6 +31,16 @@ export function trackingEffect(status: string | null | undefined): TrackingEffec
   return null;
 }
 
+/**
+ * The return is over: Ekart has handed the parcel back to the seller ("RTO
+ * Delivered" — delivered to origin). Every other RTO status means it is still
+ * on its way back, or the return itself failed.
+ */
+export function isBackWithSeller(status: string | null | undefined): boolean {
+  const s = (status ?? "").trim().toUpperCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ");
+  return s === "RTO DELIVERED";
+}
+
 /** Public tracking page for an Ekart shipment. */
 export function trackingUrl(trackingId: string): string {
   return `https://app.elite.ekartlogistics.in/track/${encodeURIComponent(trackingId)}`;
