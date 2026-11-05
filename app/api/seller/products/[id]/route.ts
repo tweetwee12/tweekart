@@ -15,6 +15,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   // Same gate as creation: a re-submitted listing still has to be collectible.
   const blocked = await pickupBlockFor(auth.userId);
   if (blocked) return NextResponse.json({ ok: false, ...blocked }, { status: 409 });
-  await resubmitSellerProduct(auth.userId, id, result.value);
+  const saved = await resubmitSellerProduct(auth.userId, id, result.value);
+  if (!saved.ok) return NextResponse.json(saved, { status: 404 });
   return NextResponse.json({ ok: true });
 }

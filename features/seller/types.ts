@@ -669,6 +669,9 @@ export function validateProductDraft(d: Partial<ProductDraft>): { ok: true; valu
       if (!Array.isArray(v.images)) errors.variants = `Variant ${n}: images must be a list`;
       if (typeof v.stock !== "number" || v.stock < 0 || !Number.isInteger(v.stock)) errors.variants = `Variant ${n}: stock must be a whole number ≥ 0`;
       if (v.mrp != null && (typeof v.mrp !== "number" || v.mrp <= 0)) errors.variants = `Variant ${n}: MRP must be greater than 0`;
+      // Checkout charges the variant's own price when it has one (migration
+      // 047), so a zero or negative one would sell the item for nothing.
+      if (v.price != null && (typeof v.price !== "number" || v.price <= 0)) errors.variants = `Variant ${n}: price must be greater than 0`;
       if (v.price != null && v.mrp != null && v.price >= v.mrp) errors.variants = `Variant ${n}: price must be less than MRP`;
       const key = Object.entries(v.attributes)
         .sort(([a], [b]) => a.localeCompare(b))

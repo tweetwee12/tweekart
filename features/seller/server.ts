@@ -477,7 +477,11 @@ export async function createSellerProduct(sellerId: string, draft: ProductDraft)
   return { id: data.id };
 }
 
-export async function resubmitSellerProduct(sellerId: string, id: string, draft: ProductDraft): Promise<void> {
+export async function resubmitSellerProduct(
+  sellerId: string,
+  id: string,
+  draft: ProductDraft
+): Promise<{ ok: true } | { ok: false; reason: "not_found" }> {
   const sb = await supabaseServer();
   const [{ data: cat }, brand_id] = await Promise.all([
     sb.from("categories").select("id").eq("slug", draft.category_slug).maybeSingle(),
@@ -485,7 +489,7 @@ export async function resubmitSellerProduct(sellerId: string, id: string, draft:
   ]);
   const price = draft.discount_price ?? draft.base_price;
   const isB2B = draft.channel === "b2b";
-  await sb
+  const { data: updated, error } = await sb
     .from("products")
     .update({
       name: draft.name,
@@ -533,8 +537,17 @@ export async function resubmitSellerProduct(sellerId: string, id: string, draft:
       submitted_at: new Date().toISOString()
     })
     .eq("id", id)
-    .eq("seller_id", sellerId);
+    .eq("seller_id", sellerId)
+    .select("id")
+    .maybeSingle();
+  if (error) throw error;
+  // No row matched: the listing is not this seller's (or does not exist).
+  // Stop before the variants — saveProductVariants writes by product id alone,
+  // and a listing's variants set its stock (migration 046) and checkout price
+  // (047), so running it here would let any seller rewrite anyone's listing.
+  if (!updated) return { ok: false, reason: "not_found" };
   await saveProductVariants(id, draft.variants);
+  return { ok: true };
 }
 
 // ----------- Orders ------------------------------------------------------
