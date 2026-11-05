@@ -139,7 +139,9 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
                         {" "}· Not registered under GST{g.enrolmentId ? ` · Enrolment no. ${g.enrolmentId}` : ""}
                       </span>
                     )}
-                    {!g.chargesGst && !allChargeGst && (
+                    {/* Only in a mixed order: when nobody charges GST the title
+                        already says "Bill of supply". */}
+                    {!g.chargesGst && !allChargeGst && !noneChargeGst && (
                       <span className="ml-1 text-[11px] font-bold px-1.5 py-0.5 rounded-pill bg-ink-100 text-ink-700">BILL OF SUPPLY</span>
                     )}
                     {g.composition && (
