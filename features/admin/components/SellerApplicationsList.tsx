@@ -3,6 +3,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, X } from "lucide-react";
 import { RejectionDialog } from "./RejectionDialog";
+import { GstRegisterPanel } from "./GstRegisterPanel";
+import type { GstRegisterRecord } from "@/lib/gst/register";
 
 type App = {
   id: string;
@@ -19,6 +21,8 @@ type App = {
   agreement_accepted_at: string | null;
   /** Null when the GSTIN was not proved — applied while verification was off (087). */
   gst_verified_at?: string | null;
+  /** The GST register's entry for gst_number (migration 101); null when never checked. */
+  gst_register?: GstRegisterRecord | null;
   created_at: string;
 };
 
@@ -97,6 +101,14 @@ export function SellerApplicationsList({ applications }: { applications: App[] }
             <div className="text-[12px] text-ink-500 mt-1">
               {a.pickup_address?.line1}, {a.pickup_address?.city}, {a.pickup_address?.district}, {a.pickup_address?.state} {a.pickup_address?.pincode}
             </div>
+            {a.gst_number && (
+              <GstRegisterPanel
+                gstin={a.gst_number}
+                record={a.gst_register ?? null}
+                businessName={a.business_name}
+                pickupState={a.pickup_address?.state}
+              />
+            )}
             {a.reason && (
               <p className="text-[13px] text-ink-700 mt-2 bg-ink-100 rounded-md p-2">
                 <b>Why they want to sell:</b> {a.reason}

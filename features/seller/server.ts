@@ -7,6 +7,8 @@ import { validateSellerReferralCode } from "@/features/agent/server";
 import { getSellerProfile } from "./auth";
 import { liveIdentity } from "./profile";
 import { getGstVerification, isTrustworthyVerification } from "./gst";
+import { checkGstinRegister } from "./gstin-register";
+import { gstRegisterVerdict } from "@/lib/gst/register";
 import { hasGoogleIdentity, isGstVerificationRequired, isEmailSignupAllowed } from "./signup-settings";
 import { LOW_STOCK_THRESHOLD, SELLER_PAGE_SIZE, validateTierLadder, listingStatusOf, packageErrors, type PackageDraft } from "./types";
 import { sortTiers } from "@/features/b2b/pricing";
@@ -1517,6 +1519,25 @@ export async function submitSellerApplication(
     // hold: nobody may apply with a GSTIN another account has proved, or one
     // an existing seller already trades under.
     if (await gstinHeldByAnother(userId, gst)) return { ok: false, reason: "gstin_taken" };
+  }
+
+  // And the GSTIN has to be a live registration (migration 101). The form
+  // shows this as they type; this is the check that holds. Usually a cache hit
+  // — the form's own lookup filled it moments ago.
+  //
+  // Only the register's own answer blocks. No key, gstinapi.in down, out of
+  // credits, or this account over its daily allowance: the application goes
+  // in unchecked, and the admin reviewing it sees "Not checked" and a button.
+  // A seller is never turned away because our lookup service is.
+  if (gst) {
+    const register = await checkGstinRegister(gst, { userId });
+    if (register.ok) {
+      const verdict = gstRegisterVerdict(register.record);
+      if (verdict === "not_found") return { ok: false, reason: "gst_not_registered" };
+      if (verdict === "inactive") return { ok: false, reason: "gst_inactive" };
+    } else if (register.reason === "invalid_gstin") {
+      return { ok: false, reason: "invalid_gst" };
+    }
   }
 
   const sb = await supabaseServer();

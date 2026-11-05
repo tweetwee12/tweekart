@@ -5,6 +5,7 @@ import Link from "next/link";
 import { SELLER_AGREEMENT_UPDATED, SELLER_AGREEMENT_VERSION } from "@/lib/policies";
 import { checkAlternatePhone } from "@/lib/phone";
 import { GstVerifyField, type GstVerificationSummary } from "@/components/GstVerifyField";
+import { GstRegisterStatus, gstRegisterBlockingError, useGstRegisterCheck } from "@/components/GstRegisterStatus";
 import { isPickupRefused, usePickupCheck, PickupPincodeVerdict } from "@/components/PickupPincodeCheck";
 
 const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
@@ -49,6 +50,12 @@ export function SellerApplyForm({
   // will not come to the door makes the whole application moot, so this is
   // settled here rather than discovered at their first order.
   const pickupCheck = usePickupCheck(draft.pincode);
+  // With OTP verification off, the GSTIN is a plain field — so the GST register
+  // (migration 101) is what tells the applicant, as they type, whether it is a
+  // live registration and whose. The OTP modal does its own preview, so the
+  // lookup only runs for the plain field.
+  const plainGstField = !(gstVerificationRequired || verified);
+  const register = useGstRegisterCheck(plainGstField ? draft.gst_number : "");
 
   function set<K extends keyof typeof draft>(k: K, v: (typeof draft)[K]) {
     setDraft(d => ({ ...d, [k]: v }));
@@ -123,6 +130,11 @@ export function SellerApplyForm({
     } else if (!GSTIN_RE.test(gst)) next.gst_number = "Enter a valid 15-character GSTIN";
     else if (gstVerificationRequired && verified?.gstin !== gst) {
       next.gst_number = "Verify this GSTIN with the GST department to continue";
+    } else if (register.kind !== "idle" && register.gstin === gst) {
+      // Cancelled, suspended or not on the register. A lookup still in flight
+      // or one that failed does not block; the server checks again either way.
+      const blocking = gstRegisterBlockingError(register);
+      if (blocking) next.gst_number = blocking;
     }
     if (!pan) next.pan_number = "Required";
     else if (!PAN_RE.test(pan)) next.pan_number = "Enter a valid 10-character PAN";
@@ -201,6 +213,20 @@ export function SellerApplyForm({
       if (data.reason === "gst_not_verified" || data.reason === "gst_verification_untrusted") {
         setVerified(null);
         setErrors(e => ({ ...e, gst_number: "Verify this GSTIN with the GST department to continue" }));
+        return;
+      }
+      if (data.reason === "gst_not_registered") {
+        setErrors(e => ({
+          ...e,
+          gst_number: "This GSTIN isn't on the GST register. Check it for a typo, or leave the field blank."
+        }));
+        return;
+      }
+      if (data.reason === "gst_inactive") {
+        setErrors(e => ({
+          ...e,
+          gst_number: "This GSTIN is not active on the GST register. Use an active GSTIN, or leave the field blank."
+        }));
         return;
       }
       if (data.reason === "gstin_taken") {
@@ -315,6 +341,8 @@ export function SellerApplyForm({
         )}
         {errors.gst_number ? (
           <p className="text-danger-700 text-xs mt-1 font-semibold">{errors.gst_number}</p>
+        ) : plainGstField && register.kind !== "idle" ? (
+          <GstRegisterStatus state={register} />
         ) : (
           <p className="text-ink-500 text-xs mt-1">
             Leave it blank if your business is not registered for GST. You can add it later from your account.

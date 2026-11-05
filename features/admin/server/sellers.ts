@@ -1,5 +1,6 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
+import { getCachedGstinRecords } from "@/features/seller/gstin-register";
 
 // ----------- Sellers -----------------------------------------------------
 
@@ -55,7 +56,15 @@ export async function listSellerApplications(status: "pending" | "approved" | "r
   if (status !== "all") q = q.eq("status", status);
   const { data, error } = await q;
   if (error) throw error;
-  return data ?? [];
+  const apps = data ?? [];
+  // What the GST register said about each GSTIN (migration 101), from the
+  // cache only — rendering the review list must never spend lookup credits.
+  // An application with no stored record shows "Not checked" and a button.
+  const register = await getCachedGstinRecords(apps.map(a => a.gst_number as string | null).filter((g): g is string => !!g));
+  return apps.map(a => ({
+    ...a,
+    gst_register: a.gst_number ? (register.get(String(a.gst_number).trim().toUpperCase()) ?? null) : null
+  }));
 }
 
 // ----------- Seller profile change requests (migration 061) --------------
