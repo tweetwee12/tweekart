@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ArrowLeft, MapPin, Truck } from "lucide-react";
 import { getAuthUserId } from "@/features/cart/server";
 import { getUserOrderDetail } from "@/features/orders/server";
-import { rupees, variantSummary } from "@/lib/format";
+import { courierEtaDate, istDate, istDateTime, paymentSummary, rupees, variantSummary } from "@/lib/format";
 import { TrackingTimeline } from "@/features/shipping/components/TrackingTimeline";
 import { OrderJourney } from "@/features/orders/components/OrderJourney";
 import { OrderActions } from "./actions";
@@ -32,12 +32,6 @@ const PARCEL_NOTE: Record<string, string> = {
 function sentenceCase(s: string): string {
   const lower = s.toLowerCase().replace(/_/g, " ");
   return lower.charAt(0).toUpperCase() + lower.slice(1);
-}
-
-/** An ETA arrives as an ISO timestamp, "2026-09-19 18:00:00", or "Sep 19, 2026". */
-function formatEtd(etd: string): string {
-  const d = new Date(etd.replace(" ", "T"));
-  return Number.isNaN(d.getTime()) ? etd : d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 }
 
 const RETURN_LABEL: Record<string, string> = {
@@ -88,9 +82,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   const order = await getUserOrderDetail(userId, id);
   if (!order) notFound();
 
-  const returnDeadline = order.return_deadline_iso
-    ? new Date(order.return_deadline_iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
-    : null;
+  const returnDeadline = order.return_deadline_iso ? istDate(order.return_deadline_iso) : null;
 
   return (
     <div className="space-y-5">
@@ -103,7 +95,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           <div>
             <div className="font-mono font-bold text-sm">{order.order_no}</div>
             <div className="text-[12px] text-ink-500 mt-0.5">
-              {order.placed_at ? new Date(order.placed_at).toLocaleString("en-IN") : "draft"}
+              {istDateTime(order.placed_at ?? order.created_at)}
             </div>
           </div>
           <span className={`text-[11px] font-bold px-2 py-0.5 rounded-pill ${statusBadge[order.status] ?? "bg-ink-100 text-ink-700"}`}>
@@ -115,14 +107,14 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           <div>
             <div className="font-bold uppercase tracking-wider text-ink-600">Payment</div>
             <div className="text-ink-700 mt-1">
-              {order.payment_method === "cod" ? "Cash on delivery" : "Razorpay"} · {order.payment_status}
+              {paymentSummary(order.payment_method, order.payment_status, order.status)}
             </div>
           </div>
           {order.delivered_at && (
             <div>
               <div className="font-bold uppercase tracking-wider text-ink-600">Delivered</div>
               <div className="text-ink-700 mt-1">
-                {new Date(order.delivered_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
+                {istDate(order.delivered_at)}
               </div>
             </div>
           )}
@@ -150,7 +142,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               {(RETURN_LABEL[order.return_request.status] ?? order.return_request.status).toUpperCase()}
             </span>
             <span className="ml-2 text-ink-600">
-              Requested {new Date(order.return_request.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+              Requested {istDate(order.return_request.created_at, { day: "numeric", month: "short" })}
               {order.return_request.resolution ? ` · ${order.return_request.resolution === "replacement" ? "replacement" : "refund"} requested` : ""}
             </span>
           </p>
@@ -186,9 +178,9 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                 <div className="text-[12px] text-ink-500 mt-0.5">
                   {REFUND_CAUSE[r.cause]} · {r.method === "razorpay" ? "to your original payment method" : r.method === "upi" ? "to your UPI ID" : "to your bank account"}
                   {r.status === "processed" && r.processed_at
-                    ? ` · credited ${new Date(r.processed_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`
+                    ? ` · credited ${istDate(r.processed_at, { day: "numeric", month: "short" })}`
                     : r.expected_by
-                      ? ` · expected by ${new Date(r.expected_by).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`
+                      ? ` · expected by ${istDate(r.expected_by, { day: "numeric", month: "short" })}`
                       : ""}
                   {r.reference ? <> · ref <span className="font-mono">{r.reference}</span></> : null}
                 </div>
@@ -259,14 +251,14 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                   {!p.tracking && p.etd && p.status !== "delivered" && (
                     <>
                       <dt className="text-ink-500">Expected by</dt>
-                      <dd className="text-right text-ink-700">{formatEtd(p.etd)}</dd>
+                      <dd className="text-right text-ink-700">{courierEtaDate(p.etd)}</dd>
                     </>
                   )}
                   {p.delivered_at && (
                     <>
                       <dt className="text-ink-500">Delivered</dt>
                       <dd className="text-right text-ink-700">
-                        {new Date(p.delivered_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+                        {istDate(p.delivered_at, { day: "numeric", month: "short" })}
                       </dd>
                     </>
                   )}

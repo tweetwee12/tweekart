@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Truck } from "lucide-react";
 import { getAuthUserId } from "@/features/cart/server";
 import { listUserOrders } from "@/features/orders/server";
-import { rupees, variantSummary } from "@/lib/format";
+import { istDateTime, rupees, variantSummary } from "@/lib/format";
 import { statusLabel } from "@/lib/shipment-tracking";
 
 export const dynamic = "force-dynamic";
@@ -60,7 +60,8 @@ export default async function AccountOrdersPage() {
                       {o.order_no}
                     </Link>
                     <div className="text-[12px] text-ink-500">
-                      {o.placed_at ? new Date(o.placed_at).toLocaleString("en-IN") : "draft"}
+                      {/* An online order abandoned at payment never gets a placed_at. */}
+                      {istDateTime(o.placed_at ?? o.created_at)}
                     </div>
                   </div>
                   <div className="flex items-center gap-3">

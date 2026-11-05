@@ -4,7 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import { getAuthUserId } from "@/features/cart/server";
 import { getUserOrderDetail } from "@/features/orders/server";
 import { ReturnForm } from "./form";
-import { variantSummary } from "@/lib/format";
+import { istDate, variantSummary } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -21,9 +21,7 @@ export default async function RequestReturnPage({ params }: { params: Promise<{ 
     redirect(`/account/orders/${id}`);
   }
 
-  const deadline = order.return_deadline_iso
-    ? new Date(order.return_deadline_iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
-    : null;
+  const deadline = order.return_deadline_iso ? istDate(order.return_deadline_iso) : null;
 
   return (
     <div className="space-y-5">

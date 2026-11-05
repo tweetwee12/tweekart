@@ -8,7 +8,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getUserOrderDetail, getInvoiceSellerGroups } from "@/features/orders/server";
 import { gstByRate, lineGstPct } from "@/lib/pricing";
 import { COMPANY } from "@/lib/company";
-import { rupees, variantSummary } from "@/lib/format";
+import { istDate, rupees, variantSummary } from "@/lib/format";
 import { PrintButton } from "./PrintButton";
 
 export const dynamic = "force-dynamic";
@@ -52,9 +52,8 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
   // as it always was. Mixed: the tax-invoice items' own taxable value.
   const taxableValue = allChargeGst ? order.total - gstIncluded : gstRows.reduce((s, r) => s + r.taxable, 0);
   const placed = order.placed_at ?? order.created_at;
-  const invoiceDate = placed
-    ? new Date(placed).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
-    : "—";
+  // India's calendar day, which is also the GST month GSTR-8 files it under.
+  const invoiceDate = placed ? istDate(placed) : "—";
 
   return (
     <main className="bg-[var(--bg-page)] min-h-screen">

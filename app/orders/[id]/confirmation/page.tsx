@@ -5,7 +5,7 @@ import { TopNav } from "@/components/TopNav";
 import { StorefrontFooter } from "@/components/StorefrontFooter";
 import { CartProvider } from "@/features/cart/CartProvider";
 import { getAuthUserId, getOrder } from "@/features/checkout/server";
-import { rupees, variantSummary } from "@/lib/format";
+import { istDate, rupees, variantSummary } from "@/lib/format";
 import { ConfirmationGuard } from "./guard";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +19,7 @@ export default async function OrderConfirmationPage({ params }: { params: Promis
   if (!order) notFound();
 
   const eta = order.estimated_delivery_at
-    ? new Date(order.estimated_delivery_at).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })
+    ? istDate(order.estimated_delivery_at, { weekday: "short", day: "numeric", month: "short" })
     : "in 2–4 business days";
 
   return (

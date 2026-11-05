@@ -8,7 +8,7 @@ import { listUserOrders } from "@/features/orders/server";
 import { countOpenTickets } from "@/features/support/server";
 import { displayNameOf } from "@/lib/display-name";
 import { statusLabel } from "@/lib/shipment-tracking";
-import { rupees } from "@/lib/format";
+import { istDate, rupees } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -93,9 +93,10 @@ export default async function AccountOverview() {
                 <div className="min-w-0 flex-1">
                   <Link href={`/account/orders/${o.id}`} className="font-semibold hover:text-orange-600">{o.order_no}</Link>
                   <div className="text-[12px] text-ink-500 truncate">
-                    {o.latest_tracking ?? statusLabel(o.status)}
+                    {/* Courier statuses arrive in any case ("OUT FOR DELIVERY"); same wording as the orders list. */}
+                    {statusLabel(o.latest_tracking ?? o.status)}
                     {o.estimated_delivery_at
-                      ? ` · arriving by ${new Date(o.estimated_delivery_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`
+                      ? ` · arriving by ${istDate(o.estimated_delivery_at, { day: "numeric", month: "short" })}`
                       : ""}
                   </div>
                 </div>
