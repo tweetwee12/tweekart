@@ -56,6 +56,9 @@ export type Order = {
 
 export type RevalidationIssue =
   | { product_id: string; kind: "unavailable"; reason: "deleted" | "unpublished" | "out_of_stock" }
+  // The seller may sell only within their own state (no GSTIN, or composition;
+  // migration 102) and the delivery address is in another one.
+  | { product_id: string; kind: "unavailable"; reason: "own_state_only"; seller_state: string | null }
   | { product_id: string; kind: "qty_capped"; available: number }
   | { product_id: string; kind: "price_changed"; old_price: number; new_price: number };
 

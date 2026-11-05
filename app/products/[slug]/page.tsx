@@ -287,6 +287,14 @@ export default async function PdpPage({
               {p.delivery_eta_days != null
                 ? `Arrives in ${p.delivery_eta_days} day${p.delivery_eta_days === 1 ? "" : "s"}`
                 : "Delivery ETA confirmed at checkout"}
+              {/* GST law: a seller with no GSTIN, or a composition one, may sell
+                  only within their own state (migration 102). Checkout refuses
+                  other states; this says so before the buyer gets there. */}
+              {p.seller?.delivers_only_within && (
+                <p className="mt-2 font-semibold text-ink-900">
+                  Delivers only within {p.seller.delivers_only_within}.
+                </p>
+              )}
             </div>
           </section>
 

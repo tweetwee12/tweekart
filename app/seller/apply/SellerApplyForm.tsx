@@ -6,6 +6,7 @@ import { SELLER_AGREEMENT_UPDATED, SELLER_AGREEMENT_VERSION } from "@/lib/polici
 import { checkAlternatePhone } from "@/lib/phone";
 import { GstVerifyField, type GstVerificationSummary } from "@/components/GstVerifyField";
 import { GstRegisterStatus, gstRegisterBlockingError, useGstRegisterCheck } from "@/components/GstRegisterStatus";
+import { ENROLMENT_HOW_TO, isValidEnrolmentId, normalizeEnrolmentId } from "@/lib/gst/enrolment";
 import { isPickupRefused, usePickupCheck, PickupPincodeVerdict } from "@/components/PickupPincodeCheck";
 
 const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
@@ -33,6 +34,8 @@ export function SellerApplyForm({
     alternate_phone: "",
     contact_email: "",
     gst_number: verification?.gstin ?? "",
+    // Only when there is no GSTIN (Notification 37/2023, migration 102).
+    gst_enrolment_id: "",
     pan_number: "",
     line1: "",
     city: "",
@@ -125,8 +128,11 @@ export function SellerApplyForm({
     // GSTIN is optional (2026-10-05). One that is typed must be valid, and
     // proved unless an admin has switched that off. The server re-checks both —
     // this is only so they are not told about it after a round trip.
+    const enrolment = normalizeEnrolmentId(draft.gst_enrolment_id);
     if (!gst) {
-      // No GSTIN: nothing to check.
+      // No GSTIN: GST law needs the portal's enrolment number instead.
+      if (!enrolment) next.gst_enrolment_id = "Required when you don't have a GSTIN";
+      else if (!isValidEnrolmentId(enrolment)) next.gst_enrolment_id = "Enter it exactly as the GST portal shows it (letters and digits)";
     } else if (!GSTIN_RE.test(gst)) next.gst_number = "Enter a valid 15-character GSTIN";
     else if (gstVerificationRequired && verified?.gstin !== gst) {
       next.gst_number = "Verify this GSTIN with the GST department to continue";
@@ -169,6 +175,7 @@ export function SellerApplyForm({
         alternate_phone: draft.alternate_phone,
         contact_email: draft.contact_email.trim(),
         gst_number: gst,
+        gst_enrolment_id: gst ? undefined : enrolment,
         pan_number: pan,
         pickup_address: {
           line1: draft.line1,
@@ -213,6 +220,16 @@ export function SellerApplyForm({
       if (data.reason === "gst_not_verified" || data.reason === "gst_verification_untrusted") {
         setVerified(null);
         setErrors(e => ({ ...e, gst_number: "Verify this GSTIN with the GST department to continue" }));
+        return;
+      }
+      if (data.reason === "enrolment_required" || data.reason === "invalid_enrolment_id") {
+        setErrors(e => ({
+          ...e,
+          gst_enrolment_id:
+            data.reason === "enrolment_required"
+              ? "Required when you don't have a GSTIN"
+              : "Enter it exactly as the GST portal shows it (letters and digits)"
+        }));
         return;
       }
       if (data.reason === "gst_not_registered") {
@@ -349,6 +366,25 @@ export function SellerApplyForm({
           </p>
         )}
       </div>
+      {/* No GSTIN: GST law lets them sell online only within their own state,
+          and only with the portal's enrolment number (Notification 37/2023). */}
+      {!draft.gst_number.trim() && (
+        <Field
+          label="GST enrolment number"
+          error={errors.gst_enrolment_id}
+          hint={`Needed when you have no GSTIN. Without a GSTIN you can sell only within your own state. ${ENROLMENT_HOW_TO}`}
+          span={2}
+        >
+          <input
+            value={draft.gst_enrolment_id}
+            onChange={e => set("gst_enrolment_id", normalizeEnrolmentId(e.target.value))}
+            maxLength={25}
+            autoCapitalize="characters"
+            placeholder="Enrolment number from the GST portal"
+            className={`${input(!!errors.gst_enrolment_id)} font-mono tracking-wider`}
+          />
+        </Field>
+      )}
       <Field
         label="PAN number"
         error={errors.pan_number}

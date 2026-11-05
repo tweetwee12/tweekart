@@ -1,6 +1,6 @@
 import "server-only";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { emptyDraft, type Gstr8Draft, type TcsRow } from "@/lib/gstr8/types";
+import { emptyDraft, type Gstr8Draft, type TcsRow, type UnrdRow } from "@/lib/gstr8/types";
 import { MONTHS } from "@/lib/gstr8/types";
 import { COLLECTOR_MISSING, getGstr8Working, collectorGstin } from "./gstr8";
 import { isFilable } from "./gstr8-json";
@@ -88,11 +88,11 @@ export async function prefillFromOrders(
      */
     allowMissingCollector?: boolean;
   } = {}
-): Promise<{ rows: TcsRow[]; skipped: number }> {
+): Promise<{ rows: TcsRow[]; unrd: UnrdRow[]; skipped: number }> {
   const monthIndex = MONTHS.indexOf(month as (typeof MONTHS)[number]);
-  if (monthIndex < 0) return { rows: [], skipped: 0 };
+  if (monthIndex < 0) return { rows: [], unrd: [], skipped: 0 };
   const m = /^(\d{4})-(\d{2})$/.exec(fy);
-  if (!m) return { rows: [], skipped: 0 };
+  if (!m) return { rows: [], unrd: [], skipped: 0 };
   // April–December sit in the FY's first calendar year, January–March the next.
   const year = monthIndex >= 3 ? Number(m[1]) : Number(m[1]) + 1;
 
@@ -107,7 +107,33 @@ export async function prefillFromOrders(
         r.net > 0 &&
         r.blockers.every(b => b === COLLECTOR_MISSING))
   );
+
+  // Table 3.1: sellers with no GSTIN, reported by their GST enrolment number
+  // (Notification 37/2023, migration 102). One row per seller — the table has
+  // no place-of-supply column, since they may sell only within their state —
+  // with no tax, because no TCS is collected from them.
+  const unrdBySeller = new Map<string, { enrolment: string; name: string; sup: number; ret: number }>();
+  for (const r of working.rows) {
+    if (r.gstin || !r.enrolment_id) continue;
+    const acc = unrdBySeller.get(r.seller_id) ?? { enrolment: r.enrolment_id, name: r.business_name, sup: 0, ret: 0 };
+    acc.sup += r.gross_registered + r.gross_unregistered;
+    acc.ret += r.returns_registered + r.returns_unregistered;
+    unrdBySeller.set(r.seller_id, acc);
+  }
+  const unrd: UnrdRow[] = [...unrdBySeller.values()]
+    .filter(u => u.sup - u.ret > 0)
+    .map(u => ({
+      enrolment_no: u.enrolment,
+      name: u.name,
+      sup: fixed(u.sup),
+      ret: fixed(u.ret),
+      net: fixed(u.sup - u.ret),
+      action: "Add" as const
+    }));
+  const inUnrd = new Set([...unrdBySeller.keys()]);
+
   return {
+    unrd,
     rows: filable.map(r => ({
       gstin: r.gstin!,
       trade_name: r.business_name,
@@ -122,7 +148,7 @@ export async function prefillFromOrders(
       sgst: fixed(r.sgst),
       action: "Add" as const
     })),
-    skipped: working.rows.length - filable.length
+    skipped: working.rows.filter(r => !filable.includes(r) && !inUnrd.has(r.seller_id)).length
   };
 }
 

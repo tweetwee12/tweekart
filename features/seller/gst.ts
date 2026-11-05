@@ -86,6 +86,11 @@ export type SellerGstStatus = {
   /** Business name GSTN gave at verification, for the "verified" confirmation. */
   legal_name: string | null;
   verified_at: string | null;
+  /**
+   * GST portal enrolment number, for a seller with no GSTIN (migration 102).
+   * They may sell only within their own state, and only once they hold one.
+   */
+  enrolment_id: string | null;
 };
 
 /**
@@ -104,10 +109,10 @@ export async function getSellerGstStatus(userId: string): Promise<SellerGstStatu
   const sb = supabaseAdmin();
   const [verification, { data: seller }, { data: app }] = await Promise.all([
     getGstVerification(userId),
-    sb.from("sellers").select("gst_number").eq("user_id", userId).maybeSingle(),
+    sb.from("sellers").select("gst_number, gst_enrolment_id").eq("user_id", userId).maybeSingle(),
     sb
       .from("seller_applications")
-      .select("gst_number")
+      .select("gst_number, gst_enrolment_id")
       .eq("user_id", userId)
       .eq("status", "approved")
       .order("reviewed_at", { ascending: false })
@@ -115,16 +120,18 @@ export async function getSellerGstStatus(userId: string): Promise<SellerGstStatu
       .maybeSingle()
   ]);
 
-  const recorded =
-    (seller as { gst_number?: string | null } | null)?.gst_number ??
-    (app as { gst_number?: string | null } | null)?.gst_number ??
-    null;
+  type Row = { gst_number?: string | null; gst_enrolment_id?: string | null } | null;
+  const s = seller as Row;
+  const a = app as Row;
+  const recorded = s?.gst_number || a?.gst_number || null;
 
   return {
     verified: verification?.gstin ?? null,
     recorded,
     legal_name: verification?.legal_name ?? null,
-    verified_at: verification?.verified_at ?? null
+    verified_at: verification?.verified_at ?? null,
+    // Meaningless once they hold a GSTIN — registration supersedes enrolment.
+    enrolment_id: recorded ? null : (s?.gst_enrolment_id || a?.gst_enrolment_id || null)
   };
 }
 

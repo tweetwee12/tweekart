@@ -25,6 +25,12 @@ export type ProductSeller = {
   since: number | null;
   /** GSTIN proved with the GST department's OTP (migration 070). */
   gst_verified: boolean;
+  /**
+   * Set when the seller may deliver only within one state — no GSTIN, or a
+   * composition taxpayer (migration 102) — to that state's name. Null: anywhere.
+   * Optional so app builds that predate it read a missing key as "anywhere".
+   */
+  delivers_only_within?: string | null;
 };
 
 export type Product = {

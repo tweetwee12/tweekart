@@ -9,6 +9,7 @@ import { liveIdentity } from "./profile";
 import { getGstVerification, isTrustworthyVerification } from "./gst";
 import { checkGstinRegister } from "./gstin-register";
 import { gstRegisterVerdict } from "@/lib/gst/register";
+import { isValidEnrolmentId, normalizeEnrolmentId } from "@/lib/gst/enrolment";
 import { hasGoogleIdentity, isGstVerificationRequired, isEmailSignupAllowed } from "./signup-settings";
 import { LOW_STOCK_THRESHOLD, SELLER_PAGE_SIZE, validateTierLadder, listingStatusOf, packageErrors, type PackageDraft } from "./types";
 import { sortTiers } from "@/features/b2b/pricing";
@@ -1433,6 +1434,8 @@ export async function submitSellerApplication(
     alternate_phone?: string;
     contact_email: string;
     gst_number?: string;
+    /** Required when there is no GSTIN (Notification 37/2023, migration 102). */
+    gst_enrolment_id?: string;
     pan_number: string;
     pickup_address: Record<string, string>;
     reason?: string;
@@ -1477,6 +1480,16 @@ export async function submitSellerApplication(
   // describe the same entity. Catching the mismatch here beats discovering
   // it at payout time, when TDS is already filed against the wrong PAN.
   if (gst && gst.slice(2, 12) !== pan) return { ok: false, reason: "pan_gst_mismatch" };
+
+  // No GSTIN: Notification 37/2023 lets a person sell goods through us without
+  // registering only once the GST portal has given them an enrolment number,
+  // which GSTR-8 Table 3.1 reports them by (migration 102). With a GSTIN it is
+  // meaningless — registration supersedes it — so it is not stored.
+  const enrolment = gst ? null : normalizeEnrolmentId(body.gst_enrolment_id);
+  if (!gst) {
+    if (!enrolment) return { ok: false, reason: "enrolment_required" };
+    if (!isValidEnrolmentId(enrolment)) return { ok: false, reason: "invalid_enrolment_id" };
+  }
 
   // The pickup pincode becomes sellers.pickup_pincode on approval, the origin
   // every courier quote for this seller is made from (migration 064). Its check
@@ -1571,6 +1584,7 @@ export async function submitSellerApplication(
     // Stamped from the proof, so an admin reviewing this months later can tell
     // a verified application from one that predates the rule.
     gst_verified_at: proved && verification ? verification.verified_at : null,
+    gst_enrolment_id: enrolment,
     pan_number: pan,
     pickup_address: { ...body.pickup_address, pincode: pickupPincode },
     reason: body.reason ?? null,

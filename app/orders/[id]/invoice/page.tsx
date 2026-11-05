@@ -6,7 +6,7 @@ import { getAuthUserId } from "@/features/cart/server";
 import { requireAdmin } from "@/features/admin/auth";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getUserOrderDetail, getInvoiceSellerGroups } from "@/features/orders/server";
-import { GST_RATE } from "@/lib/pricing";
+import { GST_RATE, computeTax } from "@/lib/pricing";
 import { COMPANY } from "@/lib/company";
 import { rupees, variantSummary } from "@/lib/format";
 import { PrintButton } from "./PrintButton";
@@ -36,9 +36,20 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
 
   const sellerGroups = await getInvoiceSellerGroups(order.id);
 
+  // A seller with no GSTIN, or a composition one, may not charge GST: their part
+  // of the order is a BILL OF SUPPLY (migration 102). An order where every
+  // seller charges GST keeps exactly the figures it always showed.
+  const allChargeGst = sellerGroups.every(g => g.chargesGst);
+  const noneChargeGst = sellerGroups.every(g => !g.chargesGst);
+  const docTitle = allChargeGst ? "Tax invoice" : noneChargeGst ? "Bill of supply" : "Tax invoice / Bill of supply";
+
   // Prices are GST-inclusive: the GST shown is the component already contained in
-  // the total, and the taxable value is the total net of that GST.
-  const taxableValue = order.total - order.tax;
+  // the total, and the taxable value is the total net of that GST. In a mixed
+  // order only the GST-charging sellers' items carry GST, so it is extracted
+  // from their lines alone.
+  const gstGoods = sellerGroups.filter(g => g.chargesGst).flatMap(g => g.lines).reduce((s, l) => s + l.line_total, 0);
+  const gstIncluded = allChargeGst ? order.tax : computeTax(gstGoods);
+  const taxableValue = allChargeGst ? order.total - order.tax : gstGoods - gstIncluded;
   const placed = order.placed_at ?? order.created_at;
   const invoiceDate = placed
     ? new Date(placed).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
@@ -75,7 +86,7 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
               </p>
             </div>
             <div className="text-right">
-              <div className="text-[11px] font-extrabold uppercase tracking-wider text-ink-600">Tax invoice</div>
+              <div className="text-[11px] font-extrabold uppercase tracking-wider text-ink-600">{docTitle}</div>
               <div className="font-mono text-sm mt-1">{order.order_no}</div>
               <div className="text-[12px] text-ink-500 mt-0.5">{invoiceDate}</div>
             </div>
@@ -116,11 +127,28 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
             </thead>
             {sellerGroups.map((g, gi) => (
               <tbody key={gi} className="divide-y divide-ink-100">
-                {/* GST belongs to the seller — each group carries its own GSTIN. */}
+                {/* GST belongs to the seller — each group carries its own GSTIN,
+                    or says why it is a bill of supply (migration 102). */}
                 <tr className="bg-[var(--bg-page)]">
                   <td colSpan={4} className="py-2 px-2 text-[12px]">
                     <span className="font-bold text-ink-700">Sold by {g.sellerName}</span>
-                    <span className="text-ink-500"> · GSTIN {g.gstin ?? "Unregistered"}</span>
+                    {g.gstin ? (
+                      <span className="text-ink-500"> · GSTIN {g.gstin}</span>
+                    ) : (
+                      <span className="text-ink-500">
+                        {" "}· Not registered under GST{g.enrolmentId ? ` · Enrolment no. ${g.enrolmentId}` : ""}
+                      </span>
+                    )}
+                    {!g.chargesGst && !allChargeGst && (
+                      <span className="ml-1 text-[11px] font-bold px-1.5 py-0.5 rounded-pill bg-ink-100 text-ink-700">BILL OF SUPPLY</span>
+                    )}
+                    {g.composition && (
+                      // The declaration rule 5(1)(g) of the CGST Rules requires
+                      // on a composition taxpayer's bill of supply.
+                      <div className="text-ink-500 mt-0.5">
+                        Composition taxable person, not eligible to collect tax on supplies.
+                      </div>
+                    )}
                   </td>
                 </tr>
                 {g.lines.map(it => (
@@ -172,14 +200,22 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
             </span>
           </div>
 
-          {/* GST is included in the prices above (tax-inclusive pricing). */}
-          <dl className="ml-auto w-72 mt-3 pt-3 border-t border-ink-100 space-y-1 text-[12px] text-ink-500">
-            <Row label="Taxable value" value={rupees(taxableValue)} small />
-            <Row label={`GST (${GST_PCT}%) included`} value={rupees(order.tax)} small />
-          </dl>
+          {/* GST is included in the prices above (tax-inclusive pricing), for
+              the sellers who may charge it. */}
+          {!noneChargeGst && (
+            <dl className="ml-auto w-72 mt-3 pt-3 border-t border-ink-100 space-y-1 text-[12px] text-ink-500">
+              <Row label={allChargeGst ? "Taxable value" : "Taxable value (tax-invoice items)"} value={rupees(taxableValue)} small />
+              <Row label={`GST (${GST_PCT}%) included`} value={rupees(gstIncluded)} small />
+            </dl>
+          )}
 
           <p className="text-[11px] text-ink-500 mt-8 print:mt-12">
-            Prices are inclusive of GST. This is a system-generated invoice and needs no signature. For queries email
+            {noneChargeGst
+              ? "No GST is charged: the seller is not registered under GST, or is a composition taxpayer."
+              : allChargeGst
+                ? "Prices are inclusive of GST."
+                : "Prices are inclusive of GST for items on a tax invoice. Items marked bill of supply carry no GST."}{" "}
+            This is a system-generated document and needs no signature. For queries email
             {" "}{COMPANY.supportEmail} citing order {order.order_no}.
           </p>
         </article>

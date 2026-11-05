@@ -4,6 +4,8 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { requireSeller } from "@/features/seller/auth";
 import { getSellerInvoiceOrder } from "@/features/seller/salesMasterSheet";
+import { getSellerSupplyScopes } from "@/features/seller/supply-scope";
+import { getSellerGstStatus } from "@/features/seller/gst";
 import { GST_RATE, computeTax } from "@/lib/pricing";
 import { COMPANY } from "@/lib/company";
 import { rupees } from "@/lib/format";
@@ -32,9 +34,20 @@ export default async function SellerInvoicePage({
   const order = await getSellerInvoiceOrder(auth.userId, id, channel);
   if (!order) notFound();
 
+  // A seller with no GSTIN, or a composition one, may not charge GST: their
+  // sale is a BILL OF SUPPLY with no GST on it (migration 102). B2B is
+  // untouched — there Tweekart is the supplier of record.
+  const [scope, gstStatus] = await Promise.all([
+    getSellerSupplyScopes([auth.userId]).then(m => m.get(auth.userId)),
+    getSellerGstStatus(auth.userId)
+  ]);
+  const gstin = scope?.gstin ?? order.seller_gstin ?? null;
+  const composition = !!scope?.composition;
+  const chargesGst = order.channel === "b2b" || (!!gstin && !composition);
+
   // Prices are GST-inclusive — the GST shown is the component already
   // contained in the subtotal, same convention as the customer invoice.
-  const tax = computeTax(order.subtotal);
+  const tax = chargesGst ? computeTax(order.subtotal) : 0;
   const taxableValue = order.subtotal - tax;
   const invoiceDate = new Date(order.sold_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
   const a = order.shipping_address;
@@ -63,7 +76,9 @@ export default async function SellerInvoicePage({
               </p>
             </div>
             <div className="text-right">
-              <div className="text-[11px] font-extrabold uppercase tracking-wider text-ink-600">Tax invoice</div>
+              <div className="text-[11px] font-extrabold uppercase tracking-wider text-ink-600">
+                {chargesGst ? "Tax invoice" : "Bill of supply"}
+              </div>
               <div className="font-mono text-sm mt-1">{order.order_no}</div>
               <div className="text-[12px] text-ink-500 mt-0.5">{invoiceDate}</div>
               <div className="text-[11px] font-bold uppercase tracking-wider text-ink-500 mt-1">{order.channel.toUpperCase()}</div>
@@ -88,8 +103,17 @@ export default async function SellerInvoicePage({
             <div className="text-right">
               <div className="text-[11px] font-bold uppercase tracking-wider text-ink-600">Sold by</div>
               <div className="mt-1 text-ink-700">
-                GSTIN {order.seller_gstin ?? "Unregistered"}
+                {gstin
+                  ? `GSTIN ${gstin}`
+                  : `Not registered under GST${gstStatus.enrolment_id ? ` · Enrolment no. ${gstStatus.enrolment_id}` : ""}`}
               </div>
+              {composition && order.channel !== "b2b" && (
+                // Rule 5(1)(g) of the CGST Rules: required on a composition
+                // taxpayer's bill of supply.
+                <div className="text-[12px] text-ink-500 mt-0.5">
+                  Composition taxable person, not eligible to collect tax on supplies.
+                </div>
+              )}
             </div>
           </div>
 
@@ -133,14 +157,19 @@ export default async function SellerInvoicePage({
           </div>
 
           {/* GST is included in the prices above (tax-inclusive pricing). */}
-          <dl className="ml-auto w-72 mt-3 pt-3 border-t border-ink-100 space-y-1 text-[12px] text-ink-500">
-            <Row label="Taxable value" value={rupees(taxableValue)} small />
-            <Row label={`GST (${GST_PCT}%) included`} value={rupees(tax)} small />
-          </dl>
+          {chargesGst && (
+            <dl className="ml-auto w-72 mt-3 pt-3 border-t border-ink-100 space-y-1 text-[12px] text-ink-500">
+              <Row label="Taxable value" value={rupees(taxableValue)} small />
+              <Row label={`GST (${GST_PCT}%) included`} value={rupees(tax)} small />
+            </dl>
+          )}
 
           <p className="text-[11px] text-ink-500 mt-8 print:mt-12">
-            Prices are inclusive of GST. This is a system-generated invoice covering only your line items on this
-            order and needs no signature. For queries email {COMPANY.supportEmail} citing order {order.order_no}.
+            {chargesGst
+              ? "Prices are inclusive of GST."
+              : "No GST is charged: you are not registered under GST, or you are a composition taxpayer."}{" "}
+            This is a system-generated document covering only your line items on this order and needs no signature.
+            For queries email {COMPANY.supportEmail} citing order {order.order_no}.
           </p>
         </article>
       </div>

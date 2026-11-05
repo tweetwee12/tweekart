@@ -8,6 +8,9 @@ function describe(i: RevalidationIssue): string {
     if (i.reason === "deleted") return "Product was removed";
     if (i.reason === "unpublished") return "Seller has unpublished this product";
     if (i.reason === "out_of_stock") return "Out of stock";
+    if (i.reason === "own_state_only") {
+      return `This seller delivers only within ${i.seller_state ?? "their own state"}. Choose an address there, or remove this item.`;
+    }
   }
   if (i.kind === "qty_capped") return `Only ${i.available} left — quantity adjusted`;
   if (i.kind === "price_changed") return `Price updated · was ${rupees(i.old_price)}, now ${rupees(i.new_price)}`;

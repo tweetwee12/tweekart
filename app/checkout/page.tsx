@@ -179,6 +179,9 @@ function CheckoutInner() {
         setServerError("Some items changed — review the issues above and try again.");
       } else if (orderData.reason === "address_needs_alternate_phone") {
         setServerError("Add an alternate phone number to your delivery address to continue.");
+      } else if (orderData.reason === "own_state_only") {
+        await refreshReval();
+        setServerError("Some sellers deliver only within their own state — see the items above.");
       } else {
         setServerError("Couldn't create your order. Please try again.");
       }

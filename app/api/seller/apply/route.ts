@@ -23,6 +23,7 @@ export async function POST(req: Request) {
     alternate_phone: typeof body.alternate_phone === "string" ? body.alternate_phone : undefined,
     contact_email: body.contact_email,
     gst_number: typeof body.gst_number === "string" ? body.gst_number : undefined,
+    gst_enrolment_id: typeof body.gst_enrolment_id === "string" ? body.gst_enrolment_id : undefined,
     pan_number: body.pan_number,
     pickup_address: body.pickup_address,
     reason: body.reason,

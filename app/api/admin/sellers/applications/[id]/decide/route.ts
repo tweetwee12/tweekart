@@ -56,7 +56,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // rather than minting a second one for the same seller.
     const { data: existingSeller } = await sb
       .from("sellers")
-      .select("seller_code, pickup_pincode, gst_number")
+      .select("seller_code, pickup_pincode, gst_number, gst_enrolment_id")
       .eq("user_id", app.user_id)
       .maybeSingle();
     const seller_code = existingSeller?.seller_code ?? (await generateNextSellerCode());
@@ -81,7 +81,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           // read sellers.gst_number first.
           ...(existingSeller?.gst_number
             ? {}
-            : { gst_number: app.gst_number, gst_verified_at: app.gst_verified_at })
+            : { gst_number: app.gst_number, gst_verified_at: app.gst_verified_at }),
+          // The GST enrolment number of a seller with no GSTIN (migration 102),
+          // reported in GSTR-8 Table 3.1. Same "only when empty" rule.
+          ...(existingSeller?.gst_enrolment_id || !app.gst_enrolment_id
+            ? {}
+            : { gst_enrolment_id: app.gst_enrolment_id })
         },
         { onConflict: "user_id" }
       );

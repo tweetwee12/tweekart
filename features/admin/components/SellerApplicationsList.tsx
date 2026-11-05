@@ -14,6 +14,8 @@ type App = {
   alternate_phone?: string | null;
   contact_email: string | null;
   gst_number: string | null;
+  /** GST portal enrolment number, given instead of a GSTIN (migration 102). */
+  gst_enrolment_id?: string | null;
   pan_number: string | null;
   pickup_address: Record<string, string>;
   reason: string | null;
@@ -86,9 +88,17 @@ export function SellerApplicationsList({ applications }: { applications: App[] }
               ) : (
                 // GSTIN is optional since 2026-10-05. Said out loud at review:
                 // a seller without one should not sell across state lines.
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-pill bg-ink-100 text-ink-700" title="Applied without a GSTIN">
-                  NO GSTIN
-                </span>
+                <>
+                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-pill bg-ink-100 text-ink-700" title="Applied without a GSTIN">
+                    NO GSTIN
+                  </span>
+                  <span
+                    className="text-[11px] font-bold px-2 py-0.5 rounded-pill bg-ink-100 text-ink-700"
+                    title="Without a GSTIN, GST law lets them sell only within their own state; checkout enforces it."
+                  >
+                    OWN STATE ONLY
+                  </span>
+                </>
               )}
             </div>
             <div className="text-[13px] text-ink-600 mt-0.5">
@@ -96,8 +106,16 @@ export function SellerApplicationsList({ applications }: { applications: App[] }
               {a.alternate_phone ? ` · Alt ${a.alternate_phone}` : ""}
               {a.contact_email ? ` · ${a.contact_email}` : ""}
               {a.gst_number ? ` · GST ${a.gst_number}` : ""}
+              {!a.gst_number && a.gst_enrolment_id ? ` · Enrolment ${a.gst_enrolment_id}` : ""}
               {a.pan_number ? ` · PAN ${a.pan_number}` : ""}
             </div>
+            {/* Applications filed before migration 102 carry neither. */}
+            {!a.gst_number && !a.gst_enrolment_id && (
+              <p className="text-[12px] font-semibold text-warning-700 mt-1">
+                No GSTIN and no GST enrolment number. GST law needs one of them before they sell; after approval
+                they&apos;ll be asked to add the enrolment number in their account.
+              </p>
+            )}
             <div className="text-[12px] text-ink-500 mt-1">
               {a.pickup_address?.line1}, {a.pickup_address?.city}, {a.pickup_address?.district}, {a.pickup_address?.state} {a.pickup_address?.pincode}
             </div>

@@ -33,12 +33,14 @@ export async function GET(req: Request) {
   try {
     const draft = await loadDraft(fy, month);
     let tcsSource: "draft" | "orders" = "draft";
-    if (draft.tcs.length === 0) {
+    if (draft.tcs.length === 0 || draft.unrd.length === 0) {
       const pre = await prefillFromOrders(fy, month, { allowMissingCollector: true });
-      if (pre.rows.length > 0) {
+      if (draft.tcs.length === 0 && pre.rows.length > 0) {
         draft.tcs = pre.rows;
         tcsSource = "orders";
       }
+      // Table 3.1 — sellers with no GSTIN, by enrolment number (migration 102).
+      if (draft.unrd.length === 0 && pre.unrd.length > 0) draft.unrd = pre.unrd;
     }
     const [savedRd, suppliersUnrd] = await Promise.all([listSuppliers("rd"), listSuppliers("unrd")]);
     const suppliersRd = savedRd.length > 0 ? savedRd : await sellerSuppliers();

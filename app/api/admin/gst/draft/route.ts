@@ -26,8 +26,8 @@ export async function GET(req: Request) {
   }
 
   if (url.searchParams.get("prefill") === "1") {
-    const { rows, skipped } = await prefillFromOrders(fy, month);
-    return NextResponse.json({ ok: true, rows, skipped });
+    const { rows, unrd, skipped } = await prefillFromOrders(fy, month);
+    return NextResponse.json({ ok: true, rows, unrd, skipped });
   }
 
   const draft = await loadDraft(fy, month);

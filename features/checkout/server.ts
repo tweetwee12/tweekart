@@ -8,6 +8,7 @@ import { getAddress } from "@/features/addresses/server";
 import { resolveStoredCoupon, validateCoupon, errorCopy } from "@/features/coupons/server";
 import { COD_MAX, PENDING_ORDER_TTL_MIN, computeTax } from "@/lib/pricing";
 import { checkoutPincode, quoteDelivery, type DeliveryQuote } from "@/features/shipping/pricing";
+import { intrastateViolations } from "@/features/seller/supply-scope";
 import type {
   CheckoutRevalidation,
   CouponResult,
@@ -137,7 +138,47 @@ function toRpcDelivery(quote: DeliveryQuote) {
   }));
 }
 
+/**
+ * The delivery address's state for a checkout: the chosen address, else the
+ * default one — the same choice checkoutPincode() makes for the delivery quote.
+ */
+async function checkoutState(userId: string, addressId?: string | null): Promise<string | null> {
+  let q = supabaseAdmin().from("addresses").select("state").eq("user_id", userId);
+  q = addressId ? q.eq("id", addressId) : q.order("is_default", { ascending: false }).order("created_at", { ascending: false });
+  const { data } = await q.limit(1).maybeSingle();
+  return (data as { state: string | null } | null)?.state ?? null;
+}
+
+/**
+ * Items whose seller may sell only within their own state (no GSTIN, or a
+ * composition taxpayer — Notifications 37/2023 and 36/2023, migration 102),
+ * going to an address in another state. GST law says the operator shall not
+ * allow those sales, so checkout refuses them.
+ */
+async function ownStateIssues(productIds: string[], deliveryState: string | null): Promise<RevalidationIssue[]> {
+  const violations = await intrastateViolations(productIds, deliveryState);
+  return violations.map(v => ({
+    product_id: v.product_id,
+    kind: "unavailable" as const,
+    reason: "own_state_only" as const,
+    seller_state: v.seller_state
+  }));
+}
+
 export async function revalidateForCheckout(
+  userId: string | null,
+  buyNow?: BuyNowInput,
+  ctx: DeliveryContext = {}
+): Promise<CheckoutRevalidation> {
+  const result = await revalidateCore(userId, buyNow, ctx);
+  if (!userId) return result;
+  const productIds = buyNow ? [buyNow.productId] : (await readUserCart(userId)).lines.map(l => l.product_id);
+  const extra = await ownStateIssues(productIds, await checkoutState(userId, ctx.addressId));
+  if (extra.length === 0) return result;
+  return { ...result, valid: false, issues: [...result.issues, ...extra] };
+}
+
+async function revalidateCore(
   userId: string | null,
   buyNow?: BuyNowInput,
   ctx: DeliveryContext = {}
@@ -389,13 +430,18 @@ export async function createBuyNowOrder(
   paymentMethod: PaymentMethod,
   couponCode?: string | null,
   variantId?: string | null
-): Promise<{ ok: true; order: Order } | { ok: false; reason: string }> {
+): Promise<{ ok: true; order: Order } | { ok: false; reason: string; issues?: RevalidationIssue[] }> {
   if (!userId) return { ok: false, reason: "not_authenticated" };
 
   const address = await getAddress(userId, addressId);
   if (!address) return { ok: false, reason: "address_not_found" };
   // Ekart needs a second number on every shipment (migration 090).
   if (!address.alternate_phone) return { ok: false, reason: "address_needs_alternate_phone" };
+
+  // GST law: a seller with no GSTIN, or a composition one, sells only within
+  // their own state (migration 102). Checked against THIS order's address.
+  const ownState = await ownStateIssues([productId], address.state);
+  if (ownState.length) return { ok: false, reason: "own_state_only", issues: ownState };
 
   // Priced here, from the order's own address and payment method — never
   // taken from the client (067).
@@ -455,6 +501,12 @@ export async function createOrderFromCart(
   if (!address.alternate_phone) return { ok: false, reason: "address_needs_alternate_phone" };
 
   const { couponCode, lines } = await readUserCart(userId);
+
+  // GST law: a seller with no GSTIN, or a composition one, sells only within
+  // their own state (migration 102). Checked against THIS order's address.
+  const ownState = await ownStateIssues(lines.map(l => l.product_id), address.state);
+  if (ownState.length) return { ok: false, reason: "own_state_only", issues: ownState };
+
   const delivery = await quoteDelivery(
     lines.map(l => ({ product_id: l.product_id, qty: l.qty })),
     address.pincode,

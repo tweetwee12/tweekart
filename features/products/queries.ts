@@ -7,6 +7,7 @@ import type { ListingFilters, Product, ProductSeller, ProductVariant, VariantGro
 import { MAX_VARIANT_GROUP_SIZE } from "@/lib/variant-group";
 import type { SizeChart } from "@/lib/size-chart";
 import type { ReturnPolicy } from "@/lib/return-policy";
+import { getSellerSupplyScopes } from "@/features/seller/supply-scope";
 
 export const PAGE_SIZE = 24;
 
@@ -368,11 +369,18 @@ export async function getProductBySlug(slug: string): Promise<Product | null> {
  */
 async function getProductSeller(sellerId: string | null): Promise<ProductSeller | null> {
   if (!sellerId) return null;
-  const { data, error } = await supabaseAdmin()
-    .from("sellers")
-    .select("business_name, seller_code, pickup_city, gst_verified_at, created_at")
-    .eq("user_id", sellerId)
-    .maybeSingle();
+  const [{ data, error }, scope] = await Promise.all([
+    supabaseAdmin()
+      .from("sellers")
+      .select("business_name, seller_code, pickup_city, gst_verified_at, created_at")
+      .eq("user_id", sellerId)
+      .maybeSingle(),
+    // Where GST law lets them deliver (migration 102). A failure here must not
+    // take the product page down; checkout enforces the rule regardless.
+    getSellerSupplyScopes([sellerId])
+      .then(m => m.get(sellerId) ?? null)
+      .catch(() => null)
+  ]);
   if (error || !data) return null;
   const s = data as { business_name: string; seller_code: string | null; pickup_city: string | null; gst_verified_at: string | null; created_at: string | null };
   const city = s.pickup_city?.trim();
@@ -382,7 +390,8 @@ async function getProductSeller(sellerId: string | null): Promise<ProductSeller 
     // Title-cased: pickup cities are typed free-hand ("ashoknagar Kalyangarh").
     ships_from: city ? city.replace(/\b\p{Ll}/gu, c => c.toUpperCase()) : null,
     since: s.created_at ? new Date(s.created_at).getFullYear() : null,
-    gst_verified: !!s.gst_verified_at
+    gst_verified: !!s.gst_verified_at,
+    delivers_only_within: scope?.own_state_only ? (scope.state_name ?? null) : null
   };
 }
 

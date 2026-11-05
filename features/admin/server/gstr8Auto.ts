@@ -74,10 +74,11 @@ export async function prepareMonthlyDraft(now = new Date()): Promise<Gstr8AutoRe
     };
   }
 
-  const { rows, skipped } = await prefillFromOrders(fy, month);
-  if (rows.length === 0) return { ...base, status: "no_rows", skipped };
+  const { rows, unrd, skipped } = await prefillFromOrders(fy, month);
+  if (rows.length + unrd.length === 0) return { ...base, status: "no_rows", skipped };
 
-  const draft: Gstr8Draft = { ...existing, tcs: rows };
+  // Table 3.1 too: sellers with no GSTIN, by enrolment number (migration 102).
+  const draft: Gstr8Draft = { ...existing, tcs: rows, unrd };
   // No user id: this was not a person. `updated_by` stays null, which is how
   // the record says so.
   const saved = await saveDraft(draft, ADMIN_SYSTEM_ACTOR);

@@ -44,6 +44,11 @@ export type Gstr8Row = {
   business_name: string;
   gstin: string | null;
   gstin_verified: boolean;
+  /**
+   * GST portal enrolment number of a seller with no GSTIN (migration 102).
+   * Such a seller is reported in Table 3.1 by this number, never in Table 3.
+   */
+  enrolment_id: string | null;
   pos_code: string | null;
   pos_label: string;
   /** Rupees, taxable value (GST extracted), supplies to unregistered persons. */
@@ -186,6 +191,7 @@ export async function getGstr8Working(year: number, month: number): Promise<Gstr
         business_name: seller?.business_name ?? "Unknown seller",
         gstin,
         gstin_verified: verifications.get(item.seller_id) === gstin && !!gstin,
+        enrolment_id: gstin ? null : seller?.enrolment_id ?? null,
         pos_code: pos,
         pos_label: pos ? posLabel(pos) : "Unmapped state",
         gross_unregistered: 0,
@@ -234,7 +240,9 @@ export async function getGstr8Working(year: number, month: number): Promise<Gstr
     // Place of supply decides the heads. With no collector GSTIN configured we
     // cannot tell intra from inter, so the split is left empty and flagged
     // rather than guessed — guessing would put tax under the wrong head.
-    if (collectorState && row.pos_code) {
+    // A seller with no GSTIN has no TCS at all (Notification 37/2023, migration
+    // 102) — their supplies go in Table 3.1, without tax.
+    if (collectorState && row.pos_code && row.gstin) {
       const split = splitTcs(row.net, rate, row.pos_code !== collectorState);
       row.igst = split.igst;
       row.cgst = split.cgst;
@@ -244,7 +252,13 @@ export async function getGstr8Working(year: number, month: number): Promise<Gstr
       row.issues.push(text);
       row.blockers.push(text);
     };
-    if (!row.gstin) block("No GSTIN on the seller record");
+    if (!row.gstin) {
+      block(
+        row.enrolment_id
+          ? `Unregistered supplier — reported in Table 3.1 by enrolment no. ${row.enrolment_id}, not in Table 3`
+          : "No GSTIN and no GST enrolment number on the seller record"
+      );
+    }
     // Advisory, not blocking — see the note on `blockers`.
     else if (!row.gstin_verified) row.issues.push("GSTIN not verified with the GST department");
     if (!row.pos_code) block("Delivery state could not be mapped to a POS code");
@@ -329,23 +343,34 @@ function emptyWorking(
   };
 }
 
-async function sellerNames(ids: string[]): Promise<Map<string, { business_name: string; gstin: string | null }>> {
-  const out = new Map<string, { business_name: string; gstin: string | null }>();
+async function sellerNames(
+  ids: string[]
+): Promise<Map<string, { business_name: string; gstin: string | null; enrolment_id: string | null }>> {
+  const out = new Map<string, { business_name: string; gstin: string | null; enrolment_id: string | null }>();
   if (ids.length === 0) return out;
   const sb = supabaseAdmin();
-  const [{ data: sellers }, { data: apps }] = await Promise.all([
+  const [{ data: sellers }, { data: apps }, { data: enrol, error: enrolErr }] = await Promise.all([
     sb.from("sellers").select("user_id, business_name, gst_number").in("user_id", ids),
-    sb.from("seller_applications").select("user_id, gst_number").in("user_id", ids).eq("status", "approved")
+    sb.from("seller_applications").select("user_id, gst_number").in("user_id", ids).eq("status", "approved"),
+    // Separate read so the page still works on a database without migration 102.
+    sb.from("sellers").select("user_id, gst_enrolment_id").in("user_id", ids)
   ]);
   // Same fallback as liveIdentity(): migration 061's backfill leaves
   // sellers.gst_number NULL for anyone who never edited their details.
   const appGstin = new Map(
     ((apps ?? []) as { user_id: string; gst_number: string | null }[]).map(a => [a.user_id, a.gst_number])
   );
+  const enrolment = new Map<string, string | null>();
+  if (!enrolErr) {
+    for (const e of (enrol ?? []) as { user_id: string; gst_enrolment_id: string | null }[]) {
+      enrolment.set(e.user_id, e.gst_enrolment_id);
+    }
+  }
   for (const s of (sellers ?? []) as { user_id: string; business_name: string; gst_number: string | null }[]) {
     out.set(s.user_id, {
       business_name: s.business_name,
-      gstin: s.gst_number ?? appGstin.get(s.user_id) ?? null
+      gstin: s.gst_number || appGstin.get(s.user_id) || null,
+      enrolment_id: enrolment.get(s.user_id) ?? null
     });
   }
   return out;

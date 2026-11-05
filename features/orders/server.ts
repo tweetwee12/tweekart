@@ -7,6 +7,7 @@ import { notifyRefund } from "@/features/notifications/order-push";
 import { isReturnPolicy } from "@/lib/return-policy";
 import { isReturnReasonCode, isSellerFault, RETURN_PHOTO_MAX, RETURN_REASON_LABEL, RETURN_REASONS, UPI_RE } from "@/lib/return-reasons";
 import { COMPANY } from "@/lib/company";
+import { getSellerSupplyScopes, type SellerSupplyScope } from "@/features/seller/supply-scope";
 import { trackingUrl } from "@/lib/shipment-tracking";
 import { buildJourney, type ParcelJourney } from "@/lib/order-journey";
 import { effectiveStatus, listConsignments } from "@/features/shipping/consignments";
@@ -69,11 +70,20 @@ export type InvoiceLine = {
 
 // A seller and the lines they supplied on an order. Tweekart is a marketplace,
 // so GST belongs to the seller — the customer invoice groups lines by seller and
-// shows each seller's GSTIN (from their application). Lines with no seller (e.g.
-// platform-direct) fall back to the COMPANY identity + optional platform GSTIN.
+// shows each seller's GSTIN. Lines with no seller (e.g. platform-direct) fall
+// back to the COMPANY identity + optional platform GSTIN.
 export type InvoiceSellerGroup = {
   sellerName: string;
   gstin: string | null;
+  /**
+   * May this seller charge GST on the sale? False for a seller with no GSTIN
+   * and for a composition taxpayer: both issue a BILL OF SUPPLY, with no GST
+   * on it (migration 102). Their lines are left out of the GST summary.
+   */
+  chargesGst: boolean;
+  composition: boolean;
+  /** GST portal enrolment number of a seller with no GSTIN. */
+  enrolmentId: string | null;
   lines: InvoiceLine[];
 };
 
@@ -92,14 +102,23 @@ export async function getInvoiceSellerGroups(orderId: string): Promise<InvoiceSe
   const productIds = [...new Set(rows.map(r => r.product_id).filter(Boolean))] as string[];
 
   const nameById = new Map<string, string>();
-  const gstinById = new Map<string, string | null>();
+  const enrolmentById = new Map<string, string | null>();
+  // GSTIN and composition status: the live seller record first, else the
+  // approved application — the same rule as seller_gstin() and checkout. (This
+  // used to read any application, so an edited GSTIN never reached invoices.)
+  let scopes = new Map<string, SellerSupplyScope>();
   if (sellerIds.length) {
-    const [{ data: sellers }, { data: apps }] = await Promise.all([
+    const [{ data: sellers }, scopeMap, { data: enrol, error: enrolErr }] = await Promise.all([
       sb.from("sellers").select("user_id, business_name").in("user_id", sellerIds),
-      sb.from("seller_applications").select("user_id, gst_number").in("user_id", sellerIds)
+      getSellerSupplyScopes(sellerIds),
+      sb.from("sellers").select("user_id, gst_enrolment_id").in("user_id", sellerIds)
     ]);
+    scopes = scopeMap;
     for (const s of (sellers ?? []) as { user_id: string; business_name: string }[]) nameById.set(s.user_id, s.business_name);
-    for (const a of (apps ?? []) as { user_id: string; gst_number: string | null }[]) gstinById.set(a.user_id, a.gst_number);
+    // Separate read so a database without migration 102 still renders invoices.
+    if (!enrolErr) {
+      for (const e of (enrol ?? []) as { user_id: string; gst_enrolment_id: string | null }[]) enrolmentById.set(e.user_id, e.gst_enrolment_id);
+    }
   }
   const hsn = await getHsnForProducts(productIds);
 
@@ -107,9 +126,15 @@ export async function getInvoiceSellerGroups(orderId: string): Promise<InvoiceSe
   for (const r of rows) {
     const key = r.seller_id ?? "__platform";
     if (!groups.has(key)) {
+      const scope = r.seller_id ? scopes.get(r.seller_id) : undefined;
+      const gstin = r.seller_id ? scope?.gstin ?? null : COMPANY.platformGstin;
+      const composition = !!scope?.composition;
       groups.set(key, {
         sellerName: r.seller_id ? nameById.get(r.seller_id) ?? r.brand ?? "Seller" : COMPANY.legalName,
-        gstin: r.seller_id ? gstinById.get(r.seller_id) ?? null : COMPANY.platformGstin,
+        gstin,
+        chargesGst: !!gstin && !composition,
+        composition,
+        enrolmentId: r.seller_id && !gstin ? enrolmentById.get(r.seller_id) ?? null : null,
         lines: []
       });
     }

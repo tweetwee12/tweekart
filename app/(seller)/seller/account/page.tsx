@@ -6,6 +6,7 @@ import { BankAccountCard } from "@/features/seller/components/BankAccountCard";
 import { BusinessProfileCard } from "@/features/seller/components/BusinessProfileCard";
 import { PickupAddressCard } from "@/features/seller/components/PickupAddressCard";
 import { GstVerificationCard } from "@/features/seller/components/GstVerificationCard";
+import { GstEnrolmentCard } from "@/features/seller/components/GstEnrolmentCard";
 import { AlternatePhoneCard } from "@/features/seller/components/AlternatePhoneCard";
 import { getSellerAlternatePhone } from "@/features/seller/alternate-phone";
 
@@ -34,6 +35,10 @@ export default async function SellerAccountPage() {
 
       {/* First while missing: without it no parcel can be booked (090). */}
       {!phones.alternate_phone && <AlternatePhoneCard alternatePhone={null} contactPhone={phones.contact_phone} />}
+
+      {/* No GSTIN: GST law needs the portal's enrolment number instead, and
+          limits them to their own state (Notification 37/2023, migration 102). */}
+      {!gstStatus.recorded && <GstEnrolmentCard enrolmentId={gstStatus.enrolment_id} state={pickup.state} />}
 
       {/* Above the profile card: until the GSTIN is proven, verifying it is the
           one thing on this page that needs doing, and the profile card's GSTIN

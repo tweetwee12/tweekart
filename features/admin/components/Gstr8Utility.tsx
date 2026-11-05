@@ -230,14 +230,18 @@ export function Gstr8Utility({
         setNote("Couldn't build rows from orders.");
         return;
       }
-      // Replaces Table 3 outright rather than appending: running it twice must
-      // not double the month's supplies.
-      setDraft(d => ({ ...d, tcs: out.rows }));
+      // Replaces Tables 3 and 3.1 outright rather than appending: running it
+      // twice must not double the month's supplies. Table 3.1 is sellers with
+      // no GSTIN, by enrolment number (migration 102).
+      const unrd = Array.isArray(out.unrd) ? out.unrd : [];
+      setDraft(d => ({ ...d, tcs: out.rows, unrd }));
       setTab("tcs");
       setNote(
-        out.rows.length === 0
+        out.rows.length + unrd.length === 0
           ? "No filable rows in that month."
-          : `Filled ${out.rows.length} rows from orders.${out.skipped ? ` ${out.skipped} skipped — see the GST & TCS page for why.` : ""}`
+          : `Filled ${out.rows.length} Table 3 row${out.rows.length === 1 ? "" : "s"}${
+              unrd.length ? ` and ${unrd.length} Table 3.1 row${unrd.length === 1 ? "" : "s"} (unregistered sellers)` : ""
+            } from orders.${out.skipped ? ` ${out.skipped} skipped — see the GST & TCS page for why.` : ""}`
       );
     } catch {
       setNote("Couldn't reach the server.");
