@@ -69,6 +69,18 @@ test.describe("GST register rules", () => {
     expect(flags[0].message).toMatch(/nothing in common/);
   });
 
+  test("the same name typed differently is not flagged", () => {
+    // The first live check: typed "ALAMIN DRESSESSS", register "AL AMIN DRESSES"
+    // under the proprietor's own legal name. Joined words and extra letters.
+    const alamin = record({ legal_name: "GIYASUDDIN SARDAR", trade_name: "AL AMIN DRESSES" });
+    expect(gstRegisterFlags({ record: alamin, businessName: "ALAMIN DRESSESSS", pickupState: "West Bengal" })).toEqual([]);
+    // One letter off.
+    expect(gstRegisterFlags({ record: record(), businessName: "Ma Tarra Stores", pickupState: "West Bengal" })).toEqual([]);
+    // But two generic words run together still say nothing.
+    const generic = gstRegisterFlags({ record: record({ legal_name: "X Y PRIVATE LIMITED", trade_name: null }), businessName: "Royal Private Limited" });
+    expect(generic).toHaveLength(1);
+  });
+
   test("nothing distinctive typed means nothing to compare, so no flag", () => {
     expect(gstRegisterFlags({ record: record(), businessName: "Traders", pickupState: null })).toEqual([]);
   });

@@ -31,7 +31,12 @@ export function GstRegisterPanel({
   pickupState?: string | null;
 }) {
   const router = useRouter();
-  const [record, setRecord] = useState<GstRegisterRecord | null>(initial);
+  // This panel's own fresh check, if it ran one; otherwise whatever the page
+  // passes in. Not useState(initial): another application with the same
+  // GSTIN gets its record from router.refresh() as a new prop, and a state
+  // seeded once would keep showing "Not checked" until a full reload.
+  const [checked, setRecord] = useState<GstRegisterRecord | null>(null);
+  const record = checked ?? initial;
   const [checking, setChecking] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 

@@ -148,20 +148,64 @@ const GENERIC_WORDS = new Set([
   "SOLUTIONS", "VENTURES", "GROUP", "HOUSE", "MART", "CENTRE", "CENTER", "BROTHERS", "BROS", "SONS"
 ]);
 
-function nameTokens(name: string): string[] {
-  return name
-    .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, " ")
-    .split(" ")
-    .filter(t => t.length >= 3 && !GENERIC_WORDS.has(t));
+function words(name: string): string[] {
+  return name.toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim().split(" ").filter(Boolean);
 }
 
-/** True when any distinctive word of `typed` appears in one of the register's names. */
+/**
+ * The words worth comparing in a name: its distinctive words, plus each pair
+ * of neighbouring words run together — sellers type "AL AMIN" as "ALAMIN"
+ * (seen on the first live check), and the register is no more consistent.
+ * A pair of two generic words ("PRIVATE LIMITED") is still generic.
+ */
+function nameTokens(name: string): string[] {
+  const ws = words(name);
+  const out = ws.filter(t => t.length >= 3 && !GENERIC_WORDS.has(t));
+  for (let i = 0; i < ws.length - 1; i++) {
+    const joined = ws[i] + ws[i + 1];
+    if (joined.length >= 5 && !(GENERIC_WORDS.has(ws[i]) && GENERIC_WORDS.has(ws[i + 1]))) out.push(joined);
+  }
+  return out;
+}
+
+/**
+ * Same word, give or take how it was typed: exact; one a prefix of the other
+ * ("DRESSES" / "DRESSESSS", shorter at least 4 letters); or one letter off
+ * ("TARA" / "TARRA" once long enough that a single letter is a typo, not a
+ * different name).
+ */
+function sameWord(a: string, b: string): boolean {
+  if (a === b) return true;
+  const [s, l] = a.length <= b.length ? [a, b] : [b, a];
+  if (s.length >= 4 && l.startsWith(s)) return true;
+  return s.length >= 5 && l.length - s.length <= 1 && withinOneEdit(s, l);
+}
+
+/** Levenshtein distance ≤ 1, for `s` no longer than `l`. */
+function withinOneEdit(s: string, l: string): boolean {
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < s.length && j < l.length) {
+    if (s[i] === l[j]) {
+      i++;
+      j++;
+      continue;
+    }
+    if (++edits > 1) return false;
+    // Same length: a substitution. Longer by one: an insertion in `l`.
+    if (s.length === l.length) i++;
+    j++;
+  }
+  return edits + (l.length - j) + (s.length - i) <= 1;
+}
+
+/** True when any distinctive word of `typed` matches one in the register's names. */
 function namesOverlap(typed: string, registered: Array<string | null>): boolean {
-  const theirs = new Set(registered.flatMap(n => (n ? nameTokens(n) : [])));
+  const theirs = registered.flatMap(n => (n ? nameTokens(n) : []));
   const mine = nameTokens(typed);
   // Nothing distinctive on one side (e.g. typed "Traders"): nothing to compare,
   // so no flag — a warning nobody can act on is noise.
-  if (mine.length === 0 || theirs.size === 0) return true;
-  return mine.some(t => theirs.has(t));
+  if (mine.length === 0 || theirs.length === 0) return true;
+  return mine.some(m => theirs.some(t => sameWord(m, t)));
 }
