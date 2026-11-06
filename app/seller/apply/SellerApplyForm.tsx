@@ -8,6 +8,7 @@ import { GstVerifyField, type GstVerificationSummary } from "@/components/GstVer
 import { GstRegisterStatus, gstRegisterBlockingError, useGstRegisterCheck } from "@/components/GstRegisterStatus";
 import { ENROLMENT_HOW_TO, isValidEnrolmentId, normalizeEnrolmentId } from "@/lib/gst/enrolment";
 import { isPickupRefused, usePickupCheck, PickupPincodeVerdict } from "@/components/PickupPincodeCheck";
+import { StateFromPincode } from "@/components/StateFromPincode";
 
 const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 // PAN: AAAAA9999A. Kept in sync with PAN_RE in features/seller/server.ts,
@@ -65,7 +66,8 @@ export function SellerApplyForm({
     setErrors(e => ({ ...e, [k]: "" }));
   }
 
-  // Auto-fill city + district + state from the pincode (India-wide lookup).
+  // Auto-fill city + district from the pincode (India-wide lookup). The state
+  // is StateFromPincode's job: it locks it to the pincode's, never typed.
   useEffect(() => {
     if (!/^[1-9][0-9]{5}$/.test(draft.pincode)) {
       setPincodeLookup("idle");
@@ -79,8 +81,8 @@ export function SellerApplyForm({
         const data = await res.json();
         if (cancelled) return;
         if (data.ok) {
-          setDraft(d => ({ ...d, city: data.city, district: data.district, state: data.state }));
-          setErrors(e => ({ ...e, city: "", district: "", state: "" }));
+          setDraft(d => ({ ...d, city: data.city, district: data.district }));
+          setErrors(e => ({ ...e, city: "", district: "" }));
           setPincodeLookup("done");
         } else {
           setPincodeLookup("not_found");
@@ -150,7 +152,7 @@ export function SellerApplyForm({
     if (!draft.line1.trim()) next.line1 = "Required";
     if (!draft.city.trim()) next.city = "Required";
     if (!draft.district.trim()) next.district = "Required";
-    if (!draft.state.trim()) next.state = "Required";
+    if (!draft.state.trim()) next.state = "Choose your state";
     // Same rule as sellers_pickup_pincode_check: a PIN never starts with 0.
     if (!/^[1-9][0-9]{5}$/.test(draft.pincode)) next.pincode = "Enter a valid 6-digit pincode";
     // Only a definite refusal blocks. An unreachable lookup must not: the
@@ -263,6 +265,10 @@ export function SellerApplyForm({
       }
       if (data.reason === "invalid_pincode") {
         setErrors(e => ({ ...e, pincode: "Enter a valid 6-digit pincode" }));
+        return;
+      }
+      if (data.reason === "invalid_state") {
+        setErrors(e => ({ ...e, state: "Choose your state from the list" }));
         return;
       }
       if (data.reason === "pickup_not_serviceable") {
@@ -404,7 +410,7 @@ export function SellerApplyForm({
       <Field
         label="Pincode"
         error={errors.pincode}
-        hint={pincodeLookup === "loading" ? "Looking up city, district & state…" : pincodeLookup === "not_found" ? "Couldn't auto-detect — enter city/district/state manually" : undefined}
+        hint={pincodeLookup === "loading" ? "Looking up city, district & state…" : pincodeLookup === "not_found" ? "Couldn't auto-detect — enter the city and district, and choose the state" : undefined}
       >
         <input
           value={draft.pincode}
@@ -424,7 +430,15 @@ export function SellerApplyForm({
         <input value={draft.district} onChange={e => set("district", e.target.value)} className={input(!!errors.district)} placeholder={pincodeLookup === "loading" ? "Auto-filling…" : undefined} />
       </Field>
       <Field label="State" error={errors.state}>
-        <input value={draft.state} onChange={e => set("state", e.target.value)} className={input(!!errors.state)} placeholder={pincodeLookup === "loading" ? "Auto-filling…" : undefined} />
+        {/* From the pincode, never typed: without a GSTIN a seller sells only
+            inside this state, so it has to be the real one. */}
+        <StateFromPincode
+          pincode={draft.pincode}
+          value={draft.state}
+          onChange={v => set("state", v)}
+          hasError={!!errors.state}
+          className={input(!!errors.state)}
+        />
       </Field>
       <Field label="What will you sell? (optional)" span={2}>
         <textarea value={draft.reason} onChange={e => set("reason", e.target.value)} rows={3} className={`${input(false)} h-auto py-2`} />

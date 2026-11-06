@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { StateFromPincode } from "@/components/StateFromPincode";
 
 export type PickupFields = {
   line1: string;
@@ -63,10 +64,11 @@ export function PickupAddressDialog({
     if (k === "pickup_alias") setNameTouched(true);
   }
 
+  // Same rule as the server: the state follows the pincode, so correcting it
+  // alone is not a move and keeps the Ekart alias.
   const addressChanged =
     draft.line1.trim() !== initial.line1 ||
     draft.city.trim() !== initial.city ||
-    draft.state.trim() !== initial.state ||
     draft.pincode.trim() !== initial.pincode;
 
   async function save() {
@@ -108,7 +110,13 @@ export function PickupAddressDialog({
             <input value={draft.city} onChange={e => set("city", e.target.value)} className={input(!!errors.city)} />
           </Field>
           <Field label="State" error={errors.state}>
-            <input value={draft.state} onChange={e => set("state", e.target.value)} className={input(!!errors.state)} />
+            <StateFromPincode
+              pincode={draft.pincode}
+              value={draft.state}
+              onChange={v => set("state", v)}
+              hasError={!!errors.state}
+              className={input(!!errors.state)}
+            />
           </Field>
           <Field label="Pincode" error={errors.pincode}>
             <input

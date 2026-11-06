@@ -22,6 +22,7 @@ import { toWarrantyMonths } from "@/lib/warranty";
 import { isValidPincode } from "@/lib/pincode";
 import { checkAlternatePhone } from "@/lib/phone";
 import { checkPickupServiceability } from "@/lib/serviceability";
+import { resolveAddressState } from "@/lib/address-state";
 import {
   effectiveStatus,
   getConsignment,
@@ -1508,6 +1509,12 @@ export async function submitSellerApplication(
     return { ok: false, reason: "pickup_not_serviceable" };
   }
 
+  // The state becomes sellers.pickup_state on approval, and for a seller with
+  // no GSTIN it is the one state they may sell into (supply-scope.ts). So it
+  // is the pincode's, never what was typed (lib/address-state.ts).
+  const pickupState = await resolveAddressState(pickupPincode, body.pickup_address?.state);
+  if (!pickupState.ok) return { ok: false, reason: "invalid_state" };
+
   // Everything above is a format check on what was sent. This one is not: a
   // typed GSTIN counts for nothing until this account has proved it through
   // GSTN's own OTP handshake, and the browser can send any 15 characters it
@@ -1586,7 +1593,7 @@ export async function submitSellerApplication(
     gst_verified_at: proved && verification ? verification.verified_at : null,
     gst_enrolment_id: enrolment,
     pan_number: pan,
-    pickup_address: { ...body.pickup_address, pincode: pickupPincode },
+    pickup_address: { ...body.pickup_address, pincode: pickupPincode, state: pickupState.state },
     reason: body.reason ?? null,
     referral_code: referral && referral.length > 0 ? referral : null,
     agreement_version: SELLER_AGREEMENT_VERSION,

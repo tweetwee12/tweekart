@@ -23,8 +23,11 @@ export function StateFromPincode({
   value,
   onChange,
   hasError,
-  className
+  className,
+  id
 }: {
+  /** Forwarded to the input/select so a wrapping <label htmlFor> names it. */
+  id?: string;
   pincode: string;
   value: string;
   onChange: (state: string) => void;
@@ -69,7 +72,7 @@ export function StateFromPincode({
   if (status === "found") {
     return (
       <div>
-        <input value={value} readOnly aria-readonly className={`${className ?? ""} bg-ink-50 text-ink-700 cursor-default`} />
+        <input id={id} value={value} readOnly aria-readonly className={`${className ?? ""} bg-ink-50 text-ink-700 cursor-default`} />
         <p className="text-[11px] text-ink-500 mt-1">From the pincode</p>
       </div>
     );
@@ -88,6 +91,7 @@ export function StateFromPincode({
   return (
     <div>
       <select
+        id={id}
         value={known}
         onChange={e => onChange(e.target.value)}
         className={`${className ?? ""} ${hasError ? "border-danger-500" : ""}`}

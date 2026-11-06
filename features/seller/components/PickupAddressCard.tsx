@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, MapPin } from "lucide-react";
 import { isPickupRefused, usePickupCheck, PickupPincodeVerdict } from "@/components/PickupPincodeCheck";
+import { StateFromPincode } from "@/components/StateFromPincode";
 
 export type SellerPickup = {
   line1: string | null;
@@ -44,7 +45,7 @@ export function PickupAddressCard({ pickup, suspended }: { pickup: SellerPickup;
     const next: Record<string, string> = {};
     if (draft.line1.trim().length < 5) next.line1 = "Enter the street address";
     if (!draft.city.trim()) next.city = "Required";
-    if (!draft.state.trim()) next.state = "Required";
+    if (!draft.state.trim()) next.state = "Choose your state";
     if (!/^[1-9][0-9]{5}$/.test(draft.pincode)) next.pincode = "Enter a valid 6-digit pincode";
     else if (isPickupRefused(check)) {
       next.pincode = "Ekart does not collect from this pincode — enter the nearest one they do";
@@ -62,10 +63,17 @@ export function PickupAddressCard({ pickup, suspended }: { pickup: SellerPickup;
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(draft)
       });
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; reason?: string; message?: string };
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        reason?: string;
+        field?: string;
+        message?: string;
+      };
       if (!res.ok || !data.ok) {
         if (data.reason === "pickup_not_serviceable") {
           setErrors({ pincode: "Ekart does not collect from this pincode — enter the nearest one they do" });
+        } else if (data.reason === "invalid" && data.field && data.message) {
+          setErrors({ [data.field]: data.message });
         } else {
           setServerError(data.message ?? "Could not save that address.");
         }
@@ -158,12 +166,16 @@ export function PickupAddressCard({ pickup, suspended }: { pickup: SellerPickup;
               />
             </Row>
             <Row label="State" error={errors.state}>
-              <input
+              {/* From the pincode, never typed: a seller without a GSTIN sells
+                  only inside this state, so it has to be the real one. */}
+              <StateFromPincode
+                pincode={draft.pincode}
                 value={draft.state}
-                onChange={e => {
-                  setDraft(d => ({ ...d, state: e.target.value }));
+                onChange={v => {
+                  setDraft(d => ({ ...d, state: v }));
                   setErrors(er => ({ ...er, state: "" }));
                 }}
+                hasError={!!errors.state}
                 className={inputCls(!!errors.state)}
               />
             </Row>

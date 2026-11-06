@@ -4,6 +4,7 @@ import { addAddress } from "@/lib/ekart";
 import { isValidPincode } from "@/lib/pincode";
 import { buildPickupAddress } from "@/lib/shipment-booking";
 import { checkPickupServiceability } from "@/lib/serviceability";
+import { resolveAddressState } from "@/lib/address-state";
 
 /**
  * A seller's pickup location, on our side and on Ekart's.
@@ -143,17 +144,21 @@ export type UpdatePickupResult =
 export async function updateSellerPickup(sellerId: string, draft: PickupDraft): Promise<UpdatePickupResult> {
   const line1 = (draft.line1 ?? "").trim();
   const city = (draft.city ?? "").trim();
-  const state = (draft.state ?? "").trim();
   const pincode = (draft.pincode ?? "").trim();
   const explicitLink = typeof draft.pickup_alias === "string";
   const linkName = (draft.pickup_alias ?? "").trim();
 
   if (line1.length < 5) return { ok: false, reason: "invalid", field: "line1", message: "Enter the street address" };
   if (!city) return { ok: false, reason: "invalid", field: "city", message: "Enter the city" };
-  if (!state) return { ok: false, reason: "invalid", field: "state", message: "Enter the state" };
   if (!isValidPincode(pincode)) {
     return { ok: false, reason: "invalid", field: "pincode", message: "Enter a valid 6-digit pincode" };
   }
+  // The state is the pincode's, never what was typed: supply-scope.ts decides
+  // a no-GSTIN seller's own state from it, and free text gave "Wb" and
+  // district names (lib/address-state.ts).
+  const resolved = await resolveAddressState(pincode, draft.state);
+  if (!resolved.ok) return { ok: false, reason: "invalid", field: "state", message: resolved.error };
+  const state = resolved.state;
   if (linkName.length > 36) {
     return { ok: false, reason: "invalid", field: "pickup_alias", message: "Ekart pickup aliases are at most 36 characters" };
   }
@@ -187,13 +192,19 @@ export async function updateSellerPickup(sellerId: string, draft: PickupDraft): 
   };
   const nameChanged = namingGiven && courierName !== c.courier_name;
 
-  const addressChanged =
-    c.pickup_line1 !== line1 || c.pickup_city !== city || c.pickup_state !== state || c.pickup_pincode !== pincode;
+  // The state follows the pincode, so a state that differs on its own is a
+  // correction of the same doorstep, not a move. It is saved, but it must not
+  // drop the Ekart alias: re-registering mints a second alias for the same
+  // place and strands parcels booked against the first.
+  const addressChanged = c.pickup_line1 !== line1 || c.pickup_city !== city || c.pickup_pincode !== pincode;
+  const stateChanged = c.pickup_state !== state;
   // An explicitly given alias always wins. Otherwise a moved address drops the
   // old link — couriers must not be sent to the old address — and an unchanged
   // one keeps it.
   const nextLink = explicitLink ? linkName || null : addressChanged ? null : c.ekart_pickup_alias;
-  if (!addressChanged && !nameChanged && nextLink === c.ekart_pickup_alias) return { ok: true, changed: false };
+  if (!addressChanged && !stateChanged && !nameChanged && nextLink === c.ekart_pickup_alias) {
+    return { ok: true, changed: false };
+  }
 
   const linkChanged = nextLink !== c.ekart_pickup_alias;
   const { error } = await sb

@@ -6,6 +6,7 @@ import { redeemSellerReferralCode } from "@/features/agent/server";
 import { generateNextSellerCode } from "@/features/admin/server/sellers";
 import { isValidPincode } from "@/lib/pincode";
 import { checkPickupServiceability } from "@/lib/serviceability";
+import { resolveAddressState } from "@/lib/address-state";
 
 // POST /api/admin/sellers/applications/[id]/decide  { decision: "approve" | "reject", reason? }
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -60,6 +61,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       .eq("user_id", app.user_id)
       .maybeSingle();
     const seller_code = existingSeller?.seller_code ?? (await generateNextSellerCode());
+    const pickupCols = existingSeller?.pickup_pincode ? {} : await pickupFrom(app.pickup_address);
     // Courier quotes are made from sellers.pickup_* (migration 064), whose
     // backfill only reached sellers approved before it ran. Every later approval
     // has to fill it here or the seller ships from nowhere. Only when empty:
@@ -72,7 +74,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           user_id: app.user_id,
           business_name: app.business_name,
           seller_code,
-          ...(existingSeller?.pickup_pincode ? {} : pickupFrom(app.pickup_address)),
+          ...pickupCols,
           // Carry the verified GSTIN onto the live seller record (migration
           // 070). Same "only when empty" rule as the pickup location above:
           // `sellers` is the live document, so a re-approval after suspension
@@ -138,16 +140,22 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
  * mapping migration 064's backfill used. An invalid pincode is left out rather
  * than written: the column's check constraint would fail the whole upsert, and
  * a missing origin shows up as "no pickup address" where an admin can fix it.
+ *
+ * The state is the pincode's (lib/address-state.ts): applications filed before
+ * that rule carry typed states, and a no-GSTIN seller's selling state is read
+ * from this column. If neither the pincode nor the typed text gives a real
+ * state, the typed text is kept — approval is not the place to stop.
  */
-function pickupFrom(address: unknown): Record<string, string | null> {
+async function pickupFrom(address: unknown): Promise<Record<string, string | null>> {
   const a = (address ?? {}) as Record<string, unknown>;
   const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
   const pincode = text(a.pincode);
   if (!pincode || !isValidPincode(pincode)) return {};
+  const state = await resolveAddressState(pincode, text(a.state));
   return {
     pickup_pincode: pincode,
     pickup_city: text(a.city),
-    pickup_state: text(a.state),
+    pickup_state: state.ok ? state.state : text(a.state),
     pickup_line1: text(a.line1)
   };
 }
