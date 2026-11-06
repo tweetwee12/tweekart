@@ -179,7 +179,7 @@ export function toExecutionRow(r: RawRow): ExecutionRow {
   if (r.fee_source === "seller" && deliveryDiscount > 0) notes.push("Free delivery paid by the seller");
   if (r.fee_source === "coupon" && deliveryDiscount > 0) notes.push("Free-delivery coupon — paid by Tweekart");
   if (r.refund > 0) notes.push(`₹${round2(r.refund).toLocaleString("en-IN")} refunded after the sale`);
-  if (supply === null) notes.push(`GST not split: ₹${round2(p.gst + d.gst).toLocaleString("en-IN")}`);
+  if (supply === null && p.gst + d.gst > 0) notes.push(`GST not split: ₹${round2(p.gst + d.gst).toLocaleString("en-IN")}`);
 
   const pickup = addressLine(r.pickup);
   const delivery = addressLine(r.address);
