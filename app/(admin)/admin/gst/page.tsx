@@ -113,8 +113,10 @@ export default async function AdminGstPage({
             )}
             {!readiness.providerConfigured && (
               <li>
-                <strong>No GSP credentials are set</strong>, so sellers cannot verify their GSTIN and the count
-                above cannot move. New seller applications are also blocked.
+                <strong>No GSP credentials are set</strong>, so sellers cannot verify their GSTIN with the GST
+                department&apos;s OTP and the count above cannot move. Applications stay open while &ldquo;Require GST
+                verification for new sellers&rdquo; is unticked on the Sellers page; a typed GSTIN is checked against the
+                public GST register instead.
               </li>
             )}
             {readiness.sharedGstins.map(s => (

@@ -153,7 +153,12 @@ export function toExecutionRow(r: RawRow): ExecutionRow {
     const fromGstin = stateCodeFromGstin(r.seller_gstin);
     const fromPickup = stateCodeFromName(r.pickup?.state ?? null);
     supplierCode = fromGstin ?? fromPickup ?? stateCodeFromName(r.business_address?.state ?? null);
-    if (!r.seller_gstin) notes.push("Seller has no GSTIN — supplier state taken from the pickup address");
+    if (!r.seller_gstin) {
+      notes.push("Bill of supply — the seller has no GSTIN, so no GST (supplier state taken from the pickup address)");
+    } else if (Number(rate) === 0 && r.rate_pct !== null) {
+      // 104 sends 0 for a composition seller too; a nil-rated product also lands here.
+      notes.push("No GST on this parcel — composition seller or nil-rated goods");
+    }
     if (fromGstin && fromPickup && fromGstin !== fromPickup) {
       notes.push(`Seller GSTIN is ${stateNameFromCode(fromGstin)} but ships from ${stateNameFromCode(fromPickup)}`);
     }
