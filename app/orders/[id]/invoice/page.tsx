@@ -6,7 +6,7 @@ import { getAuthUserId } from "@/features/cart/server";
 import { requireAdmin } from "@/features/admin/auth";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getUserOrderDetail, getInvoiceSellerGroups } from "@/features/orders/server";
-import { GST_RATE, computeTax } from "@/lib/pricing";
+import { gstByRate, lineGstPct } from "@/lib/pricing";
 import { COMPANY } from "@/lib/company";
 import { rupees, variantSummary } from "@/lib/format";
 import { PrintButton } from "./PrintButton";
@@ -14,8 +14,6 @@ import { PrintButton } from "./PrintButton";
 export const dynamic = "force-dynamic";
 // Personal financial document — never index.
 export const metadata: Metadata = { robots: { index: false, follow: false } };
-
-const GST_PCT = Math.round(GST_RATE * 100);
 
 export default async function CustomerInvoicePage({ params }: { params: Promise<{ id: string }> }) {
   const userId = await getAuthUserId();
@@ -43,13 +41,16 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
   const noneChargeGst = sellerGroups.every(g => !g.chargesGst);
   const docTitle = allChargeGst ? "Tax invoice" : noneChargeGst ? "Bill of supply" : "Tax invoice / Bill of supply";
 
-  // Prices are GST-inclusive: the GST shown is the component already contained in
-  // the total, and the taxable value is the total net of that GST. In a mixed
-  // order only the GST-charging sellers' items carry GST, so it is extracted
-  // from their lines alone.
-  const gstGoods = sellerGroups.filter(g => g.chargesGst).flatMap(g => g.lines).reduce((s, l) => s + l.line_total, 0);
-  const gstIncluded = allChargeGst ? order.tax : computeTax(gstGoods);
-  const taxableValue = allChargeGst ? order.total - order.tax : gstGoods - gstIncluded;
+  // Prices are GST-inclusive: the GST shown is the component already contained
+  // in the goods, at each line's own rate (frozen when ordered, migration 103;
+  // lines from before it read as 18%), after the coupon apportioned by value.
+  // Only the GST-charging sellers' lines carry any. One row per rate.
+  const discountFactor = order.subtotal > 0 ? Math.max(0, order.subtotal - order.discount) / order.subtotal : 1;
+  const gstRows = gstByRate(sellerGroups.filter(g => g.chargesGst).flatMap(g => g.lines), discountFactor);
+  const gstIncluded = gstRows.reduce((s, r) => s + r.gst, 0);
+  // Every seller charging GST: the taxable value is the whole order net of GST,
+  // as it always was. Mixed: the tax-invoice items' own taxable value.
+  const taxableValue = allChargeGst ? order.total - gstIncluded : gstRows.reduce((s, r) => s + r.taxable, 0);
   const placed = order.placed_at ?? order.created_at;
   const invoiceDate = placed
     ? new Date(placed).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
@@ -170,7 +171,13 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
                         {it.brand ? `${it.brand} · ` : ""}
                         {it.condition === "refurbished" ? "Refurbished" : "New"}
                       </div>
-                      {it.hsn && <div className="text-[11px] text-ink-500 font-mono">HSN {it.hsn}</div>}
+                      {(it.hsn || g.chargesGst) && (
+                        <div className="text-[11px] text-ink-500 font-mono">
+                          {[it.hsn ? `HSN ${it.hsn}` : null, g.chargesGst ? `GST ${lineGstPct(it.gst_rate_pct)}%` : null]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </div>
+                      )}
                     </td>
                     <td className="py-2.5 px-3 text-right" style={{ fontVariantNumeric: "tabular-nums" }}>
                       {it.qty}
@@ -207,7 +214,14 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
           {!noneChargeGst && (
             <dl className="ml-auto w-72 mt-3 pt-3 border-t border-ink-100 space-y-1 text-[12px] text-ink-500">
               <Row label={allChargeGst ? "Taxable value" : "Taxable value (tax-invoice items)"} value={rupees(taxableValue)} small />
-              <Row label={`GST (${GST_PCT}%) included`} value={rupees(gstIncluded)} small />
+              {gstRows.map(r => (
+                <Row
+                  key={r.rate}
+                  label={r.rate === 0 ? "GST 0% (nil-rated items)" : `GST ${r.rate}% included`}
+                  value={rupees(r.gst)}
+                  small
+                />
+              ))}
             </dl>
           )}
 

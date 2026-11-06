@@ -1,10 +1,8 @@
 import { Barcode } from "@/components/Barcode";
 import { rupees } from "@/lib/format";
 import { COMPANY } from "@/lib/company";
-import { GST_RATE } from "@/lib/pricing";
 import type { SellerShippingLabel } from "../labels";
 
-const GST_PCT = Math.round(GST_RATE * 100);
 const tnum = { fontVariantNumeric: "tabular-nums" as const };
 
 /**
@@ -169,7 +167,7 @@ export function ShippingLabel({ label, heading = "Shipping label" }: { label: Se
               {rupees(m.total)}
             </dd>
           </div>
-          <MoneyRow label={`Incl. GST ${GST_PCT}%`} value={rupees(m.tax)} muted />
+          <MoneyRow label="Incl. GST" value={rupees(m.tax)} muted />
         </dl>
       </div>
 

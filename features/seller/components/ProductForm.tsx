@@ -1045,6 +1045,7 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
             price={Number(draft.discount_price === "" ? draft.base_price : draft.discount_price) || 0}
             categorySlug={draft.category_slug || null}
             productId={existing?.id ?? null}
+            hsn={draft.hsn_code.trim() || null}
             pkg={{
               weight_kg: Number(draft.package_weight_kg) || 0,
               length_cm: Number(draft.package_length_cm) || 0,

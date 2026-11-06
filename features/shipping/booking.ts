@@ -8,6 +8,7 @@ import { normalizeIndianPhone } from "@/lib/phone";
 import { ensureEkartPickup } from "./pickup";
 import { getConsignment, parcelMoney, type Consignment } from "./consignments";
 import { recordAppEvent } from "./tracking";
+import { getLineGstRates, parcelGst } from "@/features/orders/gst-rates";
 
 /**
  * Booking one seller's parcel with Ekart, from that seller's own pickup
@@ -356,9 +357,11 @@ type OrderRow = {
 };
 
 type ItemRow = {
+  id: string;
   seller_id: string | null;
   name: string;
   qty: number;
+  line_total: number;
   product: {
     seller_id: string | null;
     hsn_code: string | null;
@@ -386,7 +389,7 @@ async function loadOrderState(orderId: string, sellerId: string): Promise<OrderS
     sb
       .from("order_items")
       .select(
-        "seller_id, name, qty, product:products(seller_id, hsn_code, package_length_cm, package_width_cm, package_height_cm, package_weight_kg, category:categories(name))"
+        "id, seller_id, name, qty, line_total, product:products(seller_id, hsn_code, package_length_cm, package_width_cm, package_height_cm, package_weight_kg, category:categories(name))"
       )
       .eq("order_id", orderId),
     getConsignment(orderId, sellerId)
@@ -426,7 +429,7 @@ type ParcelContext =
       paymentMode: "COD" | "Prepaid";
       pickupPincode: string | undefined;
       deliveryPincode: string;
-      money: { items_total: number; delivery_fee: number; discount: number; collectable: number };
+      money: { items_total: number; delivery_fee: number; discount: number; collectable: number; goods_tax: number };
       size: { weight_kg: number; length_cm: number; width_cm: number; height_cm: number };
       seller: { name: string; gstin: string | null; address: string; state: string | null };
       buyer: { name: string; phone: string; alternate_phone: string; line1: string; line2: string | null; city: string; state: string; pincode: string };
@@ -443,8 +446,12 @@ async function loadParcel(orderId: string, sellerId: string): Promise<ParcelCont
   const mine = items.filter(r => sellerOf(r) === sellerId);
   // This parcel's items, its share of the discount and its own delivery
   // charge — the same figures its shipping label prints.
-  const money = (await parcelMoney([orderId], sellerId)).get(orderId);
-  if (!money) return { ok: false, reason: "not_your_order", message: "This order has nothing of yours to ship." };
+  const parcelMoneyRow = (await parcelMoney([orderId], sellerId)).get(orderId);
+  if (!parcelMoneyRow) return { ok: false, reason: "not_your_order", message: "This order has nothing of yours to ship." };
+  // The GST inside this parcel's goods, each line at its own rate (migration
+  // 103) — what Ekart's shipment carries for the e-way bill.
+  const goods_tax = parcelGst(mine, await getLineGstRates(mine.map(r => r.id)), parcelMoneyRow.discount);
+  const money = { ...parcelMoneyRow, goods_tax };
 
   const size = deriveShipmentSize(
     mine.map(r => ({

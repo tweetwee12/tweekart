@@ -138,6 +138,11 @@ const PAYMENT: Record<string, string> = { cod: "COD", razorpay: "Prepaid (Razorp
 export function toExecutionRow(r: RawRow): ExecutionRow {
   const notes: string[] = [];
   const rate = r.rate_pct ?? Math.round(GST_RATE * 10000) / 100;
+  // A parcel's rate is its EFFECTIVE rate from its lines' own rates (103): not a
+  // slab rate means the parcel mixes items at different rates.
+  if (![0, 3, 5, 12, 18, 28, 40].includes(Number(rate))) {
+    notes.push(`Mixed GST rates in this parcel (effective ${Number(rate).toFixed(2)}%) — see the invoice for each item's rate`);
+  }
 
   // Supplier state.
   let supplierCode: string | null;

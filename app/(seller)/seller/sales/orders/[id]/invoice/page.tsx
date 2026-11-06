@@ -6,7 +6,7 @@ import { requireSeller } from "@/features/seller/auth";
 import { getSellerInvoiceOrder } from "@/features/seller/salesMasterSheet";
 import { getSellerSupplyScopes } from "@/features/seller/supply-scope";
 import { getSellerGstStatus } from "@/features/seller/gst";
-import { GST_RATE, computeTax } from "@/lib/pricing";
+import { gstByRate, lineGstPct } from "@/lib/pricing";
 import { COMPANY } from "@/lib/company";
 import { rupees } from "@/lib/format";
 import { PrintButton } from "./PrintButton";
@@ -14,8 +14,6 @@ import { PrintButton } from "./PrintButton";
 export const dynamic = "force-dynamic";
 // Personal/financial document — never index.
 export const metadata: Metadata = { robots: { index: false, follow: false } };
-
-const GST_PCT = Math.round(GST_RATE * 100);
 
 export default async function SellerInvoicePage({
   params,
@@ -46,8 +44,10 @@ export default async function SellerInvoicePage({
   const chargesGst = order.channel === "b2b" || (!!gstin && !composition);
 
   // Prices are GST-inclusive — the GST shown is the component already
-  // contained in the subtotal, same convention as the customer invoice.
-  const tax = chargesGst ? computeTax(order.subtotal) : 0;
+  // contained in the subtotal, at each line's own rate (migration 103), same
+  // convention as the customer invoice. One row per rate.
+  const gstRows = chargesGst ? gstByRate(order.items) : [];
+  const tax = gstRows.reduce((s, r) => s + r.gst, 0);
   const taxableValue = order.subtotal - tax;
   const invoiceDate = new Date(order.sold_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
   const a = order.shipping_address;
@@ -132,7 +132,13 @@ export default async function SellerInvoicePage({
                   <td className="py-2.5 pr-3">
                     <div className="font-semibold">{it.name}</div>
                     <div className="text-[12px] text-ink-500 capitalize">{it.condition}</div>
-                    {it.hsn_code && <div className="text-[11px] text-ink-500 font-mono">HSN {it.hsn_code}</div>}
+                    {(it.hsn_code || chargesGst) && (
+                      <div className="text-[11px] text-ink-500 font-mono">
+                        {[it.hsn_code ? `HSN ${it.hsn_code}` : null, chargesGst ? `GST ${lineGstPct(it.gst_rate_pct)}%` : null]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
+                    )}
                   </td>
                   <td className="py-2.5 px-3 text-right" style={{ fontVariantNumeric: "tabular-nums" }}>{it.qty}</td>
                   <td className="py-2.5 px-3 text-right" style={{ fontVariantNumeric: "tabular-nums" }}>{rupees(it.unit_price)}</td>
@@ -160,7 +166,14 @@ export default async function SellerInvoicePage({
           {chargesGst && (
             <dl className="ml-auto w-72 mt-3 pt-3 border-t border-ink-100 space-y-1 text-[12px] text-ink-500">
               <Row label="Taxable value" value={rupees(taxableValue)} small />
-              <Row label={`GST (${GST_PCT}%) included`} value={rupees(tax)} small />
+              {gstRows.map(r => (
+                <Row
+                  key={r.rate}
+                  label={r.rate === 0 ? "GST 0% (nil-rated items)" : `GST ${r.rate}% included`}
+                  value={rupees(r.gst)}
+                  small
+                />
+              ))}
             </dl>
           )}
 

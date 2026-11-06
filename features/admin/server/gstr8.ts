@@ -1,6 +1,6 @@
 import "server-only";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { GST_RATE } from "@/lib/pricing";
+import { lineGstPct } from "@/lib/pricing";
 import { posLabel, stateCodeFromGstin, stateCodeFromName } from "@/lib/gst-state-codes";
 import { round2, splitTcs, tcsRateForPeriod } from "@/lib/tcs";
 
@@ -26,9 +26,10 @@ import { round2, splitTcs, tcsRateForPeriod } from "@/lib/tcs";
  * - **B2B orders are excluded entirely.** There Tweekart is the supplier of
  *   record rather than the operator (see lib/company.ts), and section 52 TCS
  *   applies to supplies made by OTHER suppliers through the platform.
- * - **Taxable value is extracted from the GST-inclusive line total**, at the
- *   flat platform rate. TCS is on the taxable value, not on what the customer
- *   paid. A per-HSN rate would change these numbers.
+ * - **Taxable value is extracted from the GST-inclusive line total**, at each
+ *   line's own GST rate, frozen when it was ordered (migration 103; older lines
+ *   at the platform 18%). TCS is on the taxable value, not on what the customer
+ *   paid. Returns come off at the returned line's rate.
  * - **Delivery is not part of the supply value.** It is the operator's charge
  *   to the customer, not the seller's supply.
  *
@@ -142,25 +143,35 @@ export async function getGstr8Working(year: number, month: number): Promise<Gstr
   // POS per order, off the address snapshot taken at order time. Chunked
   // because `in` with thousands of ids is refused.
   const posByOrder = new Map<string, string | null>();
-  const returnLines: { order_id: string; seller_id: string; amount: number }[] = [];
+  const returnLines: { order_id: string; seller_id: string; amount: number; order_item_id: string | null }[] = [];
+  // The GST rate frozen on each order line (migration 103), so a return comes
+  // off at the rate the goods were sold at.
+  const rateByItem = new Map<string, number | null>();
   const ids = [...new Set(parcels.map(p => p.order_id))];
   for (let i = 0; i < ids.length; i += 500) {
     const chunk = ids.slice(i, i + 500);
-    const [{ data: orders, error }, { data: rets, error: retsErr }] = await Promise.all([
+    const [{ data: orders, error }, { data: rets, error: retsErr }, { data: rates, error: ratesErr }] = await Promise.all([
       sb.from("orders").select("id, address_snapshot").in("id", chunk),
       // A rejected return is not a return: the goods stayed with the customer,
       // so its value must not come off the seller's supplies.
       sb
         .from("return_items")
-        .select("order_id, seller_id, amount, returns!inner(status)")
+        .select("order_id, order_item_id, seller_id, amount, returns!inner(status)")
         .in("order_id", chunk)
-        .neq("returns.status", "rejected")
+        .neq("returns.status", "rejected"),
+      // Separate read: without the column every line reads as the platform rate.
+      sb.from("order_items").select("id, gst_rate_pct").in("order_id", chunk)
     ]);
     if (error) throw error;
     if (retsErr) throw retsErr;
     for (const o of (orders ?? []) as { id: string; address_snapshot: Record<string, unknown> | null }[]) {
       const state = typeof o.address_snapshot?.state === "string" ? (o.address_snapshot.state as string) : null;
       posByOrder.set(o.id, stateCodeFromName(state));
+    }
+    if (!ratesErr) {
+      for (const r of (rates ?? []) as { id: string; gst_rate_pct: number | string | null }[]) {
+        rateByItem.set(r.id, r.gst_rate_pct === null ? null : Number(r.gst_rate_pct));
+      }
     }
     returnLines.push(...((rets ?? []) as unknown as typeof returnLines));
   }
@@ -227,7 +238,8 @@ export async function getGstr8Working(year: number, month: number): Promise<Gstr
     // A return against a parcel not delivered in this period has no row to
     // reduce; it belongs to the period the supply was reported in.
     if (!row) continue;
-    row.returns_unregistered = round2(row.returns_unregistered + taxableValue(Number(line.amount ?? 0)));
+    const rate = lineGstPct(line.order_item_id ? rateByItem.get(line.order_item_id) : null);
+    row.returns_unregistered = round2(row.returns_unregistered + taxableValue(Number(line.amount ?? 0), rate));
   }
 
   const rows: Gstr8Row[] = [];
@@ -319,9 +331,9 @@ export async function getGstr8Working(year: number, month: number): Promise<Gstr
   };
 }
 
-/** Taxable value inside a GST-inclusive amount: 1180 at 18% → 1000. */
-function taxableValue(inclusive: number): number {
-  return round2(inclusive / (1 + GST_RATE));
+/** Taxable value inside a GST-inclusive amount, at `ratePct`: 1180 at 18% → 1000. */
+function taxableValue(inclusive: number, ratePct: number): number {
+  return round2(inclusive / (1 + ratePct / 100));
 }
 
 function emptyWorking(

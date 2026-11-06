@@ -1,6 +1,6 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
-import { computeTax } from "@/lib/pricing";
+import { getLineGstRates, parcelGst } from "@/features/orders/gst-rates";
 import { variantSummary } from "@/lib/format";
 import { liveIdentity } from "./profile";
 import { listSellerOrdersFiltered } from "./server";
@@ -196,10 +196,12 @@ export async function getSellerShippingLabels(sellerId: string, req: LabelReques
   const rows = (data ?? []) as unknown as ItemRow[];
   if (rows.length === 0) return { labels: [], pick_list: [], truncated };
 
-  const [catalog, origin, money] = await Promise.all([
+  const [catalog, origin, money, gstRates] = await Promise.all([
     getCatalogDetails(rows.map(r => r.product_id)),
     getSellerOrigin(sellerId),
-    parcelMoney([...new Set(rows.map(r => r.order_id))], sellerId)
+    parcelMoney([...new Set(rows.map(r => r.order_id))], sellerId),
+    // Each line's own GST rate (migration 103).
+    getLineGstRates(rows.map(r => r.id))
   ]);
 
   // Group this seller's lines by order — one label per order, however many of
@@ -239,7 +241,7 @@ export async function getSellerShippingLabels(sellerId: string, req: LabelReques
     const discount = parcel?.discount ?? 0;
     const delivery_fee = parcel?.delivery_fee ?? 0;
     const afterDiscount = Math.max(0, subtotal - discount);
-    const tax = computeTax(afterDiscount);
+    const tax = parcelGst(items, gstRates, discount);
     const total = afterDiscount + delivery_fee;
     const prepaid = order.payment_method !== "cod";
 

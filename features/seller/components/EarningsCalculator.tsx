@@ -18,6 +18,9 @@ type Estimate = {
   tds_pct: number;
   settlement: number;
   has_pan: boolean;
+  /** The GST rate this listing will be sold at, and why (migration 103). */
+  gst_pct?: number;
+  gst_source?: string;
   shipping_note: string;
   buyer_delivery: { from: number; to: number } | null;
   rules: { product_gst_pct: number; commission_basis: "exclusive" | "inclusive"; fee_gst_pct: number; tcs_pct: number; tds_no_pan_pct: number; tds_pct: number };
@@ -28,7 +31,40 @@ type Estimate = {
 // orders (migration 083) — so the page never does money arithmetic itself.
 type Pkg = { weight_kg: number; length_cm: number; width_cm: number; height_cm: number };
 
-export function EarningsCalculator({ price, categorySlug, productId, pkg }: { price: number; categorySlug: string | null; productId: string | null; pkg: Pkg }) {
+/** Why the listing carries the GST rate it does, in a seller's words. */
+function gstReason(source: string | undefined): string | null {
+  switch (source) {
+    case "unregistered":
+      return "You have no GSTIN, so no GST is charged on your sales.";
+    case "composition":
+      return "You are a composition taxpayer, so no GST is charged to the buyer.";
+    case "slab":
+      return "Clothing/footwear: 5% up to ₹2,500 a piece (before GST), 18% above it.";
+    case "hsn_code":
+    case "hsn_parent":
+    case "hsn_chapter":
+      return "The GST rate for this HSN code.";
+    case "default":
+      return "No GST rate is set for this HSN code yet, so 18% is assumed. Tweekart sets HSN rates; check your HSN code is right.";
+    default:
+      return null;
+  }
+}
+
+export function EarningsCalculator({
+  price,
+  categorySlug,
+  productId,
+  pkg,
+  hsn
+}: {
+  price: number;
+  categorySlug: string | null;
+  productId: string | null;
+  pkg: Pkg;
+  /** The HSN code as typed — decides the GST rate (migration 103). */
+  hsn?: string | null;
+}) {
   const { weight_kg, length_cm, width_cm, height_cm } = pkg;
   const [est, setEst] = useState<Estimate | null>(null);
   const [loading, setLoading] = useState(false);
@@ -47,7 +83,7 @@ export function EarningsCalculator({ price, categorySlug, productId, pkg }: { pr
         const res = await fetch("/api/finance/estimate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ price, category_slug: categorySlug, product_id: productId, weight_kg, length_cm, width_cm, height_cm }),
+          body: JSON.stringify({ price, category_slug: categorySlug, product_id: productId, hsn_code: hsn ?? null, weight_kg, length_cm, width_cm, height_cm }),
           signal: ctl.signal
         });
         const data = await res.json();
@@ -63,7 +99,7 @@ export function EarningsCalculator({ price, categorySlug, productId, pkg }: { pr
       clearTimeout(t);
       ctl.abort();
     };
-  }, [price, categorySlug, productId, weight_kg, length_cm, width_cm, height_cm]);
+  }, [price, categorySlug, productId, hsn, weight_kg, length_cm, width_cm, height_cm]);
 
   return (
     <div className="col-span-2 rounded-xl border border-ink-200 bg-ink-50/60 p-4">
@@ -85,7 +121,12 @@ export function EarningsCalculator({ price, categorySlug, productId, pkg }: { pr
           <dl className="mt-3 space-y-1.5 text-[13px]">
             <Row label="Selling price (buyer pays, incl. GST)" value={inr(est.gross)} strong />
             <Row label={`Product value excl. GST`} value={inr(est.taxable)} muted />
-            <Row label={`GST in the price (${est.rules.product_gst_pct}%)`} value={inr(est.product_gst)} muted />
+            <Row label={`GST in the price (${est.gst_pct ?? est.rules.product_gst_pct}%)`} value={inr(est.product_gst)} muted />
+            {gstReason(est.gst_source) && (
+              <p className={`text-[11px] ${est.gst_source === "default" ? "text-warning-700 font-semibold" : "text-ink-500"}`}>
+                {gstReason(est.gst_source)}
+              </p>
+            )}
             <div className="border-t border-ink-200 my-2" />
             <Row
               label={`Platform charge — ${est.commission_pct}% for this category${est.rules.commission_basis === "exclusive" ? ", on value excl. GST" : ""}`}

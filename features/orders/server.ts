@@ -62,6 +62,11 @@ export type InvoiceLine = {
   qty: number;
   line_total: number;
   hsn: string | null;
+  /**
+   * The GST rate frozen on the line when it was ordered (migration 103). Null
+   * for lines from before it — read those as the platform rate (lineGstPct).
+   */
+  gst_rate_pct: number | null;
   // Which size/colour was billed. A tax invoice has to identify the goods, and
   // for apparel the size is part of that identity — "T-shirt, ₹499" describes
   // four different garments. Also what a customer checks a delivery against.
@@ -93,10 +98,20 @@ export async function getInvoiceSellerGroups(orderId: string): Promise<InvoiceSe
   const sb = await supabaseServer();
   const { data: items } = await sb
     .from("order_items")
-    .select("product_id, name, brand, condition, unit_price, qty, line_total, seller_id, variant_attributes")
+    .select("id, product_id, name, brand, condition, unit_price, qty, line_total, seller_id, variant_attributes")
     .eq("order_id", orderId);
-  const rows = (items ?? []) as (Omit<InvoiceLine, "hsn"> & { seller_id: string | null })[];
+  const rows = (items ?? []) as (Omit<InvoiceLine, "hsn" | "gst_rate_pct"> & { id: string; seller_id: string | null })[];
   if (rows.length === 0) return [];
+
+  // Each line's frozen GST rate (103). A separate read, so invoices still render
+  // on a database without the column — every line then reads as 18%.
+  const rateById = new Map<string, number | null>();
+  const { data: rates, error: ratesErr } = await sb.from("order_items").select("id, gst_rate_pct").eq("order_id", orderId);
+  if (!ratesErr) {
+    for (const r of (rates ?? []) as { id: string; gst_rate_pct: number | string | null }[]) {
+      rateById.set(r.id, r.gst_rate_pct === null ? null : Number(r.gst_rate_pct));
+    }
+  }
 
   const sellerIds = [...new Set(rows.map(r => r.seller_id).filter(Boolean))] as string[];
   const productIds = [...new Set(rows.map(r => r.product_id).filter(Boolean))] as string[];
@@ -147,6 +162,7 @@ export async function getInvoiceSellerGroups(orderId: string): Promise<InvoiceSe
       qty: r.qty,
       line_total: r.line_total,
       hsn: r.product_id ? hsn[r.product_id] ?? null : null,
+      gst_rate_pct: rateById.get(r.id) ?? null,
       variant_attributes: r.variant_attributes ?? null
     });
   }

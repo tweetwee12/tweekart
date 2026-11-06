@@ -260,7 +260,8 @@ export default async function AdminGstPage({
           </li>
           <li>
             <strong>Taxable value, not the price paid.</strong> Prices are GST-inclusive, so the GST is extracted
-            at the flat platform rate before TCS is applied. Per-HSN rates would change these numbers.
+            before TCS is applied — at each order line&apos;s own rate, fixed when it was ordered. Lines ordered
+            before per-product rates went live, and products whose HSN has no rate set yet, use 18%.
           </li>
         </ul>
         <p className="text-[12px] text-ink-500 mt-3">

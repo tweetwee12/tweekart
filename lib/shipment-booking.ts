@@ -90,7 +90,11 @@ export type ShipmentSource = {
   orderNumber: string;
   placedAt: string;
   paymentMode: "COD" | "Prepaid";
-  money: ConsignmentMoney;
+  /**
+   * `goods_tax`: the GST inside the goods, each line at its own rate (migration
+   * 103). Without it the platform 18% is assumed, as before.
+   */
+  money: ConsignmentMoney & { goods_tax?: number };
   seller: {
     name: string;
     gstin: string | null;
@@ -129,7 +133,7 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 export function buildEkartShipment(src: ShipmentSource) {
   const goods = Math.max(0, src.money.items_total - src.money.discount);
   const total = goods + src.money.delivery_fee;
-  const tax = r2((goods * GST_RATE) / (1 + GST_RATE));
+  const tax = r2(src.money.goods_tax ?? (goods * GST_RATE) / (1 + GST_RATE));
   const sameState =
     !!src.seller.state && src.seller.state.trim().toLowerCase() === src.buyer.state.trim().toLowerCase();
   const taxable = r2(total - tax);

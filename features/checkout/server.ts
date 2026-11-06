@@ -6,7 +6,7 @@ import { promisedDeliveryAt } from "@/lib/order-journey";
 import { getAuthUserId, getAuthUserIdFromRequest } from "@/features/cart/server";
 import { getAddress } from "@/features/addresses/server";
 import { resolveStoredCoupon, validateCoupon, errorCopy } from "@/features/coupons/server";
-import { COD_MAX, PENDING_ORDER_TTL_MIN, computeTax } from "@/lib/pricing";
+import { COD_MAX, PENDING_ORDER_TTL_MIN, computeTax, lineGstPct } from "@/lib/pricing";
 import { checkoutPincode, quoteDelivery, type DeliveryQuote } from "@/features/shipping/pricing";
 import { intrastateViolations } from "@/features/seller/supply-scope";
 import type {
@@ -136,6 +136,35 @@ function toRpcDelivery(quote: DeliveryQuote) {
     courier_quote: p.courier_quote,
     source: p.source
   }));
+}
+
+/**
+ * The GST the order will carry, before it is placed: each line at the rate the
+ * database will stamp on it (gst_rate_for_sale, migration 103 — seller status,
+ * price slab, HSN), the coupon apportioned by value, rounded once — the same
+ * sum order_recompute_tax() writes after placement. Display only. Falls back to
+ * the platform rate if the lookup fails, rather than failing the checkout.
+ */
+async function previewTax(
+  items: Array<{ product_id: string; unit_price: number; line_total: number }>,
+  subtotal: number,
+  discount: number
+): Promise<number> {
+  const factor = subtotal > 0 ? Math.max(0, subtotal - discount) / subtotal : 1;
+  if (items.length === 0) return 0;
+  const { data, error } = await supabaseAdmin().rpc("gst_rates_for_lines", {
+    p_lines: items.map(i => ({ product_id: i.product_id, unit_price: i.unit_price }))
+  });
+  if (error) {
+    console.error("[checkout] gst_rates_for_lines failed:", error.message);
+    return computeTax(Math.round(subtotal * factor));
+  }
+  const rates = (data ?? []) as Array<{ rate_pct: number | string | null }>;
+  const gst = items.reduce((s, it, i) => {
+    const rate = lineGstPct(rates[i]?.rate_pct);
+    return s + (it.line_total * factor * rate) / (100 + rate);
+  }, 0);
+  return Math.round(gst);
 }
 
 /**
@@ -287,8 +316,8 @@ async function revalidateCore(
   const delivery = await priceDelivery(userId, items, ctx, freeShipping);
   const delivery_fee = delivery.fee;
   // Prices are GST-inclusive — extract the embedded tax for display, do NOT
-  // add it on top of afterDiscount.
-  const tax = computeTax(afterDiscount);
+  // add it on top of afterDiscount. At each line's own rate (migration 103).
+  const tax = await previewTax(items, subtotal, discount);
   const total = afterDiscount + delivery_fee;
   const totals: OrderTotals = { subtotal, discount, delivery_fee, tax, total };
 
@@ -380,8 +409,8 @@ async function revalidateBuyNow(userId: string, input: BuyNowInput, ctx: Deliver
   const afterDiscount = Math.max(0, subtotal - discount);
   const delivery = await priceDelivery(userId, [item], ctx, freeShipping);
   const delivery_fee = delivery.fee;
-  // GST-inclusive — extract embedded tax, do not add on top.
-  const tax = computeTax(afterDiscount);
+  // GST-inclusive — extract embedded tax, do not add on top. At the line's own rate (103).
+  const tax = await previewTax([item], subtotal, discount);
   const total = afterDiscount + delivery_fee;
   const totals: OrderTotals = { subtotal, discount, delivery_fee, tax, total };
 

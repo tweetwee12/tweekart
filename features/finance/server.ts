@@ -42,6 +42,10 @@ export type FinanceRules = {
 };
 
 export type Estimate = Breakdown & {
+  /** The GST rate this listing will be sold at (migration 103). */
+  gst_pct: number;
+  /** Why: unregistered | composition | slab | hsn_code | hsn_parent | hsn_chapter | default (rate not set). */
+  gst_source: string;
   commission_pct: number;
   has_pan: boolean;
   rules: FinanceRules;
@@ -103,7 +107,14 @@ export type PackageDims = { weightKg: number; lengthCm: number; widthCm: number;
 
 export async function estimateEarnings(
   sellerId: string,
-  input: { price: number; categorySlug: string | null; productId: string | null; pkg: PackageDims | null }
+  input: {
+    price: number;
+    categorySlug: string | null;
+    productId: string | null;
+    pkg: PackageDims | null;
+    /** The HSN code as typed in the form; else the saved listing's. Decides the GST rate (103). */
+    hsn?: string | null;
+  }
 ): Promise<Estimate> {
   const sb = supabaseAdmin();
   let categoryId: string | null = null;
@@ -112,13 +123,14 @@ export async function estimateEarnings(
     categoryId = (data as { id: string } | null)?.id ?? null;
   }
 
+  let hsn = input.hsn?.trim() || null;
   const { data: settingsRow } = await sb.from("finance_settings").select("seller_pays_delivery").eq("id", 1).maybeSingle();
   let sellerPays = (settingsRow as { seller_pays_delivery: boolean } | null)?.seller_pays_delivery ?? true;
   let dims = input.pkg;
   if (input.productId) {
     const { data: p } = await sb
       .from("products")
-      .select("free_delivery, package_weight_kg, package_length_cm, package_width_cm, package_height_cm, seller_id")
+      .select("free_delivery, package_weight_kg, package_length_cm, package_width_cm, package_height_cm, seller_id, hsn_code")
       .eq("id", input.productId)
       .maybeSingle();
     const prod = p as {
@@ -128,9 +140,11 @@ export async function estimateEarnings(
       package_width_cm: number | null;
       package_height_cm: number | null;
       seller_id: string;
+      hsn_code: string | null;
     } | null;
     if (prod && prod.seller_id === sellerId) {
       sellerPays = prod.free_delivery;
+      if (!hsn) hsn = prod.hsn_code;
       if (!dims && prod.package_weight_kg && prod.package_length_cm && prod.package_width_cm && prod.package_height_cm) {
         dims = {
           weightKg: Number(prod.package_weight_kg),
@@ -169,18 +183,21 @@ export async function estimateEarnings(
     shippingNote = "The buyer pays delivery at checkout, so nothing is deducted for it.";
   }
 
-  const { data, error } = await sb.rpc("finance_estimate", {
-    p_seller_id: sellerId,
-    p_price: input.price,
-    p_category_id: categoryId,
-    p_shipping: shipping
-  });
+  const args = { p_seller_id: sellerId, p_price: input.price, p_category_id: categoryId, p_shipping: shipping };
+  // At the rate this listing will carry (migration 103: seller status, price
+  // slab, HSN). A database without 103 has no p_hsn — then the old call.
+  let { data, error } = await sb.rpc("finance_estimate", { ...args, p_hsn: hsn });
+  if (error && /p_hsn|function .*finance_estimate/i.test(error.message)) {
+    ({ data, error } = await sb.rpc("finance_estimate", args));
+  }
   if (error) throw new Error(`finance_estimate failed: ${error.message}`);
-  const r = data as Record<string, unknown> & { rules: FinanceRules; commission_pct: number };
+  const r = data as Record<string, unknown> & { rules: FinanceRules; commission_pct: number; gst_pct?: number | string | null; gst_source?: string | null };
   const rules = r.rules;
   const breakdown = toBreakdown(r);
   return {
     ...breakdown,
+    gst_pct: r.gst_pct === undefined || r.gst_pct === null ? Number(rules.product_gst_pct) : Number(r.gst_pct),
+    gst_source: r.gst_source ?? "default",
     commission_pct: num(r.commission_pct),
     has_pan: breakdown.tds_pct === Number(rules.tds_pct),
     rules,

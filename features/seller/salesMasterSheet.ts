@@ -187,6 +187,8 @@ export type SellerInvoiceLine = {
   qty: number;
   unit_price: number;
   line_total: number;
+  /** The GST rate frozen on the line (migration 103); null before it, and for B2B. */
+  gst_rate_pct: number | null;
 };
 
 export type SellerInvoiceOrder = {
@@ -222,6 +224,7 @@ export async function getSellerInvoiceOrder(
   if (error) throw error;
 
   type Row = {
+    id: string;
     product_id: string | null;
     name: string;
     condition: "new" | "refurbished";
@@ -261,6 +264,21 @@ export async function getSellerInvoiceOrder(
       .maybeSingle()
   ]);
 
+  // Each B2C line's frozen GST rate (103). A separate read, so the invoice still
+  // renders on a database without the column (every line then reads as 18%).
+  const rateById = new Map<string, number | null>();
+  if (channel === "b2c") {
+    const { data: rates, error: ratesErr } = await sb
+      .from("order_items")
+      .select("id, gst_rate_pct")
+      .in("id", rows.map(r => r.id));
+    if (!ratesErr) {
+      for (const r of (rates ?? []) as { id: string; gst_rate_pct: number | string | null }[]) {
+        rateById.set(r.id, r.gst_rate_pct === null ? null : Number(r.gst_rate_pct));
+      }
+    }
+  }
+
   const items_out: SellerInvoiceLine[] = rows.map(r => ({
     product_id: r.product_id,
     name: r.name,
@@ -268,7 +286,8 @@ export async function getSellerInvoiceOrder(
     hsn_code: r.product_id ? hsnByProduct.get(r.product_id) ?? null : null,
     qty: r.qty,
     unit_price: r.unit_price,
-    line_total: r.line_total
+    line_total: r.line_total,
+    gst_rate_pct: rateById.get(r.id) ?? null
   }));
 
   return {

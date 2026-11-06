@@ -187,6 +187,14 @@ test.describe("buildEkartShipment", () => {
     expect(s.integrated_gst_amount).toBe(0);
   });
 
+  test("the parcel's own per-line GST is what Ekart gets, when known (migration 103)", () => {
+    // 1180 of 5% clothing: 1180 × 5/105 = 56.19.
+    const base = src();
+    const s = buildEkartShipment(src({ money: { ...base.money, goods_tax: 56.19 } }));
+    expect(s.tax_value).toBe(56.19);
+    expect(s.taxable_amount + s.tax_value).toBeCloseTo(s.total_amount, 2);
+  });
+
   test("across states the whole tax is IGST", () => {
     const s = buildEkartShipment(src({ buyer: { ...src().buyer, state: "Odisha" } }));
     expect(s.integrated_gst_amount).toBe(180);
