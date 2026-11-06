@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Trash2, MapPin, Loader2, Save, X } from "lucide-react";
 import type { Address } from "@/features/addresses/types";
+import { StateFromPincode } from "@/components/StateFromPincode";
 
 const INITIAL_DRAFT = {
   label: "Home",
@@ -150,7 +151,14 @@ export function AddressManager({ initial }: { initial: Address[] }) {
               <input value={draft.city} onChange={e => setField("city", e.target.value)} className="input" />
             </Field>
             <Field label="State" error={errors.state}>
-              <input value={draft.state} onChange={e => setField("state", e.target.value)} className="input" />
+              {/* From the pincode, never typed — GST is keyed on it. */}
+              <StateFromPincode
+                pincode={draft.pincode}
+                value={draft.state}
+                onChange={v => setField("state", v)}
+                hasError={!!errors.state}
+                className="input"
+              />
             </Field>
             <label className="flex items-center gap-2 md:col-span-2">
               <input type="checkbox" checked={draft.is_default} onChange={e => setField("is_default", e.target.checked)} className="w-4 h-4 accent-orange-500" />

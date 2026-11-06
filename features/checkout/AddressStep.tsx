@@ -1,5 +1,6 @@
 "use client";
 import { DeliverabilityNote } from "./DeliverabilityNote";
+import { StateFromPincode } from "@/components/StateFromPincode";
 import { useEffect, useState } from "react";
 import { Plus, ArrowRight } from "lucide-react";
 import type { Address } from "@/features/addresses/types";
@@ -253,7 +254,14 @@ function AddressForm({
           <input value={draft.city} onChange={e => set("city", e.target.value)} className={input(!!errors.city)} />
         </Field>
         <Field label="State" error={errors.state}>
-          <input value={draft.state} onChange={e => set("state", e.target.value)} className={input(!!errors.state)} />
+          {/* From the pincode, never typed — GST is keyed on it. */}
+          <StateFromPincode
+            pincode={draft.pincode}
+            value={draft.state}
+            onChange={v => set("state", v)}
+            hasError={!!errors.state}
+            className={input(!!errors.state)}
+          />
         </Field>
       </div>
       <label className="flex items-center gap-2 mt-3 text-[13px]">
