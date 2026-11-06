@@ -4,6 +4,7 @@ import {
   BarChart3,
   Boxes,
   FileText,
+  Landmark,
   LayoutGrid,
   Megaphone,
   Settings,
@@ -16,7 +17,7 @@ import {
 import { PanelShell, type PanelNavSection, type PanelUser } from "@/components/panel/PanelShell";
 
 /**
- * Admin navigation: eleven entries instead of thirty-one links. Pages that
+ * Admin navigation: twelve entries instead of thirty-eight links. Pages that
  * serve the same job sit in one dropdown, and the groups run in the order a
  * working day does — the money and the orders first, then the catalogue and
  * the people, then growth, then the system itself.
@@ -82,10 +83,21 @@ const SECTIONS: PanelNavSection[] = [
       {
         label: "Finance",
         Icon: Wallet,
+        children: [{ href: "/admin/finance", label: "Payments & payouts" }]
+      },
+      {
+        // The GST compliance pages (migration 105) beside the GSTR-8 tools
+        // they build on, in the order a month's filing runs.
+        label: "GST",
+        Icon: Landmark,
         children: [
-          { href: "/admin/finance", label: "Payments & payouts" },
-          { href: "/admin/gst", label: "GST & TCS" },
+          { href: "/admin/gst/compliance", label: "Compliance dashboard" },
+          { href: "/admin/gst/filings", label: "Filings & challans" },
+          { href: "/admin/gst", label: "GSTR-8 working" },
           { href: "/admin/gst/utility", label: "GSTR-8 utility" },
+          { href: "/admin/gst/tcs", label: "TCS ledger" },
+          { href: "/admin/gst/sellers", label: "Seller GST" },
+          { href: "/admin/gst/products", label: "Product tax" },
           { href: "/admin/hsn", label: "HSN manager" }
         ]
       }

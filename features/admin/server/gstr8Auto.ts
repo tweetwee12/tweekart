@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { MONTHS, type Gstr8Draft } from "@/lib/gstr8/types";
 import { collectorGstin } from "./gstr8";
 import { loadDraft, prefillFromOrders, saveDraft } from "./gstr8Draft";
+import { isGstr8PeriodLocked } from "./gstFilings";
 import { validateDraft } from "@/lib/gstr8/validate";
 
 /**
@@ -27,7 +28,7 @@ import { validateDraft } from "@/lib/gstr8/validate";
 export type Gstr8AutoResult = {
   fy: string;
   month: string;
-  /** "filled" | "skipped_existing" | "no_rows" | "no_collector_gstin" | "failed" */
+  /** "filled" | "skipped_existing" | "skipped_locked" | "no_rows" | "no_collector_gstin" | "failed" */
   status: string;
   rows: number;
   /** Rows the derivation could not offer; they stay flagged on /admin/gst. */
@@ -57,6 +58,12 @@ export async function prepareMonthlyDraft(now = new Date()): Promise<Gstr8AutoRe
     // period to write to. Reported rather than thrown: this is a configuration
     // gap, and the cron log is where someone will notice it.
     return { ...base, status: "no_collector_gstin" };
+  }
+
+  // A month recorded as filed (migration 105) is frozen — the database would
+  // refuse the write anyway; saying so here keeps the cron log readable.
+  if (await isGstr8PeriodLocked(collectorGstin()!, fy, month)) {
+    return { ...base, status: "skipped_locked" };
   }
 
   const existing = await loadDraft(fy, month);

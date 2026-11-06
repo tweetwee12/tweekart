@@ -180,7 +180,13 @@ export function Gstr8Utility({
         body: JSON.stringify({ draft })
       });
       const out = await res.json();
-      setNote(out.ok ? "Saved." : `Couldn't save: ${out.reason ?? "unknown error"}`);
+      setNote(
+        out.ok
+          ? "Saved."
+          : out.reason === "period_locked"
+            ? "Not saved: this month is recorded as filed and locked. Unlock it on Filings & challans first, with a reason."
+            : `Couldn't save: ${out.reason ?? "unknown error"}`
+      );
       return !!out.ok;
     } catch {
       setNote("Couldn't reach the server.");

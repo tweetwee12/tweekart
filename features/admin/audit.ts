@@ -32,7 +32,11 @@ export type AuditEntity =
   // A customer deleting their own account (091).
   | "customer"
   // Admin → Sales report downloads (097): they carry customer and seller money.
-  | "sales_report";
+  | "sales_report"
+  // GST compliance (105): returns filed, challans paid, the TCS ledger export.
+  | "gst_filing"
+  | "gst_challan"
+  | "tcs_ledger";
 
 export type AuditAction =
   | "push_send"
@@ -100,7 +104,16 @@ export type AuditAction =
   | "account_self_delete"
   // A GST rate set against an HSN code (migration 076). Logged because the
   // rate lands on invoices, so "who said 12%" has to be answerable.
-  | "hsn_rate_set";
+  | "hsn_rate_set"
+  // GST compliance (105). A filing record locks its month's GSTR-8 draft, so
+  // recording, correcting and unlocking one are each logged with the values
+  // they replaced; a challan deleted keeps its whole row in the payload.
+  | "gst_filing_record"
+  | "gst_filing_correct"
+  | "gst_period_lock"
+  | "gst_period_unlock"
+  | "gst_challan_add"
+  | "gst_challan_delete";
 
 // Single entry point for every admin mutation's audit trail.
 // Every approve/reject/suspend/override route MUST call this in the same handler.

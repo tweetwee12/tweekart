@@ -6,6 +6,7 @@ import { isFilable } from "@/features/admin/server/gstr8-json";
 import { PageHeader } from "@/components/panel/PageHeader";
 import { StatCard } from "@/components/panel/StatCard";
 import { stateNameFromCode } from "@/lib/gst-state-codes";
+import { GstTabs } from "@/features/admin/components/gst/GstUi";
 
 export const dynamic = "force-dynamic";
 
@@ -50,10 +51,11 @@ export default async function AdminGstPage({
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow="Money"
-        title="GST &amp; TCS"
+        eyebrow="GST"
+        title="GSTR-8 working sheet"
         description="Tweekart collects tax at source under section 52 and reports it monthly in GSTR-8, due the 10th of the following month. This page shows whether we can file, and what the return would say."
       />
+      <GstTabs current="/admin/gst" />
 
       {/* Readiness — the things a person has to act on. */}
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">

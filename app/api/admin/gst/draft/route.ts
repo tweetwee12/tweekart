@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAdmin } from "@/features/admin/auth";
 import { denyResponse } from "@/lib/api-guard";
 import { loadDraft, prefillFromOrders, saveDraft } from "@/features/admin/server/gstr8Draft";
+import { isGstr8PeriodLocked } from "@/features/admin/server/gstFilings";
 import { validateDraft } from "@/lib/gstr8/validate";
 import { FINANCIAL_YEARS, MONTHS, type Gstr8Draft } from "@/lib/gstr8/types";
 
@@ -57,8 +58,18 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, reason: "too_many_rows" }, { status: 400 });
   }
 
+  // A month recorded as filed is locked (migration 105). The database trigger
+  // refuses the write regardless; asking first returns a reason the grid can
+  // put in words instead of a 500.
+  if (await isGstr8PeriodLocked(draft.gstin, draft.fy, draft.month)) {
+    return NextResponse.json({ ok: false, reason: "period_locked" }, { status: 409 });
+  }
+
   const saved = await saveDraft(draft, auth.userId);
-  if (!saved.ok) return NextResponse.json(saved, { status: 500 });
+  if (!saved.ok) {
+    const locked = /period_locked/.test(saved.reason);
+    return NextResponse.json(locked ? { ok: false, reason: "period_locked" } : saved, { status: locked ? 409 : 500 });
+  }
 
   // Validation is returned, never enforced on save: the utility lets you save a
   // half-finished sheet and tells you what is wrong. Only the JSON export gates.
