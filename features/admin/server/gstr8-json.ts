@@ -59,11 +59,22 @@ export type Gstr8Export =
 
 /**
  * A row the portal would accept: identified, placed, not a duplicate, with
- * value. Deliberately gated on `blockers`, not `issues` — an unverified GSTIN
- * is our concern, not the portal's, and excluding those would file nothing.
+ * supplies or returns in it. Deliberately gated on `blockers`, not `issues` —
+ * an unverified GSTIN is our concern, not the portal's, and excluding those
+ * would file nothing.
+ *
+ * The net may be zero or negative: returns are reported in the month they
+ * happen, so a seller can return more in a month than they sold. The utility
+ * accepts such a row with no tax ("Tax amounts are not applicable, when Net
+ * Amount eligible for TCS is zero or negative"); dropping it would leave the
+ * returns unreported, and the seller's credit notes unmatched.
  */
 export function isFilable(row: Gstr8Row): boolean {
-  return row.blockers.length === 0 && !!row.gstin && !!row.pos_code && row.net > 0;
+  return row.blockers.length === 0 && !!row.gstin && !!row.pos_code && hasValue(row);
+}
+
+export function hasValue(row: Gstr8Row): boolean {
+  return row.gross_registered + row.gross_unregistered + row.returns_registered + row.returns_unregistered > 0;
 }
 
 export function buildGstr8Json(working: Gstr8Working): Gstr8Export {

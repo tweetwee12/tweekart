@@ -3,7 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { emptyDraft, type Gstr8Draft, type TcsRow, type UnrdRow } from "@/lib/gstr8/types";
 import { MONTHS } from "@/lib/gstr8/types";
 import { COLLECTOR_MISSING, getGstr8Working, collectorGstin } from "./gstr8";
-import { isFilable } from "./gstr8-json";
+import { hasValue, isFilable } from "./gstr8-json";
 
 /**
  * Load and save the working copy of a GSTR-8 return (migration 073).
@@ -104,7 +104,7 @@ export async function prefillFromOrders(
         !collectorGstin() &&
         !!r.gstin &&
         !!r.pos_code &&
-        r.net > 0 &&
+        hasValue(r) &&
         r.blockers.every(b => b === COLLECTOR_MISSING))
   );
 
@@ -120,8 +120,10 @@ export async function prefillFromOrders(
     acc.ret += r.returns_registered + r.returns_unregistered;
     unrdBySeller.set(r.seller_id, acc);
   }
+  // Any supplies or returns: a month of only returns is reported too, with a
+  // negative net (returns count in the month they happen).
   const unrd: UnrdRow[] = [...unrdBySeller.values()]
-    .filter(u => u.sup - u.ret > 0)
+    .filter(u => u.sup > 0 || u.ret > 0)
     .map(u => ({
       enrolment_no: u.enrolment,
       name: u.name,

@@ -147,8 +147,9 @@ export default async function ReconciliationPage({ searchParams }: { searchParam
           </div>
         )}
         <p className="text-[12px] text-ink-500 mt-2">
-          Withheld is normally a little above GSTR-8: returns in the same month reduce what is reported but not what was
-          stamped. The reverse means TCS is owed that was never withheld from the seller.
+          Withheld and GSTR-8 differ by the month&apos;s returns: GSTR-8 subtracts returns refunded in the month (of
+          goods delivered any time), while withheld counts only that month&apos;s deliveries. GSTR-8 above withheld
+          means TCS is reported that was never withheld from the seller.
         </p>
       </Card>
 

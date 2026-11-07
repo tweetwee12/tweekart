@@ -4,7 +4,7 @@ import { requireAdmin } from "@/features/admin/auth";
 import { getTcsLedger } from "@/features/admin/server/tcsLedger";
 import { parseTcsQuery, tcsQueryString } from "@/features/admin/tcs-query";
 import { PageHeader } from "@/components/panel/PageHeader";
-import { Card, Chip, GstTabs, fmtIst, inr } from "@/features/admin/components/gst/GstUi";
+import { Card, Chip, GstTabs, fmtDay, fmtIst, inr } from "@/features/admin/components/gst/GstUi";
 import { GST_STATES } from "@/lib/gst-state-codes";
 import { addMonths, periodLabel } from "@/lib/gst/compliance";
 
@@ -117,22 +117,23 @@ export default async function TcsLedgerPage({ searchParams }: { searchParams: Pr
       </div>
 
       <Card
-        title="Returns raised this month"
+        title="Returns this month"
         description={
           <>
-            Listed by the month the return was raised. The GSTR-8 working sheet nets a return only against a parcel
-            delivered in the <em>same</em> month, so returns marked &ldquo;earlier delivery&rdquo; reduce nothing there —
-            if that month is already filed, they need a Table 4 amendment or netting in a later return. Ask your CA which.
+            The returns this month&apos;s GSTR-8 subtracts: every credit note dated in the month (issued when the refund
+            is made), whichever month the goods were delivered in. Returns still being processed count in the month they
+            are refunded.
           </>
         }
       >
         {ledger.returns.length === 0 ? (
-          <p className="text-[13px] text-ink-600">No returns raised in {periodLabel(q.period)}.</p>
+          <p className="text-[13px] text-ink-600">No returns refunded in {periodLabel(q.period)}.</p>
         ) : (
           <>
             {lateReturns.length > 0 && (
-              <p className="mb-3 text-[13px] font-semibold text-warning-700">
-                {lateReturns.length} return line{lateReturns.length === 1 ? "" : "s"} ({inr(lateReturns.reduce((t, r) => t + r.taxable, 0))} taxable) are against parcels delivered in an earlier month.
+              <p className="mb-3 text-[13px] text-ink-600">
+                {lateReturns.length} return{lateReturns.length === 1 ? "" : "s"} ({inr(lateReturns.reduce((t, r) => t + r.taxable, 0))} taxable) are of goods
+                delivered in an earlier month. They reduce this month&apos;s GSTR-8, not the month of delivery.
               </p>
             )}
             <div className="overflow-x-auto">
@@ -141,9 +142,9 @@ export default async function TcsLedgerPage({ searchParams }: { searchParams: Pr
                   <tr className="text-left text-[11px] font-bold text-ink-600 uppercase tracking-wider border-b border-ink-200">
                     <th className="py-2 pr-3">Order</th>
                     <th className="py-2 pr-3">Seller</th>
-                    <th className="py-2 pr-3">Raised</th>
+                    <th className="py-2 pr-3">Counts on</th>
                     <th className="py-2 pr-3">Delivered</th>
-                    <th className="py-2 pr-3">Status</th>
+                    <th className="py-2 pr-3">Credit note</th>
                     <th className="py-2 pr-3 text-right">Amount</th>
                     <th className="py-2 pr-3 text-right">Taxable</th>
                   </tr>
@@ -155,11 +156,11 @@ export default async function TcsLedgerPage({ searchParams }: { searchParams: Pr
                         <Link href={`/admin/orders/${r.order_id}`} className="hover:text-orange-600">{r.order_no}</Link>
                       </td>
                       <td className="py-2 pr-3">{r.business_name}</td>
-                      <td className="py-2 pr-3 whitespace-nowrap">{fmtIst(r.raised_at)}</td>
+                      <td className="py-2 pr-3 whitespace-nowrap">{fmtDay(r.counted_on)}</td>
                       <td className="py-2 pr-3 whitespace-nowrap">
-                        {fmtIst(r.delivered_at)} {r.after_delivery_month && <Chip tone="warning">Earlier delivery</Chip>}
+                        {fmtIst(r.delivered_at)} {r.after_delivery_month && <Chip tone="neutral">Earlier month</Chip>}
                       </td>
-                      <td className="py-2 pr-3 capitalize">{r.status}</td>
+                      <td className="py-2 pr-3 font-mono text-[12px]">{r.credit_note_no ?? "Refund (before credit notes)"}</td>
                       <td className="py-2 pr-3 text-right tabular-nums">{inr(r.amount)}</td>
                       <td className="py-2 pr-3 text-right tabular-nums">{inr(r.taxable)}</td>
                     </tr>
@@ -174,7 +175,7 @@ export default async function TcsLedgerPage({ searchParams }: { searchParams: Pr
       {q.scope === "delivered" && (
         <Card
           title="Sellers with more returns than supplies this month"
-          description="Supplies delivered this month against returns raised this month. A seller below zero has nothing in this month's TCS to set the returns against."
+          description="Supplies delivered this month against returns this month, as GSTR-8 counts them. A seller below zero is filed with a negative net and no TCS for the month."
         >
           {ledger.negativeSellers.length === 0 ? (
             <p className="text-[13px] text-ink-600">None this month.</p>

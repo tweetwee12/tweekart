@@ -205,9 +205,10 @@ export default async function GstFilingsPage({ searchParams }: { searchParams: P
 
             {filing && Math.abs(filing.filed_net - gen.net) >= 1 && (
               <p className="mt-3 rounded-md bg-warning-50 border border-warning-500 text-warning-700 text-[13px] font-semibold p-2.5">
-                The orders now say {inr(gen.net)}, but {inr(filing.filed_net)} was filed — a late return, a re-attributed
-                parcel or a correction since. A filed GSTR-8 cannot be revised; the difference goes in a later
-                month&apos;s Table 4 (amendments). Confirm with your CA.
+                The orders now say {inr(gen.net)}, but {inr(filing.filed_net)} was filed — a delivery recorded or re-dated
+                after filing, or a corrected address or GSTIN (returns no longer change a filed month; they count in the
+                month they happen). A filed GSTR-8 cannot be revised; the difference goes in a later month&apos;s Table 4
+                (amendments). Confirm with your CA.
               </p>
             )}
             {gen.blocked_rows > 0 && (

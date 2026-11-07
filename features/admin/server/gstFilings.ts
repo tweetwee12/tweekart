@@ -72,7 +72,7 @@ export type GeneratedFigures = {
   rows: number;
   blocked_rows: number;
   net: number;
-  /** Net × the period's TCS rate: what is owed, whether or not the heads could be split. */
+  /** Σ of each row's positive net × the period's rate: what is owed, whether or not the heads could be split. */
   tcs: number;
   igst: number;
   cgst: number;
@@ -141,7 +141,10 @@ export function generatedForState(working: Gstr8Working, stateCode: string, now 
     rows: rows.length,
     blocked_rows: rows.filter(r => r.blockers.length > 0).length,
     net,
-    tcs: net > 0 ? round2(net * working.rate) : 0,
+    // Per row, then summed: TCS is owed on each (GSTIN, POS) row's own net, and
+    // a row whose returns outrun its supplies carries none — it does not
+    // cancel another seller's TCS in the same state.
+    tcs: round2(rows.reduce((t, r) => t + (r.net > 0 ? round2(r.net * working.rate) : 0), 0)),
     igst: round2(rows.reduce((s, r) => s + r.igst, 0)),
     cgst: round2(rows.reduce((s, r) => s + r.cgst, 0)),
     sgst: round2(rows.reduce((s, r) => s + r.sgst, 0)),

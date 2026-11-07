@@ -4,6 +4,7 @@ import { lineGstPct } from "@/lib/pricing";
 import { posLabel, stateCodeFromName } from "@/lib/gst-state-codes";
 import { round2, type Period } from "@/lib/gst/compliance";
 import { sellerGstIdentities } from "./gstSellers";
+import { getReturnsInPeriod, type PeriodReturn } from "./gstr8";
 
 /**
  * The TCS ledger: every parcel's TCS as stamped (migration 075), with the
@@ -16,10 +17,11 @@ import { sellerGstIdentities } from "./gstSellers";
  *   placed     parcels ordered in it, delivered or not — TCS stamped and
  *              withheld but not yet reportable.
  *
- * Returns are listed by the month they were RAISED, beside the month their
- * parcel was delivered. The working sheet nets a return only against a parcel
- * delivered in the same month; a return raised after that month was computed
- * (or filed) reduces nothing. This list is where those show up.
+ * Returns are listed by the month they COUNT in for GSTR-8 — the date of the
+ * seller's credit note, or the refund date before credit notes existed
+ * (`getReturnsInPeriod`, shared with the working sheet) — beside the month
+ * their parcel was delivered. So this list and the GSTR-8 "returns" column
+ * are the same returns.
  */
 
 export type TcsScope = "delivered" | "placed";
@@ -53,10 +55,11 @@ export type TcsReturnRow = {
   business_name: string;
   amount: number;
   taxable: number;
-  status: string;
-  raised_at: string;
+  /** "YYYY-MM-DD" the return counts on for GSTR-8. */
+  counted_on: string;
+  credit_note_no: string | null;
   delivered_at: string | null;
-  /** Raised in a later month than the parcel was delivered in. */
+  /** The parcel was delivered in an earlier month (still counts in this one). */
   after_delivery_month: boolean;
 };
 
@@ -130,31 +133,11 @@ export async function getTcsLedger(opts: {
     if ((data ?? []).length < 1000) break;
   }
 
-  // Returns raised this month, whatever month their parcel was delivered in.
-  type RetRow = {
-    return_id: string;
-    order_id: string;
-    order_item_id: string | null;
-    seller_id: string;
-    amount: number;
-    returns: { status: string; created_at: string } | { status: string; created_at: string }[];
-  };
-  const raised: RetRow[] = [];
-  for (let page = 0; ; page++) {
-    let q = sb
-      .from("return_items")
-      .select("return_id, order_id, order_item_id, seller_id, amount, returns!inner(status, created_at)")
-      .gte("returns.created_at", from)
-      .lt("returns.created_at", to)
-      .neq("returns.status", "rejected")
-      .order("id")
-      .range(page * 1000, page * 1000 + 999);
-    if (opts.sellerId) q = q.eq("seller_id", opts.sellerId);
-    const { data, error } = await q;
-    if (error) throw error;
-    raised.push(...((data ?? []) as unknown as RetRow[]));
-    if ((data ?? []).length < 1000) break;
-  }
+  // Returns that count in this month for GSTR-8, whatever month their parcel
+  // was delivered in — the same list the working sheet uses.
+  const raised: PeriodReturn[] = (await getReturnsInPeriod(opts.period.year, opts.period.month)).filter(
+    r => !opts.sellerId || r.seller_id === opts.sellerId
+  );
 
   const orderIds = [...new Set([...cons.map(c => c.order_id), ...raised.map(r => r.order_id)])];
   const orders = new Map<string, { order_no: string; placed_at: string | null; pos: string | null }>();
@@ -260,7 +243,6 @@ export async function getTcsLedger(opts: {
   const returns: TcsReturnRow[] = raised
     .filter(r => !opts.pos || orders.get(r.order_id)?.pos === opts.pos || (opts.pos === "unmapped" && !orders.get(r.order_id)?.pos))
     .map(r => {
-      const ret = Array.isArray(r.returns) ? r.returns[0] : r.returns;
       const delivered = deliveredAt.get(`${r.order_id}|${r.seller_id}`) ?? null;
       const dp = istPeriod(delivered);
       return {
@@ -269,18 +251,19 @@ export async function getTcsLedger(opts: {
         order_no: orders.get(r.order_id)?.order_no ?? r.order_id.slice(0, 8),
         seller_id: r.seller_id,
         business_name: identities.get(r.seller_id)?.business_name ?? "Unknown seller",
-        amount: Number(r.amount ?? 0),
-        taxable: taxableOf(r.amount, r.order_item_id),
-        status: ret?.status ?? "",
-        raised_at: ret?.created_at ?? "",
+        amount: r.amount,
+        taxable: r.taxable,
+        counted_on: r.date,
+        credit_note_no: r.credit_note_no,
         delivered_at: delivered,
         after_delivery_month: !!dp && (dp.year !== opts.period.year || dp.month !== opts.period.month)
       };
     })
-    .sort((a, b) => b.raised_at.localeCompare(a.raised_at));
+    .sort((a, b) => b.counted_on.localeCompare(a.counted_on));
 
-  // By the month things happened: supplies delivered this month against
-  // returns raised this month. Only meaningful on the delivered basis.
+  // By the month things happened, as GSTR-8 counts them: supplies delivered
+  // this month against returns made this month. Only meaningful on the
+  // delivered basis.
   const negativeSellers: TcsLedger["negativeSellers"] = [];
   if (opts.scope === "delivered") {
     const supplies = new Map<string, number>();

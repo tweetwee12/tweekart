@@ -1,6 +1,6 @@
 import "server-only";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { lineGstPct } from "@/lib/pricing";
+import { accumulatePeriod, creditNoteTaxable, monthDates, taxableOf } from "@/lib/gst/gstr8-period";
 import { posLabel, stateCodeFromGstin, stateCodeFromName } from "@/lib/gst-state-codes";
 import { round2, splitTcs, tcsRateForPeriod } from "@/lib/tcs";
 
@@ -9,9 +9,8 @@ import { round2, splitTcs, tcsRateForPeriod } from "@/lib/tcs";
  *
  * Since migration 075 this reports tax that is actually WITHHELD, not an
  * estimate: `order_consignments.tcs_amount` is stamped when a parcel's lines
- * land and deducted from the seller's settlement, and returns are attributed
- * per seller through `return_items`. The figures here and the money held are
- * the same number.
+ * land and deducted from the seller's settlement. Returns come from the
+ * seller's credit notes (migration 106), in the month each one is dated.
  *
  * Choices this derivation makes, each of which an accountant may want changed:
  *
@@ -32,13 +31,18 @@ import { round2, splitTcs, tcsRateForPeriod } from "@/lib/tcs";
  *   paid. Returns come off at the returned line's rate.
  * - **Delivery is not part of the supply value.** It is the operator's charge
  *   to the customer, not the seller's supply.
- *
- * Returns are the known gap — see `RETURNS_CAVEAT`.
+ * - **A return counts in the month it happens**, not the month its goods were
+ *   delivered: the month of the seller's credit note (issued at refund), or
+ *   the refund date for a return refunded before credit notes existed
+ *   (`getReturnsInPeriod`, lib/gst/gstr8-period.ts). It reduces the row of the
+ *   seller and place of supply of the original order. So a filed month never
+ *   changes because of a later return, and a seller whose returns outrun
+ *   their supplies in a month gets a row with a negative net and no tax —
+ *   which the return accepts.
  */
 
-
 export const RETURNS_CAVEAT =
-  "Returns are attributed per seller and line , so returned value nets off the row whose goods came back. A return still covers the whole order — there is no item picker on the customer side yet — so its refund is split across that order's lines in proportion to their value.";
+  "A return counts in the month it happens — the date of the seller's credit note, issued when the refund is made — against the seller and place of supply of the original order, whichever month the goods were delivered in. That is the month the seller reports the credit note in their own GSTR-1, so both returns show the same figure, and a month already filed never changes because of a later return. Requested or approved returns that have not been refunded do not count yet.";
 
 export type Gstr8Row = {
   seller_id: string;
@@ -136,124 +140,77 @@ export async function getGstr8Working(year: number, month: number): Promise<Gstr
     parcels.push(...((cons ?? []) as typeof parcels));
     if ((cons ?? []).length < 1000) break;
   }
-  if (parcels.length === 0) {
+  // Returns made in this month, whichever month their goods were delivered in.
+  const periodReturns = await getReturnsInPeriod(year, month);
+  if (parcels.length === 0 && periodReturns.length === 0) {
     return emptyWorking(year, month, rate, straddlesChange, collectorState);
   }
 
-  // POS per order, off the address snapshot taken at order time. Chunked
-  // because `in` with thousands of ids is refused.
+  // POS per order, off the address snapshot taken at order time — the original
+  // order's, for a return too. Chunked because `in` with thousands of ids is
+  // refused.
   const posByOrder = new Map<string, string | null>();
-  const returnLines: { order_id: string; seller_id: string; amount: number; order_item_id: string | null }[] = [];
-  // The GST rate frozen on each order line (migration 103), so a return comes
-  // off at the rate the goods were sold at.
-  const rateByItem = new Map<string, number | null>();
-  const ids = [...new Set(parcels.map(p => p.order_id))];
+  const ids = [...new Set([...parcels.map(p => p.order_id), ...periodReturns.map(r => r.order_id)])];
   for (let i = 0; i < ids.length; i += 500) {
     const chunk = ids.slice(i, i + 500);
-    const [{ data: orders, error }, { data: rets, error: retsErr }, { data: rates, error: ratesErr }] = await Promise.all([
-      sb.from("orders").select("id, address_snapshot").in("id", chunk),
-      // A rejected return is not a return: the goods stayed with the customer,
-      // so its value must not come off the seller's supplies.
-      sb
-        .from("return_items")
-        .select("order_id, order_item_id, seller_id, amount, returns!inner(status)")
-        .in("order_id", chunk)
-        .neq("returns.status", "rejected"),
-      // Separate read: without the column every line reads as the platform rate.
-      sb.from("order_items").select("id, gst_rate_pct").in("order_id", chunk)
-    ]);
+    const { data: orders, error } = await sb.from("orders").select("id, address_snapshot").in("id", chunk);
     if (error) throw error;
-    if (retsErr) throw retsErr;
     for (const o of (orders ?? []) as { id: string; address_snapshot: Record<string, unknown> | null }[]) {
       const state = typeof o.address_snapshot?.state === "string" ? (o.address_snapshot.state as string) : null;
       posByOrder.set(o.id, stateCodeFromName(state));
     }
-    if (!ratesErr) {
-      for (const r of (rates ?? []) as { id: string; gst_rate_pct: number | string | null }[]) {
-        rateByItem.set(r.id, r.gst_rate_pct === null ? null : Number(r.gst_rate_pct));
-      }
-    }
-    returnLines.push(...((rets ?? []) as unknown as typeof returnLines));
   }
 
-  const sellerIds = [...new Set(parcels.map(p => p.seller_id).filter((s): s is string => !!s))];
+  // Group by (seller, POS) — the row key GSTR-8 Table 3 uses. The stamped
+  // taxable value is already GST-extracted; so is a return's (from the credit
+  // note's frozen lines).
+  const cells = accumulatePeriod(
+    parcels.map(p => ({
+      seller_id: p.seller_id,
+      order_id: p.order_id,
+      pos: posByOrder.get(p.order_id) ?? null,
+      taxable: Number(p.tcs_taxable_value ?? 0)
+    })),
+    periodReturns.map(r => ({ seller_id: r.seller_id, order_id: r.order_id, pos: posByOrder.get(r.order_id) ?? null, taxable: r.taxable }))
+  );
+
+  const sellerIds = [...new Set([...cells.values()].map(c => c.seller_id))];
   const [sellers, verifications] = await Promise.all([
     sellerNames(sellerIds),
     verifiedGstins(sellerIds)
   ]);
 
-  // Group by (seller, POS) — the row key GSTR-8 Table 3 uses.
-  const acc = new Map<string, Gstr8Row & { orderIds: Set<string> }>();
-  const rowFor = (sellerId: string, orderId: string) => {
-    const pos = posByOrder.get(orderId) ?? null;
-    return acc.get(`${sellerId}|${pos ?? "?"}`);
-  };
-
-  for (const item of parcels) {
-    if (!item.seller_id) continue;
-    const pos = posByOrder.get(item.order_id) ?? null;
-    const key = `${item.seller_id}|${pos ?? "?"}`;
-    let row = acc.get(key);
-    if (!row) {
-      const seller = sellers.get(item.seller_id);
-      const gstin = seller?.gstin ?? null;
-      row = {
-        seller_id: item.seller_id,
-        business_name: seller?.business_name ?? "Unknown seller",
-        gstin,
-        gstin_verified: verifications.get(item.seller_id) === gstin && !!gstin,
-        enrolment_id: gstin ? null : seller?.enrolment_id ?? null,
-        pos_code: pos,
-        pos_label: pos ? posLabel(pos) : "Unmapped state",
-        gross_unregistered: 0,
-        gross_registered: 0,
-        returns_unregistered: 0,
-        returns_registered: 0,
-        net: 0,
-        igst: 0,
-        cgst: 0,
-        sgst: 0,
-        orders: 0,
-        issues: [],
-        blockers: [],
-        orderIds: new Set<string>()
-      };
-      acc.set(key, row);
-    }
-    // Already the taxable value — extracted from the GST-inclusive prices when
-    // the parcel was stamped, not re-derived here.
-    row.gross_unregistered = round2(row.gross_unregistered + Number(item.tcs_taxable_value ?? 0));
-    row.orderIds.add(item.order_id);
-  }
-
-  // Returned value comes off the seller whose goods came back. `amount` is
-  // GST-inclusive like a line total, so the taxable part is extracted to sit on
-  // the same footing as the gross above.
-  const inPeriod = new Set(parcels.map(p => `${p.order_id}|${p.seller_id}`));
-  for (const line of returnLines) {
-    // Only goods from a parcel reported in this period: another seller's box
-    // in the same order may not be delivered yet.
-    if (!inPeriod.has(`${line.order_id}|${line.seller_id}`)) continue;
-    const row = rowFor(line.seller_id, line.order_id);
-    // A return against a parcel not delivered in this period has no row to
-    // reduce; it belongs to the period the supply was reported in.
-    if (!row) continue;
-    const rate = lineGstPct(line.order_item_id ? rateByItem.get(line.order_item_id) : null);
-    row.returns_unregistered = round2(row.returns_unregistered + taxableValue(Number(line.amount ?? 0), rate));
-  }
-
   const rows: Gstr8Row[] = [];
-  for (const row of acc.values()) {
-    row.orders = row.orderIds.size;
-    row.gross_unregistered = round2(row.gross_unregistered);
-    row.net = round2(
-      row.gross_unregistered + row.gross_registered - row.returns_unregistered - row.returns_registered
-    );
+  for (const c of cells.values()) {
+    const seller = sellers.get(c.seller_id);
+    const gstin = seller?.gstin ?? null;
+    const row: Gstr8Row = {
+      seller_id: c.seller_id,
+      business_name: seller?.business_name ?? "Unknown seller",
+      gstin,
+      gstin_verified: verifications.get(c.seller_id) === gstin && !!gstin,
+      enrolment_id: gstin ? null : seller?.enrolment_id ?? null,
+      pos_code: c.pos,
+      pos_label: c.pos ? posLabel(c.pos) : "Unmapped state",
+      // Every B2C customer counts as unregistered (see the header).
+      gross_unregistered: round2(c.gross),
+      gross_registered: 0,
+      returns_unregistered: round2(c.returns),
+      returns_registered: 0,
+      net: round2(c.gross - c.returns),
+      igst: 0,
+      cgst: 0,
+      sgst: 0,
+      orders: c.orderIds.size,
+      issues: [],
+      blockers: []
+    };
     // Place of supply decides the heads. With no collector GSTIN configured we
     // cannot tell intra from inter, so the split is left empty and flagged
     // rather than guessed — guessing would put tax under the wrong head.
     // A seller with no GSTIN has no TCS at all (Notification 37/2023, migration
-    // 102) — their supplies go in Table 3.1, without tax.
+    // 102) — their supplies go in Table 3.1, without tax. A net of zero or less
+    // carries no tax either (splitTcs returns nothing), as the utility requires.
     if (collectorState && row.pos_code && row.gstin) {
       const split = splitTcs(row.net, rate, row.pos_code !== collectorState);
       row.igst = split.igst;
@@ -273,10 +230,12 @@ export async function getGstr8Working(year: number, month: number): Promise<Gstr
     }
     // Advisory, not blocking — see the note on `blockers`.
     else if (!row.gstin_verified) row.issues.push("GSTIN not verified with the GST department");
+    if (row.returns_unregistered > 0 && row.net <= 0) {
+      row.issues.push("Returns this month equal or exceed supplies — filed with a net of zero or less and no TCS");
+    }
     if (!row.pos_code) block("Delivery state could not be mapped to a POS code");
     if (!collectorState) block(COLLECTOR_MISSING);
-    const { orderIds: _drop, ...clean } = row;
-    rows.push(clean);
+    rows.push(row);
   }
 
   // The return is keyed on (GSTIN, POS) and the portal refuses a repeat: "POS
@@ -314,7 +273,9 @@ export async function getGstr8Working(year: number, month: number): Promise<Gstr
       tcs: round2(t.tcs + r.igst + r.cgst + r.sgst),
       orders: t.orders + r.orders,
       // A row with value but no tax split is value the total cannot speak for.
-      unsplitNet: round2(t.unsplitNet + (r.igst + r.cgst + r.sgst === 0 ? r.net : 0))
+      // Only positive nets: a row of returns carries no tax anyway, and must
+      // not shrink the figure for rows that should have had some.
+      unsplitNet: round2(t.unsplitNet + (r.igst + r.cgst + r.sgst === 0 ? Math.max(0, r.net) : 0))
     }),
     { net: 0, igst: 0, cgst: 0, sgst: 0, tcs: 0, orders: 0, unsplitNet: 0 }
   );
@@ -331,9 +292,129 @@ export async function getGstr8Working(year: number, month: number): Promise<Gstr
   };
 }
 
-/** Taxable value inside a GST-inclusive amount, at `ratePct`: 1180 at 18% → 1000. */
-function taxableValue(inclusive: number, ratePct: number): number {
-  return round2(inclusive / (1 + ratePct / 100));
+// --- Returns in a period ------------------------------------------------------
+
+export type PeriodReturn = {
+  return_id: string;
+  order_id: string;
+  seller_id: string;
+  /** GST-inclusive rupees, as the credit note (or the return line) states it. */
+  amount: number;
+  taxable: number;
+  /** "YYYY-MM-DD" — the day the return counts on. */
+  date: string;
+  source: "credit_note" | "refund";
+  credit_note_no: string | null;
+};
+
+const missingRelation = (e: { code?: string; message?: string } | null) =>
+  !!e && (e.code === "42P01" || e.code === "PGRST205" || /does not exist|could not find the table/i.test(e.message ?? ""));
+
+/**
+ * Returns that belong to a GSTR-8 month: every credit note dated in it, plus
+ * any return refunded in it that has no credit note (refunded before migration
+ * 106, or 106 not applied). Requested, approved and received returns that
+ * have not been refunded are not returns yet — the goods may still be
+ * refused — and rejected ones never are.
+ */
+export async function getReturnsInPeriod(year: number, month: number): Promise<PeriodReturn[]> {
+  const sb = supabaseAdmin();
+  const { first, nextFirst } = monthDates(year, month);
+  const IST_MS = 330 * 60 * 1000;
+  const from = new Date(Date.UTC(year, month - 1, 1) - IST_MS).toISOString();
+  const to = new Date(Date.UTC(year, month, 1) - IST_MS).toISOString();
+  const out: PeriodReturn[] = [];
+
+  let notesAvailable = true;
+  for (let page = 0; ; page++) {
+    const { data, error } = await sb
+      .from("credit_notes")
+      .select("id, return_id, order_id, seller_id, credit_note_no, credit_note_date, amount, lines")
+      .gte("credit_note_date", first)
+      .lt("credit_note_date", nextFirst)
+      .order("id")
+      .range(page * 1000, page * 1000 + 999);
+    if (missingRelation(error)) {
+      notesAvailable = false;
+      break;
+    }
+    if (error) throw error;
+    for (const n of (data ?? []) as {
+      return_id: string;
+      order_id: string;
+      seller_id: string;
+      credit_note_no: string;
+      credit_note_date: string;
+      amount: number;
+      lines: unknown;
+    }[]) {
+      out.push({
+        return_id: n.return_id,
+        order_id: n.order_id,
+        seller_id: n.seller_id,
+        amount: Number(n.amount),
+        taxable: creditNoteTaxable(n.lines, Number(n.amount)),
+        date: n.credit_note_date,
+        source: "credit_note",
+        credit_note_no: n.credit_note_no
+      });
+    }
+    if ((data ?? []).length < 1000) break;
+  }
+
+  // Refunds in the month with no credit note. A refund date is preferred; a
+  // return marked refunded without one counts on the day it was raised.
+  const refunded: { id: string; refunded_at: string | null; created_at: string }[] = [];
+  for (const q of [
+    sb.from("returns").select("id, refunded_at, created_at").eq("status", "refunded").gte("refunded_at", from).lt("refunded_at", to),
+    sb.from("returns").select("id, refunded_at, created_at").eq("status", "refunded").is("refunded_at", null).gte("created_at", from).lt("created_at", to)
+  ]) {
+    const { data, error } = await q;
+    if (error) throw error;
+    refunded.push(...((data ?? []) as typeof refunded));
+  }
+  if (refunded.length === 0) return out;
+
+  const dateOf = new Map(refunded.map(r => [r.id, istDate(r.refunded_at ?? r.created_at)]));
+  const ids = [...dateOf.keys()];
+  for (let i = 0; i < ids.length; i += 300) {
+    const part = ids.slice(i, i + 300);
+    const [items, notes] = await Promise.all([
+      sb.from("return_items").select("return_id, order_id, seller_id, order_item_id, amount").in("return_id", part),
+      notesAvailable ? sb.from("credit_notes").select("return_id, seller_id").in("return_id", part) : Promise.resolve({ data: [], error: null })
+    ]);
+    if (items.error) throw items.error;
+    if (notes.error && !missingRelation(notes.error)) throw notes.error;
+    const covered = new Set(((notes.data ?? []) as { return_id: string; seller_id: string }[]).map(n => `${n.return_id}|${n.seller_id}`));
+    const lines = ((items.data ?? []) as { return_id: string; order_id: string; seller_id: string; order_item_id: string | null; amount: number }[])
+      .filter(l => !covered.has(`${l.return_id}|${l.seller_id}`));
+    const itemIds = [...new Set(lines.map(l => l.order_item_id).filter((x): x is string => !!x))];
+    const rateByItem = new Map<string, number | null>();
+    if (itemIds.length) {
+      // Separate, tolerant read: without migration 103 every line is the platform rate.
+      const { data: rates, error } = await sb.from("order_items").select("id, gst_rate_pct").in("id", itemIds);
+      if (!error) for (const r of (rates ?? []) as { id: string; gst_rate_pct: number | string | null }[]) rateByItem.set(r.id, r.gst_rate_pct === null ? null : Number(r.gst_rate_pct));
+    }
+    for (const l of lines) {
+      const amount = Number(l.amount ?? 0);
+      out.push({
+        return_id: l.return_id,
+        order_id: l.order_id,
+        seller_id: l.seller_id,
+        amount,
+        taxable: round2(taxableOf(amount, l.order_item_id ? rateByItem.get(l.order_item_id) : null)),
+        date: dateOf.get(l.return_id) ?? first,
+        source: "refund",
+        credit_note_no: null
+      });
+    }
+  }
+  return out;
+}
+
+/** The India calendar day of an instant. */
+function istDate(iso: string): string {
+  return new Date(Date.parse(iso) + 330 * 60 * 1000).toISOString().slice(0, 10);
 }
 
 function emptyWorking(

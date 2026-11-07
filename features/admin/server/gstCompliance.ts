@@ -190,7 +190,7 @@ export async function getComplianceDashboard(now = new Date()): Promise<Complian
       alerts.push({
         level: "warning",
         title: `Orders no longer match what was filed for ${monthYear(g.period)} (${g.state_name})`,
-        detail: `Filed net ₹${g.filing.filed_net.toLocaleString("en-IN")}, orders now say ₹${g.generated.net.toLocaleString("en-IN")}. A late return or a correction needs a Table 4 amendment in a later month — ask your CA.`,
+        detail: `Filed net ₹${g.filing.filed_net.toLocaleString("en-IN")}, orders now say ₹${g.generated.net.toLocaleString("en-IN")}. Returns no longer change a filed month (they count in the month they happen), so this is a delivery recorded or re-dated after filing, or a corrected address or GSTIN. It needs a Table 4 amendment in a later month — ask your CA.`,
         href: `/admin/gst/filings?y=${g.period.year}&m=${g.period.month}`
       });
     }

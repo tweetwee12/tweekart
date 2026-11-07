@@ -177,7 +177,7 @@ export default async function AdminGstPage({
         )}
 
         {working.rows.length === 0 ? (
-          <p className="text-sm text-ink-500 mt-4">No parcels were delivered in {MONTHS[month - 1]} {year}.</p>
+          <p className="text-sm text-ink-500 mt-4">No parcels were delivered and no returns refunded in {MONTHS[month - 1]} {year}.</p>
         ) : (
           <div className="mt-4 overflow-x-auto">
             <table className="w-full text-[13px] border-collapse">
