@@ -33,13 +33,19 @@ export function ShipmentBookingCard({
   booking,
   configured,
   suspended,
-  ewayBill
+  ewayBill,
+  warehouses = []
 }: {
   orderId: string;
   orderStatus: SellerOrderStatus;
   booking: BookingView | null;
   configured: boolean;
   suspended: boolean;
+  /**
+   * The seller's warehouses (migration 109). With more than one, the seller
+   * chooses where this parcel leaves from; the main one is pre-selected.
+   */
+  warehouses?: { id: string; label: string; city: string; pincode: string; is_default: boolean }[];
   /**
    * Goods over ₹50,000 need an e-way bill to move (rule 138). The seller makes
    * it out on the e-way bill portal against their invoice number, then gives
@@ -52,6 +58,7 @@ export function ShipmentBookingCard({
   const [error, setError] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [ewbn, setEwbn] = useState(ewayBill?.number ?? "");
+  const [shipFrom, setShipFrom] = useState(warehouses.find(w => w.is_default)?.id ?? warehouses[0]?.id ?? "");
 
   const collected = orderStatus === "shipped" || orderStatus === "delivered";
   const ewbDigits = ewbn.replace(/[\s-]/g, "");
@@ -60,10 +67,17 @@ export function ShipmentBookingCard({
   async function call(method: "POST" | "DELETE") {
     setPending(method === "POST" ? "book" : "cancel");
     setError(null);
+    // Only a warehouse other than the main one is sent: no choice made means
+    // the main warehouse, exactly as before warehouses existed.
+    const chosen = warehouses.find(w => w.id === shipFrom);
+    const payload = {
+      ...(ewbDigits ? { ewbn: ewbDigits } : {}),
+      ...(chosen && !chosen.is_default ? { warehouse_id: chosen.id } : {})
+    };
     const res = await fetch(`/api/seller/orders/${orderId}/shipment`, {
       method,
-      ...(method === "POST" && ewbDigits
-        ? { headers: { "content-type": "application/json" }, body: JSON.stringify({ ewbn: ewbDigits }) }
+      ...(method === "POST" && Object.keys(payload).length > 0
+        ? { headers: { "content-type": "application/json" }, body: JSON.stringify(payload) }
         : {})
     });
     const data = await res.json().catch(() => ({ ok: false }));
@@ -88,9 +102,29 @@ export function ShipmentBookingCard({
         {canBook ? (
           <>
             <p className="text-[13px] text-ink-600 leading-snug">
-              Packed and ready? Ekart will collect it from your pickup address. You&apos;ll get the tracking number
-              and the label to stick on the box, and the order tracks itself from here.
+              Packed and ready? Ekart will collect it from {warehouses.length > 1 ? "the warehouse you choose" : "your pickup address"}.
+              You&apos;ll get the tracking number and the label to stick on the box, and the order tracks itself from here.
             </p>
+            {warehouses.length > 1 && (
+              <div className="mt-3">
+                <label htmlFor="ship-from" className="block text-[12px] font-bold text-ink-600 mb-1">
+                  Ship from
+                </label>
+                <select
+                  id="ship-from"
+                  value={shipFrom}
+                  onChange={e => setShipFrom(e.target.value)}
+                  className="h-10 w-full rounded-md border border-ink-200 bg-white px-3 text-sm"
+                >
+                  {warehouses.map(w => (
+                    <option key={w.id} value={w.id}>
+                      {w.label} — {w.city} {w.pincode}
+                      {w.is_default ? " (main)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             {ewayBill?.required && (
               <div className="mt-3 rounded-md bg-warning-50 p-3">
                 <label htmlFor="ewbn" className="block text-[12px] font-bold text-warning-700">

@@ -5,7 +5,7 @@ import { isValidPincode } from "@/lib/pincode";
 import { deriveShipmentSize } from "@/lib/shipment-size";
 import { buildEkartShipment, channelOrderId } from "@/lib/shipment-booking";
 import { normalizeIndianPhone } from "@/lib/phone";
-import { ensureEkartPickup } from "./pickup";
+import { ensureWarehousePickup, resolveShipFrom } from "./warehouses";
 import { getConsignment, parcelMoney, type Consignment } from "./consignments";
 import { recordAppEvent } from "./tracking";
 import { getLineGstRates, parcelGst } from "@/features/orders/gst-rates";
@@ -155,9 +155,9 @@ export async function bookSellerShipment(
   orderId: string,
   sellerId: string,
   actorId: string,
-  opts: { ewayBillNo?: string | null } = {}
+  opts: { ewayBillNo?: string | null; warehouseId?: string | null } = {}
 ): Promise<BookingResult> {
-  const result = await attemptBooking(orderId, sellerId, actorId, opts.ewayBillNo ?? null);
+  const result = await attemptBooking(orderId, sellerId, actorId, opts.ewayBillNo ?? null, opts.warehouseId ?? null);
   if (!result.ok && !result.recorded && result.reason !== "in_progress" && result.reason !== "not_your_order") {
     // Best effort: a failed log write must never change what the seller is told.
     await supabaseAdmin()
@@ -188,7 +188,8 @@ async function attemptBooking(
   orderId: string,
   sellerId: string,
   actorId: string,
-  ewayBillNo: string | null
+  ewayBillNo: string | null,
+  warehouseId: string | null
 ): Promise<BookingResult> {
   if (!isEkartConfigured()) return fail("not_configured", "Courier booking is not set up yet. Contact support.");
   const sb = supabaseAdmin();
@@ -215,6 +216,17 @@ async function attemptBooking(
 
   const ctx = await loadParcel(orderId, sellerId);
   if (!ctx.ok) return ctx;
+
+  // Where it leaves from (migration 109): the warehouse the seller picked, or
+  // their main one. The main one IS the pickup address loadParcel read, so
+  // only another warehouse changes the pincode, address and alias used below.
+  const shipFrom = await resolveShipFrom(sellerId, warehouseId);
+  if (!shipFrom.ok) return fail("no_pickup_address", shipFrom.message);
+  const from = shipFrom.from;
+  if (from && !from.is_default) {
+    ctx.pickupPincode = from.pincode;
+    ctx.seller = { ...ctx.seller, address: [from.line1, from.city, from.state, from.pincode].join(", "), state: from.state };
+  }
 
   // The parcel's own invoice (migration 106), and an e-way bill when its goods
   // are worth over ₹50,000 (rule 138) — made out by the seller against that
@@ -254,7 +266,12 @@ async function attemptBooking(
   if (!rates.ok) {
     switch (rates.reason) {
       case "not_serviceable":
-        return fail("not_serviceable", "Ekart does not deliver between your pickup pincode and this address.");
+        return fail(
+          "not_serviceable",
+          from && !from.is_default
+            ? `Ekart does not deliver from your "${from.label}" warehouse (${from.pincode}) to this address. Try another warehouse.`
+            : "Ekart does not deliver between your pickup pincode and this address."
+        );
       case "no_pickup_location":
         return fail("no_pickup_address", "Your account has no pickup pincode. Contact support to add one.");
       case "invalid_pincode":
@@ -266,7 +283,7 @@ async function attemptBooking(
     }
   }
 
-  const pickup = await ensureEkartPickup(sellerId);
+  const pickup = await ensureWarehousePickup(sellerId, from);
   if (!pickup.ok) return fail(pickup.reason, pickup.message);
 
   const { count } = await sb
@@ -360,6 +377,16 @@ async function attemptBooking(
       .eq("seller_id", sellerId)
       .eq("seller_pays_shipping", true)
   ]);
+  // Which warehouse it left from (109). Best effort: the booking already
+  // stands, and the shipment row's pickup_location names the alias anyway.
+  if (from?.id) {
+    const { error: whErr } = await sb
+      .from("order_consignments")
+      .update({ warehouse_id: from.id })
+      .eq("order_id", orderId)
+      .eq("seller_id", sellerId);
+    if (whErr) console.error("booking_warehouse_not_recorded", { order_id: orderId, error: whErr.message });
+  }
   await recordAppEvent(
     { id: row.id, order_id: orderId, seller_id: sellerId },
     "Pickup booked",

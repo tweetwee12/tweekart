@@ -34,7 +34,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   // Optional { ewbn }: the e-way bill for a parcel worth over ₹50,000 (106).
   // Sent but malformed is refused here rather than quietly ignored.
-  const body = (await req.json().catch(() => ({}))) as { ewbn?: unknown };
+  // Optional { warehouse_id }: ship from that warehouse (109) instead of the
+  // main one. Checked against the seller's own warehouses inside the booking.
+  const body = (await req.json().catch(() => ({}))) as { ewbn?: unknown; warehouse_id?: unknown };
   const given = typeof body?.ewbn === "string" && body.ewbn.trim() !== "";
   const ewayBillNo = given ? normalizeEwayBillNo(body.ewbn) : null;
   if (given && !ewayBillNo) {
@@ -44,7 +46,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     );
   }
 
-  const result = await bookSellerShipment(id, auth.userId, auth.userId, { ewayBillNo });
+  const warehouseId = typeof body?.warehouse_id === "string" && body.warehouse_id.trim() ? body.warehouse_id.trim() : null;
+  if (warehouseId && !/^[0-9a-f-]{36}$/i.test(warehouseId)) {
+    return NextResponse.json({ ok: false, reason: "invalid_warehouse", message: "Pick a warehouse from the list." }, { status: 400 });
+  }
+
+  const result = await bookSellerShipment(id, auth.userId, auth.userId, { ewayBillNo, warehouseId });
   if (result.ok) return NextResponse.json(result);
   return NextResponse.json(result, { status: STATUS[result.reason] ?? 400 });
 }

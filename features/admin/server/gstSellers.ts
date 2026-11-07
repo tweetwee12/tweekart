@@ -27,6 +27,7 @@ export type SellerGstFlag =
   | "stale_check"
   | "no_enrolment"
   | "state_mismatch"
+  | "warehouse_out_of_state"
   | "shared_gstin";
 
 export type SellerGstRow = {
@@ -58,6 +59,8 @@ export type SellerGstRow = {
   flags: SellerGstFlag[];
   /** Other seller accounts carrying the same GSTIN. */
   shared_with: string[];
+  /** Active warehouses (migration 109), main first; empty before 109. */
+  warehouses: { label: string; city: string; state: string; state_code: string | null; pincode: string; is_default: boolean }[];
 };
 
 /** A register answer older than this is shown as stale. */
@@ -70,6 +73,7 @@ export const FLAG_LABEL: Record<SellerGstFlag, string> = {
   stale_check: `Register last checked over ${STALE_CHECK_DAYS} days ago`,
   no_enrolment: "No GSTIN and no GST enrolment number",
   state_mismatch: "Pickup address is in a different state from the GSTIN",
+  warehouse_out_of_state: "A warehouse is in a different state from the GSTIN",
   shared_gstin: "Same GSTIN as another seller account"
 };
 
@@ -169,6 +173,24 @@ export async function getSellerGstRegister(now = new Date()): Promise<SellerGstR
     for (const r of (data ?? []) as GstRegisterRecord[]) lookups.set(r.gstin, r);
   }
 
+  // Warehouses (109): tolerant — before the migration every seller has none.
+  const warehousesBy = new Map<string, SellerGstRow["warehouses"]>();
+  for (const part of chunk(ids, 300)) {
+    const { data, error } = await sb
+      .from("seller_warehouses")
+      .select("seller_id, label, city, state, pincode, is_default")
+      .in("seller_id", part)
+      .eq("active", true)
+      .order("is_default", { ascending: false })
+      .order("created_at");
+    if (error) break;
+    for (const w of (data ?? []) as { seller_id: string; label: string; city: string; state: string; pincode: string; is_default: boolean }[]) {
+      const list = warehousesBy.get(w.seller_id) ?? [];
+      list.push({ label: w.label, city: w.city, state: w.state, state_code: stateCodeFromName(w.state), pincode: w.pincode, is_default: w.is_default });
+      warehousesBy.set(w.seller_id, list);
+    }
+  }
+
   const byGstin = new Map<string, string[]>();
   for (const s of identities.values()) {
     if (!s.gstin) continue;
@@ -194,6 +216,10 @@ export async function getSellerGstRegister(now = new Date()): Promise<SellerGstR
     }
     if (!s.gstin && !s.enrolment_id) flags.push("no_enrolment");
     if (gstinState && pickupCode && gstinState !== pickupCode) flags.push("state_mismatch");
+    const warehouses = warehousesBy.get(s.user_id) ?? [];
+    if (gstinState && warehouses.some(w => !w.is_default && w.state_code && w.state_code !== gstinState)) {
+      flags.push("warehouse_out_of_state");
+    }
     const shared = s.gstin ? (byGstin.get(s.gstin) ?? []).filter(id => id !== s.user_id) : [];
     if (shared.length) flags.push("shared_gstin");
 
@@ -223,7 +249,8 @@ export async function getSellerGstRegister(now = new Date()): Promise<SellerGstR
       otp_verified: !!s.gstin && verified.get(s.user_id) === s.gstin,
       own_state_only: !s.gstin || composition,
       flags,
-      shared_with: shared.map(id => identities.get(id)?.business_name ?? id)
+      shared_with: shared.map(id => identities.get(id)?.business_name ?? id),
+      warehouses
     });
   }
 
@@ -233,7 +260,7 @@ export async function getSellerGstRegister(now = new Date()): Promise<SellerGstR
     (r.flags.includes("shared_gstin") ? 50 : 0) +
     (r.flags.includes("no_enrolment") ? 20 : 0) +
     (r.flags.includes("not_checked") ? 10 : 0) +
-    (r.flags.includes("state_mismatch") ? 5 : 0);
+    (r.flags.includes("state_mismatch") || r.flags.includes("warehouse_out_of_state") ? 5 : 0);
   return rows.sort((a, b) => weight(b) - weight(a) || a.business_name.localeCompare(b.business_name));
 }
 

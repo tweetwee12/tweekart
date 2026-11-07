@@ -10,6 +10,7 @@ import { ShippingInfoCard } from "@/features/seller/components/ShippingInfoCard"
 import { ShipmentBookingCard } from "@/features/seller/components/ShipmentBookingCard";
 import { getOrderShippingQuote } from "@/features/shipping/server";
 import { getLiveShipment } from "@/features/shipping/booking";
+import { listWarehouses } from "@/features/shipping/warehouses";
 import { getOrderTracking } from "@/features/shipping/tracking";
 import { TrackingTimeline } from "@/features/shipping/components/TrackingTimeline";
 import { isEkartConfigured } from "@/lib/ekart";
@@ -36,11 +37,12 @@ export default async function SellerOrderDetailPage({ params }: { params: Promis
 
   const hasOpenReturn = order.return_status !== "none" && order.return_status !== "rejected";
   const courierManaged = isEkartConfigured();
-  const [shipping, booking, docs, money] = await Promise.all([
+  const [shipping, booking, docs, money, warehouses] = await Promise.all([
     getOrderShippingQuote(id),
     getLiveShipment(id, auth.userId),
     getParcelDocuments(order.order_id, auth.userId),
-    parcelMoney([order.order_id], auth.userId)
+    parcelMoney([order.order_id], auth.userId),
+    listWarehouses(auth.userId)
   ]);
   // This parcel's own invoice (migration 106), and whether moving it needs an
   // e-way bill — goods over ₹50,000, after its share of any coupon.
@@ -184,6 +186,7 @@ export default async function SellerOrderDetailPage({ params }: { params: Promis
             }
             configured={courierManaged}
             suspended={auth.suspended}
+            warehouses={warehouses.items.map(w => ({ id: w.id, label: w.label, city: w.city, pincode: w.pincode, is_default: w.is_default }))}
             ewayBill={{
               required: ewayBillRequired(goodsValue),
               goodsValue,

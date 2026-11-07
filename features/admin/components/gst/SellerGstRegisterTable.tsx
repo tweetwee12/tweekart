@@ -17,7 +17,7 @@ import type { SellerGstFlag, SellerGstRow } from "@/features/admin/server/gstSel
 
 const BULK_MAX = 25;
 
-type Filter = "all" | "problems" | "unchecked" | "stale" | "composition" | "unregistered" | "no_enrolment" | "state_mismatch" | "shared" | "suspended";
+type Filter = "all" | "problems" | "unchecked" | "stale" | "composition" | "unregistered" | "no_enrolment" | "state_mismatch" | "multi_warehouse" | "shared" | "suspended";
 
 const FILTERS: { key: Filter; label: string; test: (r: SellerGstRow) => boolean }[] = [
   { key: "all", label: "All", test: () => true },
@@ -27,7 +27,8 @@ const FILTERS: { key: Filter; label: string; test: (r: SellerGstRow) => boolean 
   { key: "composition", label: "Composition", test: r => r.type === "composition" },
   { key: "unregistered", label: "No GSTIN", test: r => r.type === "unregistered" },
   { key: "no_enrolment", label: "No enrolment no.", test: r => r.flags.includes("no_enrolment") },
-  { key: "state_mismatch", label: "State mismatch", test: r => r.flags.includes("state_mismatch") },
+  { key: "state_mismatch", label: "State mismatch", test: r => r.flags.includes("state_mismatch") || r.flags.includes("warehouse_out_of_state") },
+  { key: "multi_warehouse", label: "2+ warehouses", test: r => r.warehouses.length > 1 },
   { key: "shared", label: "Shared GSTIN", test: r => r.flags.includes("shared_gstin") },
   { key: "suspended", label: "Suspended", test: r => r.account_status === "suspended" }
 ];
@@ -39,6 +40,7 @@ const FLAG_TEXT: Record<SellerGstFlag, string> = {
   stale_check: "Check is old",
   no_enrolment: "No enrolment no.",
   state_mismatch: "Pickup state ≠ GSTIN state",
+  warehouse_out_of_state: "Warehouse outside GSTIN state",
   shared_gstin: "GSTIN shared"
 };
 
@@ -242,7 +244,18 @@ export function SellerGstRegisterTable({ rows, initialFilter }: { rows: SellerGs
                 </td>
                 <td className="py-2 pr-3 text-[12px]">
                   <div>{r.gstin_state ?? "—"}</div>
-                  {r.pickup_state && <div className="text-ink-500">Pickup: {r.pickup_state}</div>}
+                  {r.warehouses.length > 1 ? (
+                    <div className="text-ink-500">
+                      {r.warehouses.length} warehouses:
+                      {r.warehouses.map(w => (
+                        <div key={`${w.label}-${w.pincode}`} className={w.state_code && r.gstin_state_code && w.state_code !== r.gstin_state_code ? "text-danger-700 font-semibold" : ""}>
+                          {w.label}{w.is_default ? " (main)" : ""} · {w.city} {w.pincode} · {w.state_code ?? "?"}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    r.pickup_state && <div className="text-ink-500">Pickup: {r.pickup_state}</div>
+                  )}
                 </td>
                 <td className="py-2 pr-3 whitespace-nowrap">{r.own_state_only ? "Own state only" : "All India"}</td>
                 <td className="py-2 pr-3 text-right whitespace-nowrap">

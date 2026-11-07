@@ -9,18 +9,21 @@ import { GstVerificationCard } from "@/features/seller/components/GstVerificatio
 import { GstEnrolmentCard } from "@/features/seller/components/GstEnrolmentCard";
 import { AlternatePhoneCard } from "@/features/seller/components/AlternatePhoneCard";
 import { getSellerAlternatePhone } from "@/features/seller/alternate-phone";
+import { listWarehouses } from "@/features/shipping/warehouses";
+import { WarehousesCard } from "@/features/seller/components/WarehousesCard";
 
 export const dynamic = "force-dynamic";
 
 export default async function SellerAccountPage() {
   const auth = await requireSeller();
   if (!auth.ok) return null;
-  const [acct, profile, gstStatus, pickup, phones] = await Promise.all([
+  const [acct, profile, gstStatus, pickup, phones, warehouses] = await Promise.all([
     getSellerAccount(auth.userId),
     getSellerBusinessProfile(auth.userId),
     getSellerGstStatus(auth.userId),
     getSellerPickup(auth.userId),
-    getSellerAlternatePhone(auth.userId)
+    getSellerAlternatePhone(auth.userId),
+    listWarehouses(auth.userId)
   ]);
 
   return (
@@ -49,7 +52,13 @@ export default async function SellerAccountPage() {
 
       {phones.alternate_phone && <AlternatePhoneCard alternatePhone={phones.alternate_phone} contactPhone={phones.contact_phone} />}
 
-      <PickupAddressCard pickup={pickup} suspended={auth.suspended} />
+      {/* Warehouses (109) replace the single pickup address; before the
+          migration is applied, the old card still edits it. */}
+      {warehouses.available ? (
+        <WarehousesCard warehouses={warehouses.items} suspended={auth.suspended} />
+      ) : (
+        <PickupAddressCard pickup={pickup} suspended={auth.suspended} />
+      )}
 
       <section className="bg-white border border-ink-200 rounded-xl p-5">
         <h2 className="font-display font-extrabold text-base">Sign-in and status</h2>
