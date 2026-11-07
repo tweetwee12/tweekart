@@ -30,6 +30,8 @@ export type StatementInvoice = {
   lines: StatementLine[];
   /** The supplier as frozen on this invoice. Omitted: the statement's own. */
   supplier?: DocumentSupplier;
+  /** The customer's GSTIN, when they asked for a GST invoice at checkout — a B2B invoice (GSTR-1 Table 4). */
+  buyer_gstin?: string | null;
 };
 export type StatementCreditNote = {
   credit_note_no: string;
@@ -60,7 +62,7 @@ export type HsnRow = Heads & { hsn: string | null; rate: number; qty: number };
 export type DocumentRun = { from: string | null; to: string | null; total: number; cancelled: number };
 
 export type GstStatement = {
-  invoices: Array<Heads & { invoice_no: string; invoice_date: string; order_no: string; cancelled: boolean; pos_code: string | null; value: number }>;
+  invoices: Array<Heads & { invoice_no: string; invoice_date: string; order_no: string; cancelled: boolean; pos_code: string | null; value: number; buyer_gstin: string | null }>;
   creditNotes: Array<Heads & { credit_note_no: string; credit_note_date: string; invoice_no: string | null; pos_code: string | null; value: number }>;
   byPlaceAndRate: PlaceRateRow[];
   creditByPlaceAndRate: PlaceRateRow[];
@@ -183,6 +185,7 @@ export function buildGstStatement(input: StatementInput): GstStatement {
       cancelled: inv.cancelled,
       pos_code: inv.pos_code,
       value: sum.value,
+      buyer_gstin: inv.buyer_gstin ?? null,
       ...sum.heads
     };
   });

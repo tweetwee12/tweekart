@@ -1,6 +1,7 @@
 import "server-only";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { accumulatePeriod, creditNoteTaxable, monthDates, taxableOf } from "@/lib/gst/gstr8-period";
+import { snapshotGstin } from "@/lib/gst/buyer-gstin";
 import { posLabel, stateCodeFromGstin, stateCodeFromName } from "@/lib/gst-state-codes";
 import { round2, splitTcs, tcsRateForPeriod } from "@/lib/tcs";
 
@@ -19,9 +20,10 @@ import { round2, splitTcs, tcsRateForPeriod } from "@/lib/tcs";
  *   shipped — is not reported yet; it lands in the month it is delivered.
  *   Counted per parcel, so one seller's delivered box is in while another
  *   seller's box in the same order is still pending.
- * - **Every B2C customer counts as an unregistered person.** The storefront
- *   never collects a customer GSTIN, so there is no basis to call any of them
- *   registered. That puts all B2C value in the "unregistered" columns.
+ * - **A B2C customer is an unregistered person unless they gave a GSTIN** at
+ *   checkout for a GST invoice (lib/gst/buyer-gstin.ts, kept in the order's
+ *   address snapshot). That order's value goes in the "registered persons"
+ *   columns; everything else in the "unregistered" ones.
  * - **B2B orders are excluded entirely.** There Tweekart is the supplier of
  *   record rather than the operator (see lib/company.ts), and section 52 TCS
  *   applies to supplies made by OTHER suppliers through the platform.
@@ -150,6 +152,7 @@ export async function getGstr8Working(year: number, month: number): Promise<Gstr
   // order's, for a return too. Chunked because `in` with thousands of ids is
   // refused.
   const posByOrder = new Map<string, string | null>();
+  const registeredOrder = new Set<string>();
   const ids = [...new Set([...parcels.map(p => p.order_id), ...periodReturns.map(r => r.order_id)])];
   for (let i = 0; i < ids.length; i += 500) {
     const chunk = ids.slice(i, i + 500);
@@ -158,6 +161,7 @@ export async function getGstr8Working(year: number, month: number): Promise<Gstr
     for (const o of (orders ?? []) as { id: string; address_snapshot: Record<string, unknown> | null }[]) {
       const state = typeof o.address_snapshot?.state === "string" ? (o.address_snapshot.state as string) : null;
       posByOrder.set(o.id, stateCodeFromName(state));
+      if (snapshotGstin(o.address_snapshot)) registeredOrder.add(o.id);
     }
   }
 
@@ -169,9 +173,16 @@ export async function getGstr8Working(year: number, month: number): Promise<Gstr
       seller_id: p.seller_id,
       order_id: p.order_id,
       pos: posByOrder.get(p.order_id) ?? null,
-      taxable: Number(p.tcs_taxable_value ?? 0)
+      taxable: Number(p.tcs_taxable_value ?? 0),
+      registered: registeredOrder.has(p.order_id)
     })),
-    periodReturns.map(r => ({ seller_id: r.seller_id, order_id: r.order_id, pos: posByOrder.get(r.order_id) ?? null, taxable: r.taxable }))
+    periodReturns.map(r => ({
+      seller_id: r.seller_id,
+      order_id: r.order_id,
+      pos: posByOrder.get(r.order_id) ?? null,
+      taxable: r.taxable,
+      registered: registeredOrder.has(r.order_id)
+    }))
   );
 
   const sellerIds = [...new Set([...cells.values()].map(c => c.seller_id))];
@@ -192,11 +203,11 @@ export async function getGstr8Working(year: number, month: number): Promise<Gstr
       enrolment_id: gstin ? null : seller?.enrolment_id ?? null,
       pos_code: c.pos,
       pos_label: c.pos ? posLabel(c.pos) : "Unmapped state",
-      // Every B2C customer counts as unregistered (see the header).
-      gross_unregistered: round2(c.gross),
-      gross_registered: 0,
-      returns_unregistered: round2(c.returns),
-      returns_registered: 0,
+      // Registered = the customer gave a GSTIN at checkout (see the header).
+      gross_unregistered: round2(c.gross - c.grossRegistered),
+      gross_registered: round2(c.grossRegistered),
+      returns_unregistered: round2(c.returns - c.returnsRegistered),
+      returns_registered: round2(c.returnsRegistered),
       net: round2(c.gross - c.returns),
       igst: 0,
       cgst: 0,
@@ -230,7 +241,7 @@ export async function getGstr8Working(year: number, month: number): Promise<Gstr
     }
     // Advisory, not blocking — see the note on `blockers`.
     else if (!row.gstin_verified) row.issues.push("GSTIN not verified with the GST department");
-    if (row.returns_unregistered > 0 && row.net <= 0) {
+    if (row.returns_unregistered + row.returns_registered > 0 && row.net <= 0) {
       row.issues.push("Returns this month equal or exceed supplies — filed with a net of zero or less and no TCS");
     }
     if (!row.pos_code) block("Delivery state could not be mapped to a POS code");

@@ -107,7 +107,16 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
             <div>
               <div className="text-[11px] font-bold uppercase tracking-wider text-ink-600">Bill to</div>
               <div className="mt-1 leading-snug">
-                <div className="font-bold">{order.address_snapshot.name}</div>
+                {/* A GST invoice for a registered customer (rule 46(e)): their
+                    registered name and GSTIN, given at checkout and frozen
+                    with the order (lib/gst/buyer-gstin.ts). */}
+                {order.address_snapshot.gstin && (
+                  <>
+                    <div className="font-bold">{order.address_snapshot.business_name ?? order.address_snapshot.name}</div>
+                    <div className="text-[12px] font-mono text-ink-800">GSTIN {order.address_snapshot.gstin}</div>
+                  </>
+                )}
+                <div className={order.address_snapshot.gstin ? "text-ink-700" : "font-bold"}>{order.address_snapshot.name}</div>
                 <div className="text-ink-700">
                   {order.address_snapshot.line1}
                   {order.address_snapshot.line2 ? `, ${order.address_snapshot.line2}` : ""}

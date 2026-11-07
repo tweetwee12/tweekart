@@ -1,4 +1,5 @@
 import "server-only";
+import type { BuyerGst } from "@/lib/gst/buyer-gstin";
 import crypto from "node:crypto";
 import { supabaseServer } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
@@ -458,7 +459,8 @@ export async function createBuyNowOrder(
   addressId: string,
   paymentMethod: PaymentMethod,
   couponCode?: string | null,
-  variantId?: string | null
+  variantId?: string | null,
+  buyerGst: BuyerGst | null = null
 ): Promise<{ ok: true; order: Order } | { ok: false; reason: string; issues?: RevalidationIssue[] }> {
   if (!userId) return { ok: false, reason: "not_authenticated" };
 
@@ -494,7 +496,10 @@ export async function createBuyNowOrder(
       line2: address.line2,
       city: address.city,
       state: address.state,
-      pincode: address.pincode
+      pincode: address.pincode,
+      // The customer's GSTIN for a GST invoice (optional), frozen with the
+      // order: place_order stores the snapshot as-is and nothing rewrites it.
+      ...(buyerGst ? { gstin: buyerGst.gstin, business_name: buyerGst.business_name } : {})
     },
     p_payment_method: paymentMethod,
     p_coupon_code: couponCode ?? null,
@@ -520,7 +525,8 @@ export async function createBuyNowOrder(
 export async function createOrderFromCart(
   userId: string | null,
   addressId: string,
-  paymentMethod: PaymentMethod
+  paymentMethod: PaymentMethod,
+  buyerGst: BuyerGst | null = null
 ): Promise<{ ok: true; order: Order } | { ok: false; reason: string; issues?: RevalidationIssue[] }> {
   if (!userId) return { ok: false, reason: "not_authenticated" };
 
@@ -554,7 +560,10 @@ export async function createOrderFromCart(
       line2: address.line2,
       city: address.city,
       state: address.state,
-      pincode: address.pincode
+      pincode: address.pincode,
+      // The customer's GSTIN for a GST invoice (optional), frozen with the
+      // order: place_order stores the snapshot as-is and nothing rewrites it.
+      ...(buyerGst ? { gstin: buyerGst.gstin, business_name: buyerGst.business_name } : {})
     },
     p_payment_method: paymentMethod,
     p_coupon_code: couponCode,

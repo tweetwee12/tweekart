@@ -1,4 +1,5 @@
 import "server-only";
+import { snapshotGstin } from "@/lib/gst/buyer-gstin";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import {
   CREDIT_NOTE_COLUMNS,
@@ -98,7 +99,7 @@ export async function getSellerGstStatement(sellerId: string, range: { from: str
   const notes: CreditNote[] = ((notesData ?? []) as Parameters<typeof toCreditNote>[0][]).map(toCreditNote);
 
   const orderIds = [...new Set([...invoiced.map(p => p.order_id), ...notes.map(n => n.order_id)])];
-  type OrderRow = { id: string; order_no: string; address_snapshot: { state?: string } | null };
+  type OrderRow = { id: string; order_no: string; address_snapshot: { state?: string; gstin?: string } | null };
   type LineRow = { id: string; order_id: string; name: string; qty: number; line_total: number; gst_rate_pct: number | string | null; hsn_code: string | null };
   const [orders, lines, money] = await Promise.all([
     inChunks<OrderRow>(orderIds, async part => {
@@ -127,6 +128,7 @@ export async function getSellerGstStatement(sellerId: string, range: { from: str
       invoice_no: p.invoice_no,
       invoice_date: p.invoice_date,
       order_no: orderById.get(p.order_id)?.order_no ?? "",
+      buyer_gstin: snapshotGstin(orderById.get(p.order_id)?.address_snapshot),
       cancelled: p.status === "cancelled",
       pos_code: posOf(p.order_id),
       discount_factor: factor,

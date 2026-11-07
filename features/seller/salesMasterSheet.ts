@@ -1,4 +1,5 @@
 import "server-only";
+import { snapshotGstin } from "@/lib/gst/buyer-gstin";
 import { supabaseServer } from "@/lib/supabase/server";
 import { resolveSalesDateRange, type SaleChannel, type SalesDateRangePreset } from "@/features/admin/server/salesMasterSheet";
 import { getLineHsn, getParcelDocuments, type ParcelDocument, type SupplierSnapshot } from "@/features/orders/documents";
@@ -216,6 +217,8 @@ export type SellerInvoiceOrder = {
   supplier: SupplierSnapshot | null;
   /** B2B: the buyer's GSTIN as it was when the order was placed (107). */
   buyer_gstin: string | null;
+  /** B2C: the registered business name given with the GSTIN at checkout. */
+  buyer_business_name: string | null;
 };
 
 export async function getSellerInvoiceOrder(
@@ -275,6 +278,9 @@ export async function getSellerInvoiceOrder(
   // it were just found above. A separate read, so the invoice still renders on
   // a database without the column.
   let buyerGstin: string | null = null;
+  // B2C: a customer who asked for a GST invoice at checkout — their GSTIN is in
+  // the order's address snapshot, frozen with it (lib/gst/buyer-gstin.ts).
+  if (channel === "b2c") buyerGstin = snapshotGstin(addressSnapshot);
   if (channel === "b2b") {
     const { data: b2b, error: b2bErr } = await sb.from("b2b_orders").select("buyer_gstin").eq("id", orderId).maybeSingle();
     if (!b2bErr) buyerGstin = ((b2b as { buyer_gstin: string | null } | null)?.buyer_gstin ?? null) || null;
@@ -337,6 +343,10 @@ export async function getSellerInvoiceOrder(
     invoice_date: parcel?.invoice_date ?? null,
     parcel_status: parcel?.status ?? null,
     supplier: parcel?.supplier ?? null,
-    buyer_gstin: buyerGstin
+    buyer_gstin: buyerGstin,
+    buyer_business_name:
+      channel === "b2c" && buyerGstin
+        ? String((addressSnapshot as { business_name?: unknown } | null)?.business_name ?? "").trim() || null
+        : null
   };
 }

@@ -37,14 +37,18 @@ export function creditNoteTaxable(lines: unknown, total: number): number {
   return round2(usable.reduce((s, l) => s + taxableOf(Number(l.amount), l.gst_rate_pct == null ? null : Number(l.gst_rate_pct)), 0));
 }
 
-export type Supply = { seller_id: string; order_id: string; pos: string | null; taxable: number };
-export type Return = { seller_id: string; order_id: string; pos: string | null; taxable: number };
+/** `registered`: the customer gave a GSTIN at checkout (lib/gst/buyer-gstin.ts). */
+export type Supply = { seller_id: string; order_id: string; pos: string | null; taxable: number; registered?: boolean };
+export type Return = { seller_id: string; order_id: string; pos: string | null; taxable: number; registered?: boolean };
 
 export type PeriodCell = {
   seller_id: string;
   pos: string | null;
+  /** All supplies / returns; the `registered` figures are the part of each made to GST-registered customers. */
   gross: number;
   returns: number;
+  grossRegistered: number;
+  returnsRegistered: number;
   orderIds: Set<string>;
 };
 
@@ -60,7 +64,7 @@ export function accumulatePeriod(supplies: Supply[], returns: Return[]): Map<str
     const key = `${seller_id}|${pos ?? "?"}`;
     let c = cells.get(key);
     if (!c) {
-      c = { seller_id, pos, gross: 0, returns: 0, orderIds: new Set() };
+      c = { seller_id, pos, gross: 0, returns: 0, grossRegistered: 0, returnsRegistered: 0, orderIds: new Set() };
       cells.set(key, c);
     }
     return c;
@@ -69,12 +73,14 @@ export function accumulatePeriod(supplies: Supply[], returns: Return[]): Map<str
     if (!s.seller_id) continue;
     const c = cell(s.seller_id, s.pos);
     c.gross = round2(c.gross + s.taxable);
+    if (s.registered) c.grossRegistered = round2(c.grossRegistered + s.taxable);
     c.orderIds.add(s.order_id);
   }
   for (const r of returns) {
     if (!r.seller_id) continue;
     const c = cell(r.seller_id, r.pos);
     c.returns = round2(c.returns + r.taxable);
+    if (r.registered) c.returnsRegistered = round2(c.returnsRegistered + r.taxable);
   }
   return cells;
 }

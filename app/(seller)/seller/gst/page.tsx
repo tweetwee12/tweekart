@@ -161,11 +161,18 @@ export default async function SellerGstStatementPage({ searchParams }: { searchP
             />
           </Card>
 
-          <Card title="Invoices">
+          <Card
+            title="Invoices"
+            note={
+              s.invoices.some(i => i.buyer_gstin)
+                ? "Invoices with a buyer GSTIN are B2B: report them in GSTR-1 Table 4 (B2B), not with your consumer sales. The totals above still include them."
+                : undefined
+            }
+          >
             <Table
               head={["Number", "Date", "Order", "Place of supply", "Taxable", "GST", "Value"]}
               rows={s.invoices.map(i => [
-                i.cancelled ? `${i.invoice_no} (cancelled)` : i.invoice_no,
+                `${i.cancelled ? `${i.invoice_no} (cancelled)` : i.invoice_no}${i.buyer_gstin ? ` · B2B ${i.buyer_gstin}` : ""}`,
                 documentDate(i.invoice_date),
                 i.order_no,
                 i.pos_code ? posLabel(i.pos_code) : "Unknown",

@@ -77,3 +77,19 @@ test.describe("taxable value of a return", () => {
     expect(monthDates(2027, 2)).toEqual({ first: "2027-02-01", nextFirst: "2027-03-01" });
   });
 });
+
+test.describe("GSTR-8: registered customers", () => {
+  test("an order whose customer gave a GSTIN is counted in the registered columns, supplies and returns alike", () => {
+    const m = accumulatePeriod(
+      [
+        { seller_id: "s1", order_id: "o1", pos: "19", taxable: 1000, registered: true },
+        { seller_id: "s1", order_id: "o2", pos: "19", taxable: 500 }
+      ],
+      [{ seller_id: "s1", order_id: "o1", pos: "19", taxable: 200, registered: true }]
+    );
+    const c = m.get("s1|19")!;
+    expect(c).toMatchObject({ gross: 1500, grossRegistered: 1000, returns: 200, returnsRegistered: 200 });
+    // Unregistered part = total − registered.
+    expect(c.gross - c.grossRegistered).toBe(500);
+  });
+});

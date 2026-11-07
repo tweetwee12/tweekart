@@ -216,6 +216,9 @@ export type UserOrderDetail = {
     city: string;
     state: string;
     pincode: string;
+    /** The customer's GSTIN for a GST invoice, when they gave one at checkout (lib/gst/buyer-gstin.ts). */
+    gstin?: string;
+    business_name?: string;
   };
   items: Array<{
     /** order_items.id — what a partial return names (094). */

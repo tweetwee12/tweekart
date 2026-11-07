@@ -216,8 +216,18 @@ export default async function AdminGstPage({
                         <span className="text-danger-700">Unmapped</span>
                       )}
                     </td>
-                    <td className="py-2 pr-3 text-right tabular-nums">{rupees(r.gross_unregistered)}</td>
-                    <td className="py-2 pr-3 text-right tabular-nums text-ink-400">{rupees(r.returns_unregistered)}</td>
+                    <td className="py-2 pr-3 text-right tabular-nums">
+                      {rupees(r.gross_unregistered + r.gross_registered)}
+                      {r.gross_registered > 0 && (
+                        <span className="block text-[11px] text-ink-500">of which to registered {rupees(r.gross_registered)}</span>
+                      )}
+                    </td>
+                    <td className="py-2 pr-3 text-right tabular-nums text-ink-400">
+                      {rupees(r.returns_unregistered + r.returns_registered)}
+                      {r.returns_registered > 0 && (
+                        <span className="block text-[11px] text-ink-500">of which registered {rupees(r.returns_registered)}</span>
+                      )}
+                    </td>
                     <td className="py-2 pr-3 text-right tabular-nums font-semibold">{rupees(r.net)}</td>
                     <td className="py-2 pr-3 text-right tabular-nums">{r.igst ? rupees(r.igst) : "—"}</td>
                     <td className="py-2 pr-3 text-right tabular-nums">{r.cgst ? rupees(r.cgst) : "—"}</td>
@@ -255,8 +265,9 @@ export default async function AdminGstPage({
             is delivered.
           </li>
           <li>
-            <strong>All customers count as unregistered.</strong> The storefront never collects a customer GSTIN,
-            so there is no basis to place any B2C value in the &ldquo;registered persons&rdquo; columns.
+            <strong>Registered customers are the ones who gave a GSTIN.</strong> A customer who asks for a GST invoice at
+            checkout gives their GSTIN; that order&apos;s value goes in the &ldquo;registered persons&rdquo; columns.
+            Everyone else counts as unregistered.
           </li>
           <li>
             <strong>B2B orders are excluded.</strong> There Tweekart is the supplier of record rather than the

@@ -49,6 +49,9 @@ export type Order = {
     city: string;
     state: string;
     pincode: string;
+    /** The customer's GSTIN for a GST invoice, when they gave one (lib/gst/buyer-gstin.ts). */
+    gstin?: string;
+    business_name?: string;
   };
   estimated_delivery_at: string | null;
   razorpay_order_id: string | null;

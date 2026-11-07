@@ -136,8 +136,9 @@ export default async function SellerInvoicePage({
                     {a.city}, {a.state} {a.pincode}
                   </div>
                 )}
-                {isB2B && order.buyer_gstin && (
+                {order.buyer_gstin && (
                   <div className="text-ink-600">
+                    {order.buyer_business_name && <div className="font-semibold text-ink-800">{order.buyer_business_name}</div>}
                     GSTIN <span className="font-mono">{order.buyer_gstin}</span>
                   </div>
                 )}

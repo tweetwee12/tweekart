@@ -8,6 +8,7 @@ import { AddressStep } from "@/features/checkout/AddressStep";
 import { PaymentStep } from "@/features/checkout/PaymentStep";
 import { CheckoutOrderSummary } from "@/features/checkout/OrderSummary";
 import { IssuesPanel } from "@/features/checkout/IssuesPanel";
+import { GstInvoiceFields, gstInvoicePayload, type GstInvoiceDraft } from "@/features/checkout/GstInvoiceFields";
 import { openRazorpay } from "@/features/checkout/razorpay";
 import type {
   CheckoutRevalidation,
@@ -48,6 +49,7 @@ function CheckoutInner() {
   // Buy-now coupon: `couponCode` is the submitted code, `couponDraft` the input text.
   const [couponCode, setCouponCode] = useState("");
   const [couponDraft, setCouponDraft] = useState("");
+  const [gstInvoice, setGstInvoice] = useState<GstInvoiceDraft>({ on: false, gstin: "", business_name: "" });
   // Changing address or payment method re-prices delivery (COD costs more).
   // Until the newest answer lands the total on screen is stale, so placing is
   // held; and an older answer arriving late must not overwrite a newer one.
@@ -154,6 +156,11 @@ function CheckoutInner() {
 
   async function placeOrder() {
     if (!reval?.valid || !addressId) return;
+    const gst = gstInvoicePayload(gstInvoice);
+    if (!gst.ok) {
+      setServerError(gst.message);
+      return;
+    }
     setPending(true);
     setServerError(null);
 
@@ -163,6 +170,7 @@ function CheckoutInner() {
       body: JSON.stringify({
         address_id: addressId,
         payment_method: payment,
+        ...(gst.value ? { gst_invoice: gst.value } : {}),
         ...(isBuyNow
           ? { buy_now: { product_id: buyNowId, variant_id: buyNowVariantId, qty: buyNowQty }, coupon_code: couponCode || null }
           : {})
@@ -179,6 +187,9 @@ function CheckoutInner() {
         setServerError("Some items changed — review the issues above and try again.");
       } else if (orderData.reason === "address_needs_alternate_phone") {
         setServerError("Add an alternate phone number to your delivery address to continue.");
+      } else if (/^(gstin_|business_name_)/.test(orderData.reason)) {
+        // The server's own check of the GST invoice details (same rules as the form).
+        setServerError((orderData as { message?: string }).message ?? "Check your GSTIN and business name.");
       } else if (orderData.reason === "own_state_only") {
         await refreshReval();
         setServerError("Some sellers deliver only within their own state — see the items above.");
@@ -383,6 +394,7 @@ function CheckoutInner() {
                     {serverError}
                   </div>
                 )}
+                <GstInvoiceFields value={gstInvoice} onChange={setGstInvoice} />
                 <PaymentStep
                   selected={payment}
                   onSelect={setPayment}
