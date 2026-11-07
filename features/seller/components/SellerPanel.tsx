@@ -5,6 +5,7 @@ import {
   ClipboardList,
   FileSpreadsheet,
   ImagePlus,
+  Landmark,
   LayoutGrid,
   Receipt,
   RotateCcw,
@@ -42,6 +43,7 @@ const SECTIONS: PanelNavSection[] = [
     items: [
       { href: "/seller/payments", label: "Payments", Icon: Wallet },
       { href: "/seller/sales/master-sheet", label: "Sales master sheet", Icon: Receipt },
+      { href: "/seller/gst", label: "GST statement", Icon: Landmark },
       { href: "/seller/reports", label: "Reports", Icon: TrendingUp }
     ]
   },

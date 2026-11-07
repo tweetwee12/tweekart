@@ -32,25 +32,40 @@ export function ShipmentBookingCard({
   orderStatus,
   booking,
   configured,
-  suspended
+  suspended,
+  ewayBill
 }: {
   orderId: string;
   orderStatus: SellerOrderStatus;
   booking: BookingView | null;
   configured: boolean;
   suspended: boolean;
+  /**
+   * Goods over ₹50,000 need an e-way bill to move (rule 138). The seller makes
+   * it out on the e-way bill portal against their invoice number, then gives
+   * its number here; it travels to Ekart with the booking (migration 106).
+   */
+  ewayBill?: { required: boolean; goodsValue: number; invoiceNo: string | null; number: string | null };
 }) {
   const router = useRouter();
   const [pending, setPending] = useState<"book" | "cancel" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [ewbn, setEwbn] = useState(ewayBill?.number ?? "");
 
   const collected = orderStatus === "shipped" || orderStatus === "delivered";
+  const ewbDigits = ewbn.replace(/[\s-]/g, "");
+  const ewbMissing = !!ewayBill?.required && !/^\d{12}$/.test(ewbDigits);
 
   async function call(method: "POST" | "DELETE") {
     setPending(method === "POST" ? "book" : "cancel");
     setError(null);
-    const res = await fetch(`/api/seller/orders/${orderId}/shipment`, { method });
+    const res = await fetch(`/api/seller/orders/${orderId}/shipment`, {
+      method,
+      ...(method === "POST" && ewbDigits
+        ? { headers: { "content-type": "application/json" }, body: JSON.stringify({ ewbn: ewbDigits }) }
+        : {})
+    });
     const data = await res.json().catch(() => ({ ok: false }));
     setPending(null);
     setConfirmCancel(false);
@@ -76,9 +91,36 @@ export function ShipmentBookingCard({
               Packed and ready? Ekart will collect it from your pickup address. You&apos;ll get the tracking number
               and the label to stick on the box, and the order tracks itself from here.
             </p>
+            {ewayBill?.required && (
+              <div className="mt-3 rounded-md bg-warning-50 p-3">
+                <label htmlFor="ewbn" className="block text-[12px] font-bold text-warning-700">
+                  E-way bill number
+                </label>
+                <p className="mt-0.5 text-[12px] text-ink-700 leading-snug">
+                  This parcel is worth {rupees(ewayBill.goodsValue)}, so it needs an e-way bill. Create one at
+                  ewaybillgst.gov.in
+                  {ewayBill.invoiceNo ? (
+                    <>
+                      {" "}against invoice <span className="font-mono font-semibold">{ewayBill.invoiceNo}</span>
+                    </>
+                  ) : null}
+                  , then enter its 12-digit number.
+                </p>
+                <input
+                  id="ewbn"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={ewbn}
+                  onChange={e => setEwbn(e.target.value)}
+                  placeholder="12 digits"
+                  className="mt-2 h-10 w-full rounded-md border border-ink-200 bg-white px-3 font-mono text-sm"
+                  style={tnum}
+                />
+              </div>
+            )}
             <button
               type="button"
-              disabled={suspended || pending !== null}
+              disabled={suspended || pending !== null || ewbMissing}
               onClick={() => call("POST")}
               className="mt-3 h-11 w-full px-4 inline-flex items-center justify-center gap-1.5 rounded-md bg-orange-500 text-white text-sm font-bold shadow-orange disabled:opacity-50 disabled:cursor-not-allowed hover:bg-orange-600"
             >

@@ -7,6 +7,8 @@
  */
 
 import { normalizeIndianPhone } from "./phone";
+import { supplierStateCode } from "./gst-invoice";
+import { stateCodeFromName } from "./gst-state-codes";
 
 /**
  * Split a whole-rupee amount across parts in proportion to their weights, so
@@ -91,6 +93,14 @@ export type ShipmentSource = {
   placedAt: string;
   paymentMode: "COD" | "Prepaid";
   /**
+   * The seller's own invoice for this parcel (migration 106) — the number an
+   * e-way bill is made out against. Without it the order number and date are
+   * sent, as before.
+   */
+  invoice?: { number: string; date: string } | null;
+  /** E-way bill number, for a parcel worth over ₹50,000 (rule 138). */
+  ewbn?: string | null;
+  /**
    * `goods_tax`: the GST inside the goods, each line at its own rate (migration
    * 103). Without it the platform 18% is assumed, as before.
    */
@@ -134,8 +144,15 @@ export function buildEkartShipment(src: ShipmentSource) {
   const goods = Math.max(0, src.money.items_total - src.money.discount);
   const total = goods + src.money.delivery_fee;
   const tax = r2(src.money.goods_tax ?? (goods * GST_RATE) / (1 + GST_RATE));
+  // By GST state code (the GSTIN's own state first), so "WESTBENGAL" on an old
+  // address is still West Bengal. Names that match no state fall back to
+  // comparing the text, as before.
+  const sellerCode = supplierStateCode(src.seller.gstin, src.seller.state);
+  const buyerCode = stateCodeFromName(src.buyer.state);
   const sameState =
-    !!src.seller.state && src.seller.state.trim().toLowerCase() === src.buyer.state.trim().toLowerCase();
+    sellerCode && buyerCode
+      ? sellerCode === buyerCode
+      : !!src.seller.state && src.seller.state.trim().toLowerCase() === src.buyer.state.trim().toLowerCase();
   const taxable = r2(total - tax);
   const units = src.items.reduce((s, i) => s + i.qty, 0);
   const desc = src.items.map(i => (i.qty > 1 ? `${i.name} x${i.qty}` : i.name)).join(", ");
@@ -150,8 +167,9 @@ export function buildEkartShipment(src: ShipmentSource) {
     consignee_gst_amount: sameState ? r2(tax / 2) : 0,
     integrated_gst_amount: sameState ? 0 : tax,
     order_number: src.orderNumber,
-    invoice_number: src.orderNumber,
-    invoice_date: istDate(src.placedAt),
+    invoice_number: src.invoice?.number ?? src.orderNumber,
+    invoice_date: src.invoice?.date ?? istDate(src.placedAt),
+    ...(src.ewbn ? { ewbn: src.ewbn } : {}),
     consignee_name: src.buyer.name,
     consignee_alternate_phone: src.buyer.alternate_phone,
     products_desc: desc.slice(0, 250),

@@ -5,6 +5,8 @@ import { isValidPincode } from "@/lib/pincode";
 import { buildPickupAddress } from "@/lib/shipment-booking";
 import { checkPickupServiceability } from "@/lib/serviceability";
 import { resolveAddressState } from "@/lib/address-state";
+import { pickupStateConflict } from "@/lib/gst-invoice";
+import { getSellerSupplyScopes } from "@/features/seller/supply-scope";
 
 /**
  * A seller's pickup location, on our side and on Ekart's.
@@ -154,11 +156,24 @@ export async function updateSellerPickup(sellerId: string, draft: PickupDraft): 
     return { ok: false, reason: "invalid", field: "pincode", message: "Enter a valid 6-digit pincode" };
   }
   // The state is the pincode's, never what was typed: supply-scope.ts decides
-  // a no-GSTIN seller's own state from it, and free text gave "Wb" and
-  // district names (lib/address-state.ts).
+  // a no-GSTIN seller's own state from it, and with it CGST+SGST vs IGST on
+  // every invoice; free text gave "Wb" and district names (lib/address-state.ts).
   const resolved = await resolveAddressState(pincode, draft.state);
   if (!resolved.ok) return { ok: false, reason: "invalid", field: "state", message: resolved.error };
   const state = resolved.state;
+  // A GSTIN is per state. Sending goods from another state needs a GST
+  // registration there too, so a pickup outside the GSTIN's state is refused.
+  const conflict = pickupStateConflict((await getSellerSupplyScopes([sellerId])).get(sellerId)?.gstin, state);
+  if (conflict) {
+    return {
+      ok: false,
+      reason: "invalid",
+      field: "state",
+      message:
+        `Your GSTIN is registered in ${conflict.gstinState}, so goods can only be sent from ${conflict.gstinState}. ` +
+        `A pickup address in ${conflict.pickupState} needs a separate GST registration in ${conflict.pickupState}.`
+    };
+  }
   if (linkName.length > 36) {
     return { ok: false, reason: "invalid", field: "pickup_alias", message: "Ekart pickup aliases are at most 36 characters" };
   }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireSeller } from "@/features/seller/auth";
 import { bookSellerShipment, cancelSellerShipment, type BookingFailure } from "@/features/shipping/booking";
+import { normalizeEwayBillNo } from "@/lib/gst-invoice";
 
 // POST   /api/seller/orders/[id]/shipment  — book (or resume booking) this seller's consignment
 // DELETE /api/seller/orders/[id]/shipment  — cancel it, before the courier collects it
@@ -18,19 +19,32 @@ const STATUS: Partial<Record<BookingFailure | "not_cancellable", number>> = {
   no_pickup_address: 422,
   no_delivery_address: 422,
   no_seller_alternate_phone: 422,
+  eway_bill_required: 422,
   not_serviceable: 422,
   rejected: 422,
   not_configured: 503,
   unreachable: 502
 };
 
-export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireSeller();
   if (!auth.ok) return NextResponse.json({ ok: false }, { status: 403 });
   if (auth.suspended) return NextResponse.json({ ok: false, reason: "suspended" }, { status: 403 });
   const { id } = await params;
 
-  const result = await bookSellerShipment(id, auth.userId, auth.userId);
+  // Optional { ewbn }: the e-way bill for a parcel worth over ₹50,000 (106).
+  // Sent but malformed is refused here rather than quietly ignored.
+  const body = (await req.json().catch(() => ({}))) as { ewbn?: unknown };
+  const given = typeof body?.ewbn === "string" && body.ewbn.trim() !== "";
+  const ewayBillNo = given ? normalizeEwayBillNo(body.ewbn) : null;
+  if (given && !ewayBillNo) {
+    return NextResponse.json(
+      { ok: false, reason: "invalid_eway_bill", message: "An e-way bill number is 12 digits." },
+      { status: 400 }
+    );
+  }
+
+  const result = await bookSellerShipment(id, auth.userId, auth.userId, { ewayBillNo });
   if (result.ok) return NextResponse.json(result);
   return NextResponse.json(result, { status: STATUS[result.reason] ?? 400 });
 }

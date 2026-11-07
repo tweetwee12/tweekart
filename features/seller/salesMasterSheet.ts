@@ -1,6 +1,9 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
 import { resolveSalesDateRange, type SaleChannel, type SalesDateRangePreset } from "@/features/admin/server/salesMasterSheet";
+import { getLineHsn, getParcelDocuments, type ParcelDocument } from "@/features/orders/documents";
+import { parcelMoney } from "@/features/shipping/consignments";
+import type { ConsignmentMoney } from "@/lib/shipment-booking";
 
 export type { SaleChannel, SalesDateRangePreset };
 export { resolveSalesDateRange };
@@ -192,6 +195,7 @@ export type SellerInvoiceLine = {
 };
 
 export type SellerInvoiceOrder = {
+  order_id: string;
   order_no: string;
   sold_at: string;
   channel: SaleChannel;
@@ -200,8 +204,14 @@ export type SellerInvoiceOrder = {
   seller_gstin: string | null;
   items: SellerInvoiceLine[];
   subtotal: number;
+  /** This parcel's share of the order's coupon (B2C), as the customer's invoice applies it. */
+  discount: number;
   platform_charge: number;
   net_to_seller: number;
+  /** The seller's own invoice number for this parcel (migration 106); null until accepted, and for B2B. */
+  invoice_no: string | null;
+  invoice_date: string | null;
+  parcel_status: string | null;
 };
 
 export async function getSellerInvoiceOrder(
@@ -244,11 +254,18 @@ export async function getSellerInvoiceOrder(
   const addressSnapshot = (order.address_snapshot as Address | null) ?? null;
   const sold_at = channel === "b2c" ? (order.placed_at as string) : ((order.submitted_at as string | null) ?? (order.created_at as string));
 
+  // B2C: the HSN frozen on the line (106). B2B lines have no such column and
+  // keep reading the listing, as before.
   const productIds = rows.map(r => r.product_id).filter((x): x is string => !!x);
-  const { data: products } = productIds.length > 0
+  const { data: products } = channel === "b2b" && productIds.length > 0
     ? await sb.from("products").select("id, hsn_code").in("id", productIds)
     : { data: [] as Array<{ id: string; hsn_code: string | null }> };
   const hsnByProduct = new Map((products ?? []).map(p => [p.id, p.hsn_code]));
+  const [lineHsn, parcels, money] =
+    channel === "b2c"
+      ? await Promise.all([getLineHsn(rows), getParcelDocuments(orderId, sellerId), parcelMoney([orderId], sellerId)])
+      : [new Map<string, string | null>(), new Map<string, ParcelDocument>(), new Map<string, ConsignmentMoney>()];
+  const parcel = parcels.get(sellerId);
 
   // GSTIN comes from the live seller record first so an admin-verified change
   // (migration 061) appears on the next invoice; the approved application is
@@ -283,7 +300,7 @@ export async function getSellerInvoiceOrder(
     product_id: r.product_id,
     name: r.name,
     condition: r.condition,
-    hsn_code: r.product_id ? hsnByProduct.get(r.product_id) ?? null : null,
+    hsn_code: channel === "b2c" ? lineHsn.get(r.id) ?? null : r.product_id ? hsnByProduct.get(r.product_id) ?? null : null,
     qty: r.qty,
     unit_price: r.unit_price,
     line_total: r.line_total,
@@ -291,6 +308,7 @@ export async function getSellerInvoiceOrder(
   }));
 
   return {
+    order_id: orderId,
     order_no: orderNo,
     sold_at,
     channel,
@@ -299,7 +317,11 @@ export async function getSellerInvoiceOrder(
     seller_gstin: seller?.gst_number ?? app?.gst_number ?? null,
     items: items_out,
     subtotal: rows.reduce((s, r) => s + r.line_total, 0),
+    discount: money.get(orderId)?.discount ?? 0,
     platform_charge: rows.reduce((s, r) => s + (r.commission_amount ?? 0), 0),
-    net_to_seller: rows.reduce((s, r) => s + (r.net_to_seller ?? r.line_total), 0)
+    net_to_seller: rows.reduce((s, r) => s + (r.net_to_seller ?? r.line_total), 0),
+    invoice_no: parcel?.invoice_no ?? null,
+    invoice_date: parcel?.invoice_date ?? null,
+    parcel_status: parcel?.status ?? null
   };
 }

@@ -6,7 +6,16 @@ import { getAuthUserId } from "@/features/cart/server";
 import { requireAdmin } from "@/features/admin/auth";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getUserOrderDetail, getInvoiceSellerGroups } from "@/features/orders/server";
-import { gstByRate, lineGstPct } from "@/lib/pricing";
+import { listOrderCreditNotes } from "@/features/orders/documents";
+import {
+  DocumentNumberLine,
+  PlaceOfSupply,
+  SupplierLines,
+  TaxSummaryRows
+} from "@/features/orders/components/GstDocumentParts";
+import { documentDate, taxSummary } from "@/lib/gst-invoice";
+import { stateCodeFromName } from "@/lib/gst-state-codes";
+import { lineGstPct } from "@/lib/pricing";
 import { COMPANY } from "@/lib/company";
 import { istDate, rupees, variantSummary } from "@/lib/format";
 import { PrintButton } from "./PrintButton";
@@ -44,16 +53,16 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
   // Prices are GST-inclusive: the GST shown is the component already contained
   // in the goods, at each line's own rate (frozen when ordered, migration 103;
   // lines from before it read as 18%), after the coupon apportioned by value.
-  // Only the GST-charging sellers' lines carry any. One row per rate.
+  // Each seller's part is its own invoice (migration 106), so each gets its own
+  // summary — CGST + SGST when the seller is in the delivery state, IGST when
+  // not (the place of supply of goods that move is where they are delivered).
   const discountFactor = order.subtotal > 0 ? Math.max(0, order.subtotal - order.discount) / order.subtotal : 1;
-  const gstRows = gstByRate(sellerGroups.filter(g => g.chargesGst).flatMap(g => g.lines), discountFactor);
-  const gstIncluded = gstRows.reduce((s, r) => s + r.gst, 0);
-  // Every seller charging GST: the taxable value is the whole order net of GST,
-  // as it always was. Mixed: the tax-invoice items' own taxable value.
-  const taxableValue = allChargeGst ? order.total - gstIncluded : gstRows.reduce((s, r) => s + r.taxable, 0);
+  const posCode = stateCodeFromName(order.address_snapshot.state);
+  const summaries = sellerGroups.map(g => (g.chargesGst ? taxSummary(g.lines, discountFactor, g.stateCode, posCode) : null));
   const placed = order.placed_at ?? order.created_at;
-  // India's calendar day, which is also the GST month GSTR-8 files it under.
-  const invoiceDate = placed ? istDate(placed) : "—";
+  // India's calendar day. Each seller's invoice carries its own date below.
+  const orderDate = placed ? istDate(placed) : "—";
+  const creditNotes = await listOrderCreditNotes(order.id);
 
   return (
     <main className="bg-[var(--bg-page)] min-h-screen">
@@ -87,8 +96,10 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
             </div>
             <div className="text-right">
               <div className="text-[11px] font-extrabold uppercase tracking-wider text-ink-600">{docTitle}</div>
-              <div className="font-mono text-sm mt-1">{order.order_no}</div>
-              <div className="text-[12px] text-ink-500 mt-0.5">{invoiceDate}</div>
+              {/* Each seller's own number is in their section below; this is the order's. */}
+              <div className="text-[12px] text-ink-500 mt-1">Order</div>
+              <div className="font-mono text-sm">{order.order_no}</div>
+              <div className="text-[12px] text-ink-500 mt-0.5">{orderDate}</div>
             </div>
           </div>
 
@@ -104,6 +115,9 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
                   {order.address_snapshot.city}, {order.address_snapshot.state} {order.address_snapshot.pincode}
                   <br />
                   {order.address_snapshot.phone}
+                </div>
+                <div className="mt-1 text-[12px]">
+                  <PlaceOfSupply stateCode={posCode} stateName={order.address_snapshot.state} />
                 </div>
               </div>
             </div>
@@ -130,26 +144,29 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
                 {/* GST belongs to the seller — each group carries its own GSTIN,
                     or says why it is a bill of supply (migration 102). */}
                 <tr className="bg-[var(--bg-page)]">
-                  <td colSpan={4} className="py-2 px-2 text-[12px]">
-                    <span className="font-bold text-ink-700">Sold by {g.sellerName}</span>
-                    {g.gstin ? (
-                      <span className="text-ink-500"> · GSTIN {g.gstin}</span>
-                    ) : (
-                      <span className="text-ink-500">
-                        {" "}· Not registered under GST{g.enrolmentId ? ` · Enrolment no. ${g.enrolmentId}` : ""}
-                      </span>
-                    )}
-                    {/* Only in a mixed order: when nobody charges GST the title
-                        already says "Bill of supply". */}
-                    {!g.chargesGst && !allChargeGst && !noneChargeGst && (
-                      <span className="ml-1 text-[11px] font-bold px-1.5 py-0.5 rounded-pill bg-ink-100 text-ink-700">BILL OF SUPPLY</span>
-                    )}
-                    {g.composition && (
-                      // The declaration rule 5(1)(g) of the CGST Rules requires
-                      // on a composition taxpayer's bill of supply.
-                      <div className="text-ink-500 mt-0.5">
-                        Composition taxable person, not eligible to collect tax on supplies.
-                      </div>
+                  <td colSpan={4} className="py-2 px-2 text-[12px] leading-snug">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-ink-500">Sold by</span>
+                      {/* Only in a mixed order: when nobody charges GST the title
+                          already says "Bill of supply". */}
+                      {!g.chargesGst && !allChargeGst && !noneChargeGst && (
+                        <span className="text-[11px] font-bold px-1.5 py-0.5 rounded-pill bg-ink-100 text-ink-700">BILL OF SUPPLY</span>
+                      )}
+                    </div>
+                    <SupplierLines
+                      name={g.sellerName}
+                      address={g.address}
+                      gstin={g.gstin}
+                      enrolmentId={g.enrolmentId}
+                      composition={g.composition}
+                    />
+                    {g.sellerId && (
+                      <DocumentNumberLine
+                        chargesGst={g.chargesGst}
+                        number={g.invoiceNo}
+                        date={g.invoiceDate}
+                        cancelled={g.parcelStatus === "cancelled"}
+                      />
                     )}
                   </td>
                 </tr>
@@ -209,19 +226,44 @@ export default async function CustomerInvoicePage({ params }: { params: Promise<
           </div>
 
           {/* GST is included in the prices above (tax-inclusive pricing), for
-              the sellers who may charge it. */}
-          {!noneChargeGst && (
-            <dl className="ml-auto w-72 mt-3 pt-3 border-t border-ink-100 space-y-1 text-[12px] text-ink-500">
-              <Row label={allChargeGst ? "Taxable value" : "Taxable value (tax-invoice items)"} value={rupees(taxableValue)} small />
-              {gstRows.map(r => (
-                <Row
-                  key={r.rate}
-                  label={r.rate === 0 ? "GST 0% (nil-rated items)" : `GST ${r.rate}% included`}
-                  value={rupees(r.gst)}
-                  small
-                />
-              ))}
-            </dl>
+              the sellers who may charge it — one summary per seller's invoice,
+              goods only, after their share of the coupon. */}
+          {sellerGroups.map((g, gi) => {
+            const s = summaries[gi];
+            if (!s) return null;
+            return (
+              <div key={gi} className="ml-auto w-72 mt-3 pt-3 border-t border-ink-100">
+                {sellerGroups.length > 1 && (
+                  <div className="text-[11px] font-bold text-ink-600 mb-1">
+                    {g.sellerName}
+                    {g.invoiceNo ? ` · ${g.invoiceNo}` : ""}
+                  </div>
+                )}
+                <TaxSummaryRows summary={s} />
+              </div>
+            );
+          })}
+
+          {creditNotes.length > 0 && (
+            <div className="mt-6 text-[12px] print:hidden">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-ink-600">Credit notes</div>
+              <ul className="mt-1 space-y-0.5">
+                {creditNotes.map(cn => (
+                  <li key={cn.id}>
+                    <Link
+                      href={`/orders/${order.id}/credit-notes/${cn.id}`}
+                      className="font-mono font-semibold text-ink-700 underline underline-offset-2 hover:text-orange-600"
+                      prefetch={false}
+                    >
+                      {cn.credit_note_no}
+                    </Link>
+                    <span className="text-ink-500">
+                      {" "}· {documentDate(cn.credit_note_date)} · {rupees(cn.amount)} for returned items
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
 
           <p className="text-[11px] text-ink-500 mt-8 print:mt-12">

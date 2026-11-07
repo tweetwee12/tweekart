@@ -9,6 +9,9 @@ import { ensureEkartPickup } from "./pickup";
 import { getConsignment, parcelMoney, type Consignment } from "./consignments";
 import { recordAppEvent } from "./tracking";
 import { getLineGstRates, parcelGst } from "@/features/orders/gst-rates";
+import { getParcelDocuments } from "@/features/orders/documents";
+import { EWAY_BILL_THRESHOLD, ewayBillRequired } from "@/lib/gst-invoice";
+import { rupees } from "@/lib/format";
 
 /**
  * Booking one seller's parcel with Ekart, from that seller's own pickup
@@ -80,7 +83,8 @@ export type BookingFailure =
   | "not_serviceable"
   | "rejected"
   | "unreachable"
-  | "not_found";
+  | "not_found"
+  | "eway_bill_required";
 
 export type BookingResult =
   | { ok: true; shipment: OrderShipment }
@@ -147,8 +151,13 @@ export async function getShipment(id: string): Promise<OrderShipment | null> {
  * an admin wondering why a parcel has not moved. "Already in progress" is not
  * a failure and is not logged.
  */
-export async function bookSellerShipment(orderId: string, sellerId: string, actorId: string): Promise<BookingResult> {
-  const result = await attemptBooking(orderId, sellerId, actorId);
+export async function bookSellerShipment(
+  orderId: string,
+  sellerId: string,
+  actorId: string,
+  opts: { ewayBillNo?: string | null } = {}
+): Promise<BookingResult> {
+  const result = await attemptBooking(orderId, sellerId, actorId, opts.ewayBillNo ?? null);
   if (!result.ok && !result.recorded && result.reason !== "in_progress" && result.reason !== "not_your_order") {
     // Best effort: a failed log write must never change what the seller is told.
     await supabaseAdmin()
@@ -175,7 +184,12 @@ export async function listBookingFailures(
   return (data as Array<{ seller_id: string; reason: string; message: string; created_at: string }>) ?? [];
 }
 
-async function attemptBooking(orderId: string, sellerId: string, actorId: string): Promise<BookingResult> {
+async function attemptBooking(
+  orderId: string,
+  sellerId: string,
+  actorId: string,
+  ewayBillNo: string | null
+): Promise<BookingResult> {
   if (!isEkartConfigured()) return fail("not_configured", "Courier booking is not set up yet. Contact support.");
   const sb = supabaseAdmin();
 
@@ -201,6 +215,28 @@ async function attemptBooking(orderId: string, sellerId: string, actorId: string
 
   const ctx = await loadParcel(orderId, sellerId);
   if (!ctx.ok) return ctx;
+
+  // The parcel's own invoice (migration 106), and an e-way bill when its goods
+  // are worth over ₹50,000 (rule 138) — made out by the seller against that
+  // invoice number, so it is asked for here, before anything is booked.
+  const doc = (await getParcelDocuments(orderId, sellerId)).get(sellerId);
+  const goodsValue = Math.max(0, ctx.money.items_total - ctx.money.discount);
+  const ewbn = ewayBillNo ?? doc?.eway_bill_no ?? null;
+  if (ewayBillRequired(goodsValue) && !ewbn) {
+    return fail(
+      "eway_bill_required",
+      `This parcel is worth ${rupees(goodsValue)}. Goods over ${rupees(EWAY_BILL_THRESHOLD)} need an e-way bill: ` +
+        `create one at ewaybillgst.gov.in${doc?.invoice_no ? ` against invoice ${doc.invoice_no}` : ""}, then enter its 12-digit number.`
+    );
+  }
+  if (ewayBillNo && ewayBillNo !== doc?.eway_bill_no) {
+    const { error: ewbErr } = await sb
+      .from("order_consignments")
+      .update({ eway_bill_no: ewayBillNo })
+      .eq("order_id", orderId)
+      .eq("seller_id", sellerId);
+    if (ewbErr) return fail("unreachable", `Could not save the e-way bill number: ${ewbErr.message}`);
+  }
 
   // Rate first: it proves Ekart serves the route before anything is created,
   // and records what the booking was expected to cost.
@@ -273,6 +309,8 @@ async function attemptBooking(orderId: string, sellerId: string, actorId: string
     buildEkartShipment({
       orderNumber,
       placedAt: ctx.placedAt,
+      invoice: doc?.invoice_no && doc.invoice_date ? { number: doc.invoice_no, date: doc.invoice_date } : null,
+      ewbn,
       paymentMode: ctx.paymentMode,
       money: ctx.money,
       seller: { ...ctx.seller, alias: pickup.alias },

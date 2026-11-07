@@ -1,0 +1,123 @@
+import { expect, test } from "@playwright/test";
+import { buildGstStatement, monthRange, statementCsv, type StatementInput } from "@/lib/gst-statement";
+
+// The seller's monthly GST statement (migration 106): what they need for
+// GSTR-1 (sales through Tweekart, by place of supply and rate, HSN summary,
+// documents issued) and to check the TCS Tweekart reports. Pure — no database.
+
+const base: StatementInput = {
+  supplierState: "19",
+  chargesGst: true,
+  invoices: [
+    {
+      invoice_no: "TK002/2627/1",
+      invoice_date: "2026-10-03",
+      order_no: "TK-1111-1111",
+      cancelled: false,
+      pos_code: "19",
+      discount_factor: 1,
+      lines: [{ name: "Kurti", hsn: "6204", qty: 2, line_total: 1050, gst_rate_pct: 5 }]
+    },
+    {
+      invoice_no: "TK002/2627/2",
+      invoice_date: "2026-10-09",
+      order_no: "TK-2222-2222",
+      cancelled: false,
+      pos_code: "18",
+      discount_factor: 0.9,
+      lines: [{ name: "Speaker", hsn: "8518", qty: 1, line_total: 1180, gst_rate_pct: 18 }]
+    },
+    {
+      invoice_no: "TK002/2627/3",
+      invoice_date: "2026-10-20",
+      order_no: "TK-3333-3333",
+      cancelled: true,
+      pos_code: "19",
+      discount_factor: 1,
+      lines: [{ name: "Kurti", hsn: "6204", qty: 1, line_total: 525, gst_rate_pct: 5 }]
+    }
+  ],
+  creditNotes: [
+    {
+      credit_note_no: "TK002/CN2627/1",
+      credit_note_date: "2026-10-25",
+      invoice_no: "TK002/2627/1",
+      pos_code: "19",
+      lines: [{ name: "Kurti", hsn: "6204", qty: 1, amount: 525, gst_rate_pct: 5 }]
+    }
+  ]
+};
+
+test("each invoice is split under the heads it was charged", () => {
+  const s = buildGstStatement(base);
+  const [a, b] = s.invoices;
+  expect(a).toMatchObject({ invoice_no: "TK002/2627/1", taxable: 1000, cgst: 25, sgst: 25, igst: 0, value: 1050 });
+  // ₹1,180 less 10% = ₹1,062, to Assam: IGST 162.
+  expect(b).toMatchObject({ taxable: 900, igst: 162, cgst: 0, value: 1062 });
+});
+
+test("a cancelled invoice is listed but adds nothing", () => {
+  const s = buildGstStatement(base);
+  expect(s.invoices[2].cancelled).toBe(true);
+  expect(s.totals.taxable).toBe(1900);
+  expect(s.byPlaceAndRate.map(r => [r.pos_code, r.rate, r.taxable])).toEqual([
+    ["18", 18, 900],
+    ["19", 5, 1000]
+  ]);
+});
+
+test("credit notes come off by place and rate, and the net is shown", () => {
+  const s = buildGstStatement(base);
+  expect(s.creditByPlaceAndRate).toEqual([{ pos_code: "19", rate: 5, taxable: 500, cgst: 12.5, sgst: 12.5, igst: 0 }]);
+  expect(s.net).toMatchObject({ taxable: 1400, cgst: 12.5, sgst: 12.5, igst: 162 });
+});
+
+test("HSN summary per code and rate, cancelled left out", () => {
+  const s = buildGstStatement(base);
+  expect(s.hsn).toEqual([
+    { hsn: "6204", rate: 5, qty: 2, taxable: 1000, cgst: 25, sgst: 25, igst: 0 },
+    { hsn: "8518", rate: 18, qty: 1, taxable: 900, cgst: 0, sgst: 0, igst: 162 }
+  ]);
+});
+
+test("documents issued: first and last number, how many, how many cancelled", () => {
+  const s = buildGstStatement(base);
+  expect(s.documents.invoices).toEqual({ from: "TK002/2627/1", to: "TK002/2627/3", total: 3, cancelled: 1 });
+  expect(s.documents.creditNotes).toEqual({ from: "TK002/CN2627/1", to: "TK002/CN2627/1", total: 1, cancelled: 0 });
+});
+
+test("numbers sort by their running number, not as text", () => {
+  const ten = Array.from({ length: 10 }, (_, i) => ({
+    ...base.invoices[0],
+    invoice_no: `TK002/2627/${i + 1}`
+  })).reverse();
+  const s = buildGstStatement({ ...base, invoices: ten, creditNotes: [] });
+  expect(s.documents.invoices).toMatchObject({ from: "TK002/2627/1", to: "TK002/2627/10" });
+  expect(s.invoices[0].invoice_no).toBe("TK002/2627/1");
+});
+
+test("a seller who may not charge GST: values, no tax", () => {
+  const s = buildGstStatement({ ...base, chargesGst: false });
+  expect(s.invoices[0]).toMatchObject({ taxable: 1050, cgst: 0, sgst: 0, igst: 0, value: 1050 });
+  expect(s.totals).toMatchObject({ taxable: 2112, cgst: 0, igst: 0 });
+});
+
+test("the CSV has one row per invoice line, quoted where it must be", () => {
+  const csv = statementCsv(buildGstStatement(base));
+  // lib/csv puts a BOM first so Excel reads ₹ and names right.
+  expect(csv.charCodeAt(0)).toBe(0xfeff);
+  const rows = csv.slice(1).split("\r\n");
+  expect(rows[0]).toBe(
+    "Document,Number,Date,Order,Status,Place of supply,HSN,Item,Qty,GST rate %,Taxable value,CGST,SGST,IGST,Value"
+  );
+  expect(rows).toHaveLength(1 + 3 + 1);
+  expect(rows[1]).toBe("Invoice,TK002/2627/1,2026-10-03,TK-1111-1111,Issued,19-West Bengal,6204,Kurti,2,5,1000,25,25,0,1050");
+  expect(rows[4].startsWith("Credit note,TK002/CN2627/1,2026-10-25")).toBe(true);
+});
+
+test("a month is its India-time calendar days", () => {
+  expect(monthRange("2026-10")).toEqual({ from: "2026-10-01", to: "2026-10-31", label: "October 2026" });
+  expect(monthRange("2027-02")).toMatchObject({ to: "2027-02-28" });
+  expect(monthRange("2026-13")).toBeNull();
+  expect(monthRange("nonsense")).toBeNull();
+});

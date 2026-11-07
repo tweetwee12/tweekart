@@ -4,9 +4,16 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { requireSeller } from "@/features/seller/auth";
 import { getSellerInvoiceOrder } from "@/features/seller/salesMasterSheet";
-import { getSellerSupplyScopes } from "@/features/seller/supply-scope";
-import { getSellerGstStatus } from "@/features/seller/gst";
-import { gstByRate, lineGstPct } from "@/lib/pricing";
+import { getSellerIdentities, listOrderCreditNotes } from "@/features/orders/documents";
+import {
+  DocumentNumberLine,
+  PlaceOfSupply,
+  SupplierLines,
+  TaxSummaryRows
+} from "@/features/orders/components/GstDocumentParts";
+import { documentDate, taxSummary } from "@/lib/gst-invoice";
+import { stateCodeFromName } from "@/lib/gst-state-codes";
+import { lineGstPct } from "@/lib/pricing";
 import { COMPANY } from "@/lib/company";
 import { rupees } from "@/lib/format";
 import { PrintButton } from "./PrintButton";
@@ -15,6 +22,14 @@ export const dynamic = "force-dynamic";
 // Personal/financial document — never index.
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
+const tnum = { fontVariantNumeric: "tabular-nums" as const };
+
+/**
+ * The seller's copy of their invoice for one order: the same document the
+ * customer's invoice shows for this seller's part (number, supplier, place of
+ * supply, GST heads — migration 106), plus what Tweekart keeps and pays out,
+ * which is the seller's business only.
+ */
 export default async function SellerInvoicePage({
   params,
   searchParams
@@ -32,25 +47,36 @@ export default async function SellerInvoicePage({
   const order = await getSellerInvoiceOrder(auth.userId, id, channel);
   if (!order) notFound();
 
+  const [identities, creditNotes] = await Promise.all([
+    getSellerIdentities([auth.userId]),
+    channel === "b2c" ? listOrderCreditNotes(order.order_id, auth.userId) : Promise.resolve([])
+  ]);
+  const me = identities.get(auth.userId);
+  const gstin = me?.gstin ?? order.seller_gstin ?? null;
+  const composition = !!me?.composition;
   // A seller with no GSTIN, or a composition one, may not charge GST: their
   // sale is a BILL OF SUPPLY with no GST on it (migration 102). B2B is
   // untouched — there Tweekart is the supplier of record.
-  const [scope, gstStatus] = await Promise.all([
-    getSellerSupplyScopes([auth.userId]).then(m => m.get(auth.userId)),
-    getSellerGstStatus(auth.userId)
-  ]);
-  const gstin = scope?.gstin ?? order.seller_gstin ?? null;
-  const composition = !!scope?.composition;
-  const chargesGst = order.channel === "b2b" || (!!gstin && !composition);
+  const isB2B = order.channel === "b2b";
+  const chargesGst = isB2B || (!!gstin && !composition);
 
   // Prices are GST-inclusive — the GST shown is the component already
-  // contained in the subtotal, at each line's own rate (migration 103), same
-  // convention as the customer invoice. One row per rate.
-  const gstRows = chargesGst ? gstByRate(order.items) : [];
-  const tax = gstRows.reduce((s, r) => s + r.gst, 0);
-  const taxableValue = order.subtotal - tax;
-  const invoiceDate = new Date(order.sold_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  // contained in the goods, at each line's own rate (migration 103), after this
+  // parcel's share of the coupon, exactly as the customer's invoice shows it.
   const a = order.shipping_address;
+  const posCode = stateCodeFromName(a?.state ?? null);
+  const discountFactor = order.subtotal > 0 ? Math.max(0, order.subtotal - order.discount) / order.subtotal : 1;
+  // B2B: Tweekart supplies, so no seller state decides the heads — one figure.
+  const summary = chargesGst
+    ? taxSummary(order.items, discountFactor, isB2B ? null : me?.state_code ?? null, posCode)
+    : null;
+  const invoiceValue = order.subtotal - order.discount;
+  const soldOn = new Date(order.sold_at).toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Kolkata"
+  });
 
   return (
     <main className="bg-[var(--bg-page)] min-h-screen">
@@ -79,8 +105,19 @@ export default async function SellerInvoicePage({
               <div className="text-[11px] font-extrabold uppercase tracking-wider text-ink-600">
                 {chargesGst ? "Tax invoice" : "Bill of supply"}
               </div>
-              <div className="font-mono text-sm mt-1">{order.order_no}</div>
-              <div className="text-[12px] text-ink-500 mt-0.5">{invoiceDate}</div>
+              {order.invoice_no ? (
+                <>
+                  <div className="font-mono text-sm mt-1">{order.invoice_no}</div>
+                  <div className="text-[12px] text-ink-500 mt-0.5">
+                    {order.invoice_date ? documentDate(order.invoice_date) : soldOn}
+                  </div>
+                </>
+              ) : (
+                <div className="text-[12px] text-ink-500 mt-1">{soldOn}</div>
+              )}
+              <div className="text-[12px] text-ink-500 mt-0.5">
+                Order <span className="font-mono">{order.order_no}</span>
+              </div>
               <div className="text-[11px] font-bold uppercase tracking-wider text-ink-500 mt-1">{order.channel.toUpperCase()}</div>
             </div>
           </div>
@@ -98,22 +135,30 @@ export default async function SellerInvoicePage({
                     {a.city}, {a.state} {a.pincode}
                   </div>
                 )}
+                <div className="mt-1 text-[12px]">
+                  <PlaceOfSupply stateCode={posCode} stateName={a?.state} />
+                </div>
               </div>
             </div>
             <div className="text-right">
               <div className="text-[11px] font-bold uppercase tracking-wider text-ink-600">Sold by</div>
-              <div className="mt-1 text-ink-700">
-                {gstin
-                  ? `GSTIN ${gstin}`
-                  : `Not registered under GST${gstStatus.enrolment_id ? ` · Enrolment no. ${gstStatus.enrolment_id}` : ""}`}
+              <div className="mt-1 text-[13px] leading-snug">
+                <SupplierLines
+                  name={me?.name ?? "Seller"}
+                  address={me?.address ?? null}
+                  gstin={gstin}
+                  enrolmentId={me?.enrolment_id ?? null}
+                  composition={composition && !isB2B}
+                />
+                {!isB2B && (
+                  <DocumentNumberLine
+                    chargesGst={chargesGst}
+                    number={order.invoice_no}
+                    date={order.invoice_date}
+                    cancelled={order.parcel_status === "cancelled"}
+                  />
+                )}
               </div>
-              {composition && order.channel !== "b2b" && (
-                // Rule 5(1)(g) of the CGST Rules: required on a composition
-                // taxpayer's bill of supply.
-                <div className="text-[12px] text-ink-500 mt-0.5">
-                  Composition taxable person, not eligible to collect tax on supplies.
-                </div>
-              )}
             </div>
           </div>
 
@@ -140,41 +185,58 @@ export default async function SellerInvoicePage({
                       </div>
                     )}
                   </td>
-                  <td className="py-2.5 px-3 text-right" style={{ fontVariantNumeric: "tabular-nums" }}>{it.qty}</td>
-                  <td className="py-2.5 px-3 text-right" style={{ fontVariantNumeric: "tabular-nums" }}>{rupees(it.unit_price)}</td>
-                  <td className="py-2.5 pl-3 text-right font-bold" style={{ fontVariantNumeric: "tabular-nums" }}>{rupees(it.line_total)}</td>
+                  <td className="py-2.5 px-3 text-right" style={tnum}>{it.qty}</td>
+                  <td className="py-2.5 px-3 text-right" style={tnum}>{rupees(it.unit_price)}</td>
+                  <td className="py-2.5 pl-3 text-right font-bold" style={tnum}>{rupees(it.line_total)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
 
-          <div className="ml-auto w-72 border-t border-ink-200 mt-2 pt-2 flex justify-between text-base">
-            <span className="font-bold">Subtotal</span>
-            <span className="font-display font-extrabold" style={{ fontVariantNumeric: "tabular-nums" }}>{rupees(order.subtotal)}</span>
-          </div>
-          <dl className="ml-auto w-72 mt-1 space-y-1 text-[13px]">
-            <Row label="Platform charge" value={`− ${rupees(order.platform_charge)}`} />
+          <dl className="mt-4 ml-auto w-72 space-y-1 text-sm">
+            <Row label="Subtotal" value={rupees(order.subtotal)} />
+            {order.discount > 0 && <Row label="Coupon discount" value={`− ${rupees(order.discount)}`} />}
           </dl>
           <div className="ml-auto w-72 border-t border-ink-200 mt-2 pt-2 flex justify-between text-base">
-            <span className="font-bold">Net to you</span>
-            <span className="font-display font-extrabold text-success-600" style={{ fontVariantNumeric: "tabular-nums" }}>
-              {rupees(order.net_to_seller)}
-            </span>
+            <span className="font-bold">Invoice value</span>
+            <span className="font-display font-extrabold" style={tnum}>{rupees(invoiceValue)}</span>
           </div>
 
           {/* GST is included in the prices above (tax-inclusive pricing). */}
-          {chargesGst && (
-            <dl className="ml-auto w-72 mt-3 pt-3 border-t border-ink-100 space-y-1 text-[12px] text-ink-500">
-              <Row label="Taxable value" value={rupees(taxableValue)} small />
-              {gstRows.map(r => (
-                <Row
-                  key={r.rate}
-                  label={r.rate === 0 ? "GST 0% (nil-rated items)" : `GST ${r.rate}% included`}
-                  value={rupees(r.gst)}
-                  small
-                />
-              ))}
+          {summary && (
+            <div className="ml-auto w-72 mt-3 pt-3 border-t border-ink-100">
+              <TaxSummaryRows summary={summary} />
+            </div>
+          )}
+
+          {/* Not part of the invoice: what this sale earns the seller. */}
+          <div className="mt-6 ml-auto w-72 rounded-md bg-[var(--bg-page)] p-3 print:hidden">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-ink-500 mb-1">Your earnings (not on the invoice)</div>
+            <dl className="space-y-1 text-[13px]">
+              <Row label="Platform charge" value={`− ${rupees(order.platform_charge)}`} />
+              <Row label="Net to you" value={rupees(order.net_to_seller)} />
             </dl>
+          </div>
+
+          {creditNotes.length > 0 && (
+            <div className="mt-6 text-[12px] print:hidden">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-ink-600">Credit notes</div>
+              <ul className="mt-1 space-y-0.5">
+                {creditNotes.map(cn => (
+                  <li key={cn.id}>
+                    <Link
+                      href={`/seller/sales/credit-notes/${cn.id}`}
+                      className="font-mono font-semibold text-ink-700 underline underline-offset-2 hover:text-orange-600"
+                    >
+                      {cn.credit_note_no}
+                    </Link>
+                    <span className="text-ink-500">
+                      {" "}· {documentDate(cn.credit_note_date)} · {rupees(cn.amount)} for returned items
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
 
           <p className="text-[11px] text-ink-500 mt-8 print:mt-12">
@@ -190,11 +252,11 @@ export default async function SellerInvoicePage({
   );
 }
 
-function Row({ label, value, small }: { label: string; value: string; small?: boolean }) {
+function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex justify-between">
-      <dt className={small ? "text-ink-500" : "text-ink-600"}>{label}</dt>
-      <dd className={small ? "" : "font-semibold"} style={{ fontVariantNumeric: "tabular-nums" }}>
+      <dt className="text-ink-600">{label}</dt>
+      <dd className="font-semibold" style={tnum}>
         {value}
       </dd>
     </div>

@@ -7,7 +7,8 @@ import { notifyRefund } from "@/features/notifications/order-push";
 import { isReturnPolicy } from "@/lib/return-policy";
 import { isReturnReasonCode, isSellerFault, RETURN_PHOTO_MAX, RETURN_REASON_LABEL, RETURN_REASONS, UPI_RE } from "@/lib/return-reasons";
 import { COMPANY } from "@/lib/company";
-import { getSellerSupplyScopes, type SellerSupplyScope } from "@/features/seller/supply-scope";
+import { getLineHsn, getParcelDocuments, getSellerIdentities } from "@/features/orders/documents";
+import { stateCodeFromGstin } from "@/lib/gst-state-codes";
 import { trackingUrl } from "@/lib/shipment-tracking";
 import { buildJourney, type ParcelJourney } from "@/lib/order-journey";
 import { effectiveStatus, listConsignments } from "@/features/shipping/consignments";
@@ -39,20 +40,6 @@ export async function getViewableProductSlugs(productIds: string[]): Promise<Rec
   return map;
 }
 
-// Best-effort HSN codes for a set of products, for the customer tax invoice.
-// Order items don't snapshot HSN, so we read the current product rows; a missing
-// product (deleted) just yields no code for that line.
-export async function getHsnForProducts(productIds: string[]): Promise<Record<string, string | null>> {
-  if (productIds.length === 0) return {};
-  const sb = await supabaseServer();
-  const { data } = await sb.from("products").select("id, hsn_code").in("id", productIds);
-  const map: Record<string, string | null> = {};
-  for (const r of (data ?? []) as { id: string; hsn_code: string | null }[]) {
-    map[r.id] = r.hsn_code;
-  }
-  return map;
-}
-
 export type InvoiceLine = {
   product_id: string | null;
   name: string;
@@ -78,7 +65,20 @@ export type InvoiceLine = {
 // shows each seller's GSTIN. Lines with no seller (e.g. platform-direct) fall
 // back to the COMPANY identity + optional platform GSTIN.
 export type InvoiceSellerGroup = {
+  sellerId: string | null;
   sellerName: string;
+  /** Rule 46(a): the supplier's address. */
+  address: string | null;
+  /** Two-digit GST state the seller supplies from — decides CGST+SGST vs IGST. */
+  stateCode: string | null;
+  /**
+   * This seller's own invoice / bill of supply number and date (migration
+   * 106), taken when they accept the parcel. Null until then.
+   */
+  invoiceNo: string | null;
+  invoiceDate: string | null;
+  /** The parcel's own status: a cancelled parcel's number is a cancelled invoice. */
+  parcelStatus: string | null;
   gstin: string | null;
   /**
    * May this seller charge GST on the sale? False for a seller with no GSTIN
@@ -114,42 +114,36 @@ export async function getInvoiceSellerGroups(orderId: string): Promise<InvoiceSe
   }
 
   const sellerIds = [...new Set(rows.map(r => r.seller_id).filter(Boolean))] as string[];
-  const productIds = [...new Set(rows.map(r => r.product_id).filter(Boolean))] as string[];
 
-  const nameById = new Map<string, string>();
-  const enrolmentById = new Map<string, string | null>();
-  // GSTIN and composition status: the live seller record first, else the
-  // approved application — the same rule as seller_gstin() and checkout. (This
-  // used to read any application, so an edited GSTIN never reached invoices.)
-  let scopes = new Map<string, SellerSupplyScope>();
-  if (sellerIds.length) {
-    const [{ data: sellers }, scopeMap, { data: enrol, error: enrolErr }] = await Promise.all([
-      sb.from("sellers").select("user_id, business_name").in("user_id", sellerIds),
-      getSellerSupplyScopes(sellerIds),
-      sb.from("sellers").select("user_id, gst_enrolment_id").in("user_id", sellerIds)
-    ]);
-    scopes = scopeMap;
-    for (const s of (sellers ?? []) as { user_id: string; business_name: string }[]) nameById.set(s.user_id, s.business_name);
-    // Separate read so a database without migration 102 still renders invoices.
-    if (!enrolErr) {
-      for (const e of (enrol ?? []) as { user_id: string; gst_enrolment_id: string | null }[]) enrolmentById.set(e.user_id, e.gst_enrolment_id);
-    }
-  }
-  const hsn = await getHsnForProducts(productIds);
+  // Name, address, GSTIN and composition status: the live seller record first,
+  // else the approved application — the same rule as seller_gstin() and
+  // checkout. The HSN is the one frozen on the line when it was ordered (106).
+  const [identities, parcels, hsn] = await Promise.all([
+    getSellerIdentities(sellerIds),
+    getParcelDocuments(orderId),
+    getLineHsn(rows)
+  ]);
 
   const groups = new Map<string, InvoiceSellerGroup>();
   for (const r of rows) {
     const key = r.seller_id ?? "__platform";
     if (!groups.has(key)) {
-      const scope = r.seller_id ? scopes.get(r.seller_id) : undefined;
-      const gstin = r.seller_id ? scope?.gstin ?? null : COMPANY.platformGstin;
-      const composition = !!scope?.composition;
+      const who = r.seller_id ? identities.get(r.seller_id) : undefined;
+      const parcel = r.seller_id ? parcels.get(r.seller_id) : undefined;
+      const gstin = r.seller_id ? who?.gstin ?? null : COMPANY.platformGstin;
+      const composition = !!who?.composition;
       groups.set(key, {
-        sellerName: r.seller_id ? nameById.get(r.seller_id) ?? r.brand ?? "Seller" : COMPANY.legalName,
+        sellerId: r.seller_id,
+        sellerName: r.seller_id ? who?.name ?? r.brand ?? "Seller" : COMPANY.legalName,
+        address: r.seller_id ? who?.address ?? null : null,
+        stateCode: r.seller_id ? who?.state_code ?? null : stateCodeFromGstin(COMPANY.platformGstin),
+        invoiceNo: parcel?.invoice_no ?? null,
+        invoiceDate: parcel?.invoice_date ?? null,
+        parcelStatus: parcel?.status ?? null,
         gstin,
         chargesGst: !!gstin && !composition,
         composition,
-        enrolmentId: r.seller_id && !gstin ? enrolmentById.get(r.seller_id) ?? null : null,
+        enrolmentId: r.seller_id && !gstin ? who?.enrolment_id ?? null : null,
         lines: []
       });
     }
@@ -161,7 +155,7 @@ export async function getInvoiceSellerGroups(orderId: string): Promise<InvoiceSe
       unit_price: r.unit_price,
       qty: r.qty,
       line_total: r.line_total,
-      hsn: r.product_id ? hsn[r.product_id] ?? null : null,
+      hsn: hsn.get(r.id) ?? null,
       gst_rate_pct: rateById.get(r.id) ?? null,
       variant_attributes: r.variant_attributes ?? null
     });

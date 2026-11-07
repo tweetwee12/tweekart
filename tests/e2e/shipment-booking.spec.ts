@@ -217,6 +217,25 @@ test.describe("buildEkartShipment", () => {
     expect(s.drop_location).toMatchObject({ address: "4 Lake Road, Flat 2B", phone: 9830012345, pin: 700029, country: "India" });
   });
 
+  test("the seller's own invoice number and date go to Ekart, when the parcel has one (migration 106)", () => {
+    const s = buildEkartShipment(src({ invoice: { number: "TK042/2627/7", date: "2026-11-06" } }));
+    expect(s.invoice_number).toBe("TK042/2627/7");
+    expect(s.invoice_date).toBe("2026-11-06");
+    expect(s.order_number).toBe("TK-2074-9851-TK042");
+  });
+
+  test("an e-way bill number goes as ewbn; none, no field", () => {
+    expect(buildEkartShipment(src({ ewbn: "412345678901" }))).toMatchObject({ ewbn: "412345678901" });
+    expect("ewbn" in buildEkartShipment(src())).toBe(false);
+  });
+
+  test("same state is decided by state code, so spelling does not split the tax wrongly", () => {
+    // GSTIN 19 = West Bengal; the buyer's state as real orders spelt it.
+    const s = buildEkartShipment(src({ buyer: { ...src().buyer, state: "WESTBENGAL" } }));
+    expect(s.integrated_gst_amount).toBe(0);
+    expect(s.seller_gst_amount).toBe(90);
+  });
+
   test("an unregistered seller is URP; invoice date is the IST day", () => {
     const s = buildEkartShipment(src({ seller: { ...src().seller, gstin: null } }));
     expect(s.seller_gst_tin).toBe("URP");

@@ -13,6 +13,9 @@ import { getLiveShipment } from "@/features/shipping/booking";
 import { getOrderTracking } from "@/features/shipping/tracking";
 import { TrackingTimeline } from "@/features/shipping/components/TrackingTimeline";
 import { isEkartConfigured } from "@/lib/ekart";
+import { getParcelDocuments } from "@/features/orders/documents";
+import { parcelMoney } from "@/features/shipping/consignments";
+import { documentDate, ewayBillRequired } from "@/lib/gst-invoice";
 import { rupees, variantSummary } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -33,7 +36,17 @@ export default async function SellerOrderDetailPage({ params }: { params: Promis
 
   const hasOpenReturn = order.return_status !== "none" && order.return_status !== "rejected";
   const courierManaged = isEkartConfigured();
-  const [shipping, booking] = await Promise.all([getOrderShippingQuote(id), getLiveShipment(id, auth.userId)]);
+  const [shipping, booking, docs, money] = await Promise.all([
+    getOrderShippingQuote(id),
+    getLiveShipment(id, auth.userId),
+    getParcelDocuments(order.order_id, auth.userId),
+    parcelMoney([order.order_id], auth.userId)
+  ]);
+  // This parcel's own invoice (migration 106), and whether moving it needs an
+  // e-way bill — goods over ₹50,000, after its share of any coupon.
+  const doc = docs.get(auth.userId);
+  const share = money.get(order.order_id);
+  const goodsValue = share ? Math.max(0, share.items_total - share.discount) : order.total_for_seller;
 
   return (
     <div className="space-y-5">
@@ -133,6 +146,24 @@ export default async function SellerOrderDetailPage({ params }: { params: Promis
                   <Printer size={16} strokeWidth={1.75} /> Shipping label
                 </Link>
               ))}
+            {/* The seller's own invoice for this parcel (migration 106). */}
+            <div className="mt-3 pt-3 border-t border-ink-100 text-[12px] text-ink-600">
+              {doc?.invoice_no ? (
+                <>
+                  Invoice <span className="font-mono font-semibold text-ink-800">{doc.invoice_no}</span>
+                  {doc.invoice_date ? ` · ${documentDate(doc.invoice_date)}` : ""}
+                  {" · "}
+                  <Link
+                    href={`/seller/sales/orders/${order.order_id}/invoice`}
+                    className="font-semibold underline underline-offset-2 hover:text-ink-900"
+                  >
+                    View
+                  </Link>
+                </>
+              ) : (
+                "Your invoice number is given when you accept the order."
+              )}
+            </div>
           </div>
           <ShipmentBookingCard
             orderId={order.order_id}
@@ -153,6 +184,12 @@ export default async function SellerOrderDetailPage({ params }: { params: Promis
             }
             configured={courierManaged}
             suspended={auth.suspended}
+            ewayBill={{
+              required: ewayBillRequired(goodsValue),
+              goodsValue,
+              invoiceNo: doc?.invoice_no ?? null,
+              number: doc?.eway_bill_no ?? null
+            }}
           />
           {tracking?.tracking_id && (
             <div className="bg-white border border-ink-200 rounded-xl p-5">
