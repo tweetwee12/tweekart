@@ -36,7 +36,9 @@ export type AuditEntity =
   // GST compliance (105): returns filed, challans paid, the TCS ledger export.
   | "gst_filing"
   | "gst_challan"
-  | "tcs_ledger";
+  | "tcs_ledger"
+  // A seller's TCS/GST mismatch complaint (108).
+  | "gst_dispute";
 
 export type AuditAction =
   | "push_send"
@@ -113,7 +115,9 @@ export type AuditAction =
   | "gst_period_lock"
   | "gst_period_unlock"
   | "gst_challan_add"
-  | "gst_challan_delete";
+  | "gst_challan_delete"
+  // Answering (resolving, rejecting or re-opening) a seller's GST dispute (108).
+  | "gst_dispute_answer";
 
 // Single entry point for every admin mutation's audit trail.
 // Every approve/reject/suspend/override route MUST call this in the same handler.

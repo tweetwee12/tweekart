@@ -22,6 +22,7 @@ import { getSellerGstRegister, summariseSellerRegister } from "./gstSellers";
 import { getProductTaxCheck } from "./gstProducts";
 import { getFinanceSettings, type FinanceSettings } from "@/features/finance/server";
 import { TCS_RATE_CURRENT } from "@/lib/tcs";
+import { countOpenDisputes } from "@/features/seller/gstDisputes";
 
 /**
  * The GST compliance dashboard: what is owed, what is due when, what has been
@@ -86,7 +87,7 @@ export async function getComplianceDashboard(now = new Date()): Promise<Complian
   const start = comparePeriods(addMonths(current, -MAX_MONTHS), GST_TRACKING_FROM) > 0 ? addMonths(current, -MAX_MONTHS) : GST_TRACKING_FROM;
   const periods = comparePeriods(current, GST_TRACKING_FROM) >= 0 ? periodsBetween(start, current) : [];
 
-  const [workings, filingsData, register, productCheck, readiness, settings] = await Promise.all([
+  const [workings, filingsData, register, productCheck, readiness, settings, openDisputes] = await Promise.all([
     Promise.all(periods.map(p => getGstr8Working(p.year, p.month))),
     listFilingsAndChallans(),
     getSellerGstRegister(now),
@@ -95,7 +96,8 @@ export async function getComplianceDashboard(now = new Date()): Promise<Complian
     getFinanceSettings().catch(err => {
       console.error("[gst-compliance] finance settings unreadable:", (err as Error).message);
       return null;
-    })
+    }),
+    countOpenDisputes()
   ]);
   const workingFor = new Map(periods.map((p, i) => [periodKey(p), workings[i]]));
   const sellers = summariseSellerRegister(register);
@@ -276,6 +278,15 @@ export async function getComplianceDashboard(now = new Date()): Promise<Complian
       title: `Finance → Rates says TCS is ${settings.tcs_pct}%, but parcels are stamped at ${TCS_RATE_CURRENT * 100}%`,
       detail: "The Finance rate only feeds the earnings estimates sellers see, so their estimates disagree with what is withheld. Set it back to the statutory rate.",
       href: "/admin/finance"
+    });
+  }
+
+  if (openDisputes) {
+    alerts.push({
+      level: "warning",
+      title: `${openDisputes} seller dispute${openDisputes === 1 ? "" : "s"} about TCS waiting for an answer`,
+      detail: "Sellers reported a mismatch between what Tweekart withheld or reported and their own records.",
+      href: "/admin/gst/reconciliation#disputes"
     });
   }
 

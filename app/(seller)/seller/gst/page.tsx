@@ -6,6 +6,8 @@ import { PageHeader } from "@/components/panel/PageHeader";
 import { monthRange, type PlaceRateRow } from "@/lib/gst-statement";
 import { documentDate, financialYearLabel, indiaDate, inr2 } from "@/lib/gst-invoice";
 import { posLabel } from "@/lib/gst-state-codes";
+import { DISPUTE_KINDS, listSellerDisputes } from "@/features/seller/gstDisputes";
+import { GstDisputeForm } from "@/features/seller/components/GstDisputeForm";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +36,12 @@ export default async function SellerGstStatementPage({ searchParams }: { searchP
   const sp = await searchParams;
   const month = sp.month && months.includes(sp.month) ? sp.month : months[1];
   const range = monthRange(month)!;
-  const { available, statement: s, seller, operatorGstin, tcs } = await getSellerGstStatement(auth.userId, range);
+  const [{ available, statement: s, seller, operatorGstin, tcs }, disputes] = await Promise.all([
+    getSellerGstStatement(auth.userId, range),
+    listSellerDisputes(auth.userId)
+  ]);
+  const monthLabel = (ym: string) =>
+    new Date(`${ym}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
   const chargesGst = !!seller?.charges_gst;
   const hasDocs = s.invoices.length > 0 || s.creditNotes.length > 0;
 
@@ -192,6 +199,49 @@ export default async function SellerGstStatementPage({ searchParams }: { searchP
             <Fact label="Taxable value" value={inr2(tcs.taxable)} />
             <Fact label="TCS withheld" value={inr2(tcs.tcs)} />
           </div>
+        </Card>
+      )}
+
+      {disputes.available && (
+        <Card
+          title="Something doesn't match?"
+          note="If the TCS here, or in your GSTR-2B, differs from your own records, report it. Tweekart checks it and replies here."
+        >
+          <GstDisputeForm month={month} months={months.map(m => ({ value: m, label: monthLabel(m) }))} />
+          {disputes.items.length > 0 && (
+            <ul className="mt-4 divide-y divide-ink-100 border-t border-ink-100">
+              {disputes.items.map(d => (
+                <li key={d.id} className="py-3 text-sm">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-[12px] text-ink-500">{d.case_no}</span>
+                    <span className="font-semibold text-ink-800">{DISPUTE_KINDS[d.kind]}</span>
+                    <span className="text-ink-500">
+                      · {monthLabel(`${d.period_year}-${String(d.period_month).padStart(2, "0")}`)}
+                      {d.order_no ? ` · ${d.order_no}` : ""}
+                    </span>
+                    <span
+                      className={`ml-auto inline-flex h-5 px-2 items-center rounded-pill text-[10px] font-extrabold uppercase tracking-wider ${
+                        d.status === "open"
+                          ? "bg-warning-50 text-warning-700"
+                          : d.status === "resolved"
+                            ? "bg-success-50 text-success-700"
+                            : "bg-ink-100 text-ink-600"
+                      }`}
+                    >
+                      {d.status === "open" ? "Open" : d.status === "resolved" ? "Resolved" : "Not upheld"}
+                    </span>
+                  </div>
+                  <p className="text-ink-700 mt-1 whitespace-pre-line">{d.description}</p>
+                  {d.admin_reply && (
+                    <p className="mt-2 rounded-md bg-ink-50 p-2.5 text-ink-800 whitespace-pre-line">
+                      <span className="font-bold">Tweekart: </span>
+                      {d.admin_reply}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
         </Card>
       )}
     </div>
