@@ -8,6 +8,8 @@ import { documentDate, financialYearLabel, indiaDate, inr2 } from "@/lib/gst-inv
 import { posLabel } from "@/lib/gst-state-codes";
 import { DISPUTE_KINDS, listSellerDisputes } from "@/features/seller/gstDisputes";
 import { GstDisputeForm } from "@/features/seller/components/GstDisputeForm";
+import { getSellerGstAlerts } from "@/features/seller/gstAlerts";
+import { SellerGstAlerts } from "@/features/seller/components/SellerGstAlerts";
 
 export const dynamic = "force-dynamic";
 
@@ -36,9 +38,10 @@ export default async function SellerGstStatementPage({ searchParams }: { searchP
   const sp = await searchParams;
   const month = sp.month && months.includes(sp.month) ? sp.month : months[1];
   const range = monthRange(month)!;
-  const [{ available, statement: s, seller, operatorGstin, tcs }, disputes] = await Promise.all([
+  const [{ available, statement: s, seller, operatorGstin, tcs }, disputes, gstAlerts] = await Promise.all([
     getSellerGstStatement(auth.userId, range),
-    listSellerDisputes(auth.userId)
+    listSellerDisputes(auth.userId),
+    getSellerGstAlerts(auth.userId)
   ]);
   const monthLabel = (ym: string) =>
     new Date(`${ym}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -62,6 +65,8 @@ export default async function SellerGstStatementPage({ searchParams }: { searchP
           ) : null
         }
       />
+
+      <SellerGstAlerts alerts={gstAlerts} />
 
       <nav aria-label="Month" className="flex flex-wrap gap-1.5">
         {months.map(m => (

@@ -15,6 +15,8 @@ import { countProductsMissingPackage, getDashboardSummary } from "@/features/sel
 import { getSellerGstStatus } from "@/features/seller/gst";
 import { PackageSizeBanner } from "@/features/seller/components/PackageSizeBanner";
 import { GstVerificationBanner } from "@/features/seller/components/GstVerificationBanner";
+import { getSellerGstAlerts } from "@/features/seller/gstAlerts";
+import { SellerGstAlerts } from "@/features/seller/components/SellerGstAlerts";
 import { getSellerDashboardMetrics } from "@/features/seller/dashboard";
 import {
   DASHBOARD_RANGES,
@@ -44,11 +46,12 @@ export default async function SellerDashboard({
   const { range: rangeParam } = await searchParams;
   const range: DashboardRange = isDashboardRange(rangeParam) ? rangeParam : "7d";
 
-  const [summary, metrics, missingPackages, gstStatus] = await Promise.all([
+  const [summary, metrics, missingPackages, gstStatus, gstAlerts] = await Promise.all([
     getDashboardSummary(auth.userId),
     getSellerDashboardMetrics(auth.userId, range),
     countProductsMissingPackage(auth.userId),
-    getSellerGstStatus(auth.userId)
+    getSellerGstStatus(auth.userId),
+    getSellerGstAlerts(auth.userId)
   ]);
   const previousLabel = `vs ${DASHBOARD_RANGE_PREVIOUS[range]}`;
   const needsAttention = summary.recent_rejections.length > 0 || summary.low_stock.length > 0;
@@ -91,6 +94,8 @@ export default async function SellerDashboard({
       <GstVerificationBanner status={gstStatus} />
 
       <PackageSizeBanner count={missingPackages} />
+
+      <SellerGstAlerts alerts={gstAlerts} />
 
       {metrics.traffic_unavailable && (
         <div className="bg-warning-50 rounded-xl px-4 py-3 text-sm text-warning-700 font-semibold">
