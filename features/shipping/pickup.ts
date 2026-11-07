@@ -178,7 +178,9 @@ export async function updateSellerPickup(sellerId: string, draft: PickupDraft): 
     return { ok: false, reason: "invalid", field: "pickup_alias", message: "Ekart pickup aliases are at most 36 characters" };
   }
   const namingGiven = typeof draft.courier_name === "string";
-  const courierName = (draft.courier_name ?? "").trim().replace(/s+/g, " ") || null;
+  // Runs of whitespace collapse to one space. (Until 2026-11-07 this read /s+/,
+  // which turned every lowercase "s" into a space.)
+  const courierName = (draft.courier_name ?? "").trim().replace(/\s+/g, " ") || null;
   // Same rule as the sellers_courier_name check (089): English letters and
   // digits, a few separators, starting with a letter or digit.
   if (courierName && !/^[A-Za-z0-9][A-Za-z0-9 &.,'-]{0,59}$/.test(courierName)) {
