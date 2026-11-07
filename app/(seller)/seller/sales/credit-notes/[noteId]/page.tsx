@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { requireSeller } from "@/features/seller/auth";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { getCreditNote, getSellerIdentities } from "@/features/orders/documents";
+import { documentSupplier, getCreditNote } from "@/features/orders/documents";
 import { CreditNoteDocument } from "@/features/orders/components/CreditNoteDocument";
 
 export const dynamic = "force-dynamic";
@@ -20,9 +20,10 @@ export default async function SellerCreditNotePage({ params }: { params: Promise
   // so ids cannot be probed.
   if (!note || note.seller_id !== auth.userId) notFound();
 
-  const [{ data: order }, identities] = await Promise.all([
+  const [{ data: order }, seller] = await Promise.all([
     supabaseAdmin().from("orders").select("id, order_no, address_snapshot").eq("id", note.order_id).maybeSingle(),
-    getSellerIdentities([auth.userId])
+    // The supplier block frozen on the note (its invoice's), not today's seller.
+    documentSupplier(auth.userId, note.supplier)
   ]);
   if (!order) notFound();
   const o = order as {
@@ -46,7 +47,7 @@ export default async function SellerCreditNotePage({ params }: { params: Promise
   return (
     <CreditNoteDocument
       note={note}
-      seller={identities.get(auth.userId) ?? null}
+      seller={seller}
       orderNo={o.order_no}
       address={address}
       backHref={`/seller/sales/orders/${o.id}/invoice`}

@@ -102,6 +102,33 @@ test("a seller who may not charge GST: values, no tax", () => {
   expect(s.totals).toMatchObject({ taxable: 2112, cgst: 0, igst: 0 });
 });
 
+test("each document is taxed as the supplier frozen on it, not as the seller is today", () => {
+  // The seller has registered since: today they charge GST from West Bengal.
+  // Their first invoice was a bill of supply, issued before registration.
+  const s = buildGstStatement({
+    ...base,
+    invoices: [{ ...base.invoices[0], supplier: { chargesGst: false, state: "19" } }, base.invoices[1]],
+    creditNotes: [{ ...base.creditNotes[0], supplier: { chargesGst: false, state: "19" } }]
+  });
+  expect(s.invoices[0]).toMatchObject({ taxable: 1050, cgst: 0, sgst: 0, igst: 0, value: 1050 });
+  // No frozen block: the seller as they are now.
+  expect(s.invoices[1]).toMatchObject({ taxable: 900, igst: 162 });
+  expect(s.creditNotes[0]).toMatchObject({ taxable: 525, cgst: 0, sgst: 0 });
+  expect(s.csvRows[0][0]).toBe("Bill of supply");
+  expect(s.csvRows[1][0]).toBe("Invoice");
+  expect(s.hsn.find(h => h.hsn === "6204")).toMatchObject({ rate: 0, taxable: 1050, cgst: 0 });
+});
+
+test("a frozen supplier in another state moves the heads to IGST", () => {
+  // Issued from Assam (18) to West Bengal (19), though the seller is in WB today.
+  const s = buildGstStatement({
+    ...base,
+    invoices: [{ ...base.invoices[0], supplier: { chargesGst: true, state: "18" } }],
+    creditNotes: []
+  });
+  expect(s.invoices[0]).toMatchObject({ taxable: 1000, igst: 50, cgst: 0, sgst: 0 });
+});
+
 test("the CSV has one row per invoice line, quoted where it must be", () => {
   const csv = statementCsv(buildGstStatement(base));
   // lib/csv puts a BOM first so Excel reads ₹ and names right.

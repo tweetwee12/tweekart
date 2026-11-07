@@ -1,8 +1,17 @@
 import "server-only";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { getSellerIdentities, type CreditNote, type SellerIdentity } from "@/features/orders/documents";
+import {
+  CREDIT_NOTE_COLUMNS,
+  getSellerIdentities,
+  identityFromSnapshot,
+  selectWithSupplier,
+  toCreditNote,
+  type CreditNote,
+  type SellerIdentity,
+  type SupplierSnapshot
+} from "@/features/orders/documents";
 import { parcelMoney } from "@/features/shipping/consignments";
-import { buildGstStatement, type GstStatement, type StatementInvoice } from "@/lib/gst-statement";
+import { buildGstStatement, type DocumentSupplier, type GstStatement, type StatementInvoice } from "@/lib/gst-statement";
 import { stateCodeFromName } from "@/lib/gst-state-codes";
 import { round2 } from "@/lib/gst-invoice";
 
@@ -47,26 +56,46 @@ export async function getSellerGstStatement(sellerId: string, range: { from: str
   const operatorGstin = process.env.COMPANY_GSTIN?.trim().toUpperCase() || null;
   const empty = buildGstStatement({ supplierState: null, chargesGst: false, invoices: [], creditNotes: [] });
 
-  const { data: parcels, error } = await sb
-    .from("order_consignments")
-    .select("order_id, invoice_no, invoice_date, status")
-    .eq("seller_id", sellerId)
-    .gte("invoice_date", range.from)
-    .lte("invoice_date", range.to);
+  const { data: parcels, error } = await selectWithSupplier(
+    columns =>
+      sb
+        .from("order_consignments")
+        .select(columns)
+        .eq("seller_id", sellerId)
+        .gte("invoice_date", range.from)
+        .lte("invoice_date", range.to),
+    "order_id, invoice_no, invoice_date, status"
+  );
   if (error) {
     console.error("[gst-statement] invoice numbers unavailable:", error.message);
     return { available: false, statement: empty, seller, operatorGstin, tcs: { parcels: 0, taxable: 0, tcs: 0 } };
   }
-  const invoiced = (parcels ?? []) as Array<{ order_id: string; invoice_no: string; invoice_date: string; status: string }>;
+  const invoiced = (parcels ?? []) as Array<{
+    order_id: string;
+    invoice_no: string;
+    invoice_date: string;
+    status: string;
+    supplier?: SupplierSnapshot | null;
+  }>;
+  // Each document is taxed as the supplier it was issued by (frozen, 107).
+  const frozenSupplier = (s: SupplierSnapshot | null | undefined): DocumentSupplier | undefined => {
+    if (!s) return undefined;
+    const who = identityFromSnapshot(sellerId, s);
+    return { chargesGst: who.charges_gst, state: who.state_code };
+  };
 
-  const { data: notesData, error: notesErr } = await sb
-    .from("credit_notes")
-    .select("id, credit_note_no, credit_note_date, seller_id, order_id, return_id, invoice_no, invoice_date, amount, lines")
-    .eq("seller_id", sellerId)
-    .gte("credit_note_date", range.from)
-    .lte("credit_note_date", range.to);
+  const { data: notesData, error: notesErr } = await selectWithSupplier(
+    columns =>
+      sb
+        .from("credit_notes")
+        .select(columns)
+        .eq("seller_id", sellerId)
+        .gte("credit_note_date", range.from)
+        .lte("credit_note_date", range.to),
+    CREDIT_NOTE_COLUMNS
+  );
   if (notesErr) throw notesErr;
-  const notes = (notesData ?? []) as CreditNote[];
+  const notes: CreditNote[] = ((notesData ?? []) as Parameters<typeof toCreditNote>[0][]).map(toCreditNote);
 
   const orderIds = [...new Set([...invoiced.map(p => p.order_id), ...notes.map(n => n.order_id)])];
   type OrderRow = { id: string; order_no: string; address_snapshot: { state?: string } | null };
@@ -101,6 +130,7 @@ export async function getSellerGstStatement(sellerId: string, range: { from: str
       cancelled: p.status === "cancelled",
       pos_code: posOf(p.order_id),
       discount_factor: factor,
+      supplier: frozenSupplier(p.supplier),
       lines: lines
         .filter(l => l.order_id === p.order_id)
         .map(l => ({
@@ -122,6 +152,7 @@ export async function getSellerGstStatement(sellerId: string, range: { from: str
       credit_note_date: n.credit_note_date,
       invoice_no: n.invoice_no,
       pos_code: posOf(n.order_id),
+      supplier: frozenSupplier(n.supplier),
       lines: n.lines.map(l => ({
         name: l.name,
         hsn: l.hsn_code,

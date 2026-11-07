@@ -90,6 +90,8 @@ export type B2BOrder = {
     state: string;
     pincode: string;
   };
+  /** The buyer's GSTIN, frozen when the order was placed (migration 107). */
+  buyer_gstin: string | null;
 };
 
 export const RECEIPT_MAX_BYTES = 5 * 1024 * 1024;

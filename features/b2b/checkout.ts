@@ -78,7 +78,9 @@ export async function getB2BOrder(userId: string, orderId: string): Promise<B2BO
     status: row.status,
     totals: { subtotal: row.subtotal, delivery_fee: row.delivery_fee, tax: row.tax, total: row.total },
     items: ((items ?? []) as Item[]).map(({ product, ...it }) => ({ ...it, hsn_code: product?.hsn_code ?? null })),
-    address_snapshot: row.address_snapshot
+    address_snapshot: row.address_snapshot,
+    // select("*"): absent (undefined) on a database without migration 107.
+    buyer_gstin: (row.buyer_gstin as string | null | undefined) || null
   };
 }
 

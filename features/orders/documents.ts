@@ -1,6 +1,7 @@
 import "server-only";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getSellerSupplyScopes } from "@/features/seller/supply-scope";
+import { stateCodeFromName } from "@/lib/gst-state-codes";
 
 /**
  * What a seller's GST documents (migration 106) are made of: who the supplier
@@ -98,6 +99,48 @@ export async function getSellerIdentities(sellerIds: string[]): Promise<Map<stri
   return out;
 }
 
+/**
+ * The supplier block FROZEN on a numbered invoice or credit note (migration
+ * 107, `seller_supplier_snapshot()`), so a seller who later renames, moves or
+ * registers for GST does not rewrite what they already issued.
+ */
+export type SupplierSnapshot = {
+  name: string | null;
+  address: string | null;
+  gstin: string | null;
+  composition: boolean | null;
+  enrolment_id: string | null;
+  pickup_state: string | null;
+};
+
+/** The identity an issued document prints: its frozen block, same rules as getSellerIdentities(). */
+export function identityFromSnapshot(sellerId: string, s: SupplierSnapshot): SellerIdentity {
+  const gstin = s.gstin?.trim().toUpperCase() || null;
+  const composition = !!gstin && !!s.composition;
+  return {
+    seller_id: sellerId,
+    name: s.name?.trim() || "Seller",
+    address: s.address?.trim() || null,
+    gstin,
+    composition,
+    enrolment_id: gstin ? null : s.enrolment_id?.trim() || null,
+    state_code: gstin ? gstin.slice(0, 2) : stateCodeFromName(s.pickup_state),
+    charges_gst: !!gstin && !composition
+  };
+}
+
+/**
+ * Who supplied a document: the block frozen on it when there is one, else the
+ * seller as they are now (a parcel not yet accepted has no number to freeze).
+ */
+export async function documentSupplier(
+  sellerId: string,
+  frozen: SupplierSnapshot | null | undefined
+): Promise<SellerIdentity | null> {
+  if (frozen) return identityFromSnapshot(sellerId, frozen);
+  return (await getSellerIdentities([sellerId])).get(sellerId) ?? null;
+}
+
 /** One seller's parcel of an order, as its GST documents see it. */
 export type ParcelDocument = {
   seller_id: string;
@@ -105,22 +148,41 @@ export type ParcelDocument = {
   invoice_no: string | null;
   invoice_date: string | null;
   eway_bill_no: string | null;
+  /** Frozen with invoice_no; null until the parcel is accepted. */
+  supplier: SupplierSnapshot | null;
 };
+
+type ReadResult = { data: unknown; error: { code?: string; message: string } | null };
+
+/**
+ * Runs a select with migration 107's `supplier` column added, and again
+ * without it when the database does not have it yet (Postgres 42703, undefined
+ * column) — so a deploy that lands between 106 and 107 still shows invoice
+ * numbers, with the seller's live details as before.
+ */
+export async function selectWithSupplier(read: (columns: string) => PromiseLike<ReadResult>, columns: string): Promise<ReadResult> {
+  const first = await read(`${columns}, supplier`);
+  if (first.error?.code !== "42703") return first;
+  return read(columns);
+}
+
+const PARCEL_COLUMNS = "seller_id, status, invoice_no, invoice_date, eway_bill_no";
 
 /** Every parcel of an order (or one seller's), keyed by seller id. */
 export async function getParcelDocuments(orderId: string, sellerId?: string): Promise<Map<string, ParcelDocument>> {
   const out = new Map<string, ParcelDocument>();
-  let q = supabaseAdmin()
-    .from("order_consignments")
-    .select("seller_id, status, invoice_no, invoice_date, eway_bill_no")
-    .eq("order_id", orderId);
-  if (sellerId) q = q.eq("seller_id", sellerId);
-  const { data, error } = await q;
+  const { data, error } = await selectWithSupplier(columns => {
+    let q = supabaseAdmin().from("order_consignments").select(columns).eq("order_id", orderId);
+    if (sellerId) q = q.eq("seller_id", sellerId);
+    return q;
+  }, PARCEL_COLUMNS);
   if (error) {
     console.error("[documents] could not read parcel documents:", error.message);
     return out;
   }
-  for (const r of (data ?? []) as ParcelDocument[]) out.set(r.seller_id, r);
+  for (const r of (data ?? []) as Array<Omit<ParcelDocument, "supplier"> & { supplier?: SupplierSnapshot | null }>) {
+    out.set(r.seller_id, { ...r, supplier: r.supplier ?? null });
+  }
   return out;
 }
 
@@ -171,30 +233,43 @@ export type CreditNote = {
   invoice_date: string | null;
   amount: number;
   lines: CreditNoteLine[];
+  /** The invoice's supplier block, frozen at issue. */
+  supplier: SupplierSnapshot | null;
 };
 
-const CREDIT_NOTE_COLUMNS =
+/** Without `supplier` (107) — read through selectWithSupplier(). */
+export const CREDIT_NOTE_COLUMNS =
   "id, credit_note_no, credit_note_date, seller_id, order_id, return_id, invoice_no, invoice_date, amount, lines";
+
+/** A credit-note row as read, before or after migration 107. */
+export function toCreditNote(row: Omit<CreditNote, "supplier"> & { supplier?: SupplierSnapshot | null }): CreditNote {
+  return { ...row, supplier: row.supplier ?? null };
+}
 
 /** An order's credit notes (or one seller's), oldest first. Empty before migration 106. */
 export async function listOrderCreditNotes(orderId: string, sellerId?: string): Promise<CreditNote[]> {
-  let q = supabaseAdmin().from("credit_notes").select(CREDIT_NOTE_COLUMNS).eq("order_id", orderId);
-  if (sellerId) q = q.eq("seller_id", sellerId);
-  const { data, error } = await q.order("credit_note_date").order("credit_note_no");
+  const { data, error } = await selectWithSupplier(columns => {
+    let q = supabaseAdmin().from("credit_notes").select(columns).eq("order_id", orderId);
+    if (sellerId) q = q.eq("seller_id", sellerId);
+    return q.order("credit_note_date").order("credit_note_no");
+  }, CREDIT_NOTE_COLUMNS);
   if (error) {
     console.error("[documents] could not read credit notes:", error.message);
     return [];
   }
-  return (data ?? []) as CreditNote[];
+  return ((data ?? []) as Parameters<typeof toCreditNote>[0][]).map(toCreditNote);
 }
 
 /** One credit note by id. The caller checks it belongs to them. */
 export async function getCreditNote(id: string): Promise<CreditNote | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
-  const { data, error } = await supabaseAdmin().from("credit_notes").select(CREDIT_NOTE_COLUMNS).eq("id", id).maybeSingle();
+  const { data, error } = await selectWithSupplier(
+    columns => supabaseAdmin().from("credit_notes").select(columns).eq("id", id).maybeSingle(),
+    CREDIT_NOTE_COLUMNS
+  );
   if (error) {
     console.error("[documents] could not read credit note:", error.message);
     return null;
   }
-  return (data as CreditNote | null) ?? null;
+  return data ? toCreditNote(data as Parameters<typeof toCreditNote>[0]) : null;
 }

@@ -7,7 +7,7 @@ import { notifyRefund } from "@/features/notifications/order-push";
 import { isReturnPolicy } from "@/lib/return-policy";
 import { isReturnReasonCode, isSellerFault, RETURN_PHOTO_MAX, RETURN_REASON_LABEL, RETURN_REASONS, UPI_RE } from "@/lib/return-reasons";
 import { COMPANY } from "@/lib/company";
-import { getLineHsn, getParcelDocuments, getSellerIdentities } from "@/features/orders/documents";
+import { getLineHsn, getParcelDocuments, getSellerIdentities, identityFromSnapshot } from "@/features/orders/documents";
 import { stateCodeFromGstin } from "@/lib/gst-state-codes";
 import { trackingUrl } from "@/lib/shipment-tracking";
 import { buildJourney, type ParcelJourney } from "@/lib/order-journey";
@@ -115,7 +115,8 @@ export async function getInvoiceSellerGroups(orderId: string): Promise<InvoiceSe
 
   const sellerIds = [...new Set(rows.map(r => r.seller_id).filter(Boolean))] as string[];
 
-  // Name, address, GSTIN and composition status: the live seller record first,
+  // Name, address, GSTIN and composition status: frozen on the parcel when its
+  // invoice number was taken (107); before that, the live seller record first,
   // else the approved application — the same rule as seller_gstin() and
   // checkout. The HSN is the one frozen on the line when it was ordered (106).
   const [identities, parcels, hsn] = await Promise.all([
@@ -128,8 +129,12 @@ export async function getInvoiceSellerGroups(orderId: string): Promise<InvoiceSe
   for (const r of rows) {
     const key = r.seller_id ?? "__platform";
     if (!groups.has(key)) {
-      const who = r.seller_id ? identities.get(r.seller_id) : undefined;
       const parcel = r.seller_id ? parcels.get(r.seller_id) : undefined;
+      const who = r.seller_id
+        ? parcel?.supplier
+          ? identityFromSnapshot(r.seller_id, parcel.supplier)
+          : identities.get(r.seller_id)
+        : undefined;
       const gstin = r.seller_id ? who?.gstin ?? null : COMPANY.platformGstin;
       const composition = !!who?.composition;
       groups.set(key, {

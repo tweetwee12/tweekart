@@ -51,6 +51,13 @@ export default async function B2BInvoicePage({ params }: { params: Promise<{ id:
                 <br />
                 {order.address_snapshot.phone}
               </div>
+              {/* Rule 46(e): a registered recipient's GSTIN, so they can claim
+                  input tax credit. Frozen on the order when it was placed (107). */}
+              {order.buyer_gstin && (
+                <div className="mt-1 text-ink-700">
+                  GSTIN <span className="font-mono">{order.buyer_gstin}</span>
+                </div>
+              )}
             </div>
           </div>
           <div className="text-right">

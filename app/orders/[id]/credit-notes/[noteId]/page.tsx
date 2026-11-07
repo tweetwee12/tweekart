@@ -4,7 +4,7 @@ import { getAuthUserId } from "@/features/cart/server";
 import { requireAdmin } from "@/features/admin/auth";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getUserOrderDetail } from "@/features/orders/server";
-import { getCreditNote, getSellerIdentities } from "@/features/orders/documents";
+import { documentSupplier, getCreditNote } from "@/features/orders/documents";
 import { CreditNoteDocument } from "@/features/orders/components/CreditNoteDocument";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +28,8 @@ export default async function CustomerCreditNotePage({ params }: { params: Promi
   const note = await getCreditNote(noteId);
   // The note must be on THIS order: the order is what proved it is theirs.
   if (!note || note.order_id !== order.id) notFound();
-  const seller = (await getSellerIdentities([note.seller_id])).get(note.seller_id) ?? null;
+  // The supplier block frozen on the note (its invoice's), not today's seller.
+  const seller = await documentSupplier(note.seller_id, note.supplier);
 
   return (
     <main>

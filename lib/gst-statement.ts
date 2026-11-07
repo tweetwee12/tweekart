@@ -17,6 +17,8 @@ import { lineGstPct } from "./pricing";
 import { toCsv } from "./csv";
 
 export type StatementLine = { name: string; hsn: string | null; qty: number; line_total: number; gst_rate_pct: number | null };
+/** Whether a document charges GST, and from which state — as frozen on it (107). */
+export type DocumentSupplier = { chargesGst: boolean; state: string | null };
 export type StatementInvoice = {
   invoice_no: string;
   invoice_date: string;
@@ -26,6 +28,8 @@ export type StatementInvoice = {
   /** This parcel's share of the coupon, as the order total applies it. */
   discount_factor: number;
   lines: StatementLine[];
+  /** The supplier as frozen on this invoice. Omitted: the statement's own. */
+  supplier?: DocumentSupplier;
 };
 export type StatementCreditNote = {
   credit_note_no: string;
@@ -34,8 +38,15 @@ export type StatementCreditNote = {
   pos_code: string | null;
   /** `amount`: what was refunded for the line, GST-inclusive. */
   lines: Array<{ name: string; hsn: string | null; qty: number; amount: number; gst_rate_pct: number | null }>;
+  /** The supplier as frozen on this note. Omitted: the statement's own. */
+  supplier?: DocumentSupplier;
 };
 export type StatementInput = {
+  /**
+   * The seller as they are now — used only for documents that carry no frozen
+   * supplier. A seller who registered for GST mid-month keeps their earlier
+   * bills of supply untaxed, because each of those carries its own.
+   */
   supplierState: string | null;
   /** False for a seller with no GSTIN or a composition one: bills of supply, no tax. */
   chargesGst: boolean;
@@ -89,15 +100,15 @@ function lineHeads(value: number, rate: number, chargesGst: boolean, supplier: s
 function summaryHeads(
   lines: Array<{ line_total: number; gst_rate_pct: number | null }>,
   factor: number,
-  input: StatementInput,
+  who: DocumentSupplier,
   pos: string | null
 ): { heads: Heads; perRate: Array<Heads & { rate: number }>; value: number } {
   const value = round2(lines.reduce((s, l) => s + l.line_total * factor, 0));
-  if (!input.chargesGst) {
+  if (!who.chargesGst) {
     // A bill of supply: the whole value, no tax, all under the 0 "rate".
     return { heads: { ...zero(), taxable: value }, perRate: [{ ...zero(), taxable: value, rate: 0 }], value };
   }
-  const s = taxSummary(lines, factor, input.supplierState, pos);
+  const s = taxSummary(lines, factor, who.state, pos);
   return {
     heads: { taxable: s.taxable, cgst: s.cgst, sgst: s.sgst, igst: s.igst },
     perRate: s.rows.map(r => ({ rate: r.rate, taxable: r.taxable, cgst: r.cgst, sgst: r.sgst, igst: r.igst })),
@@ -121,9 +132,11 @@ export function buildGstStatement(input: StatementInput): GstStatement {
   const credit = zero();
   const csvRows: Array<Array<string | number>> = [];
   const pos = (code: string | null) => (code ? posLabel(code) : "");
+  const current: DocumentSupplier = { chargesGst: input.chargesGst, state: input.supplierState };
 
   const invoiceRows = invoices.map(inv => {
-    const sum = summaryHeads(inv.lines, inv.discount_factor, input, inv.pos_code);
+    const who = inv.supplier ?? current;
+    const sum = summaryHeads(inv.lines, inv.discount_factor, who, inv.pos_code);
     if (!inv.cancelled) {
       add(totals, sum.heads);
       totals.value = round2(totals.value + sum.value);
@@ -135,9 +148,9 @@ export function buildGstStatement(input: StatementInput): GstStatement {
       }
     }
     for (const l of inv.lines) {
-      const rate = input.chargesGst ? lineGstPct(l.gst_rate_pct) : 0;
+      const rate = who.chargesGst ? lineGstPct(l.gst_rate_pct) : 0;
       const value = round2(l.line_total * inv.discount_factor);
-      const h = lineHeads(value, rate, input.chargesGst, input.supplierState, inv.pos_code);
+      const h = lineHeads(value, rate, who.chargesGst, who.state, inv.pos_code);
       if (!inv.cancelled) {
         const key = `${l.hsn ?? ""}|${rate}`;
         const row = hsn.get(key) ?? { hsn: l.hsn, rate, qty: 0, ...zero() };
@@ -146,7 +159,7 @@ export function buildGstStatement(input: StatementInput): GstStatement {
         hsn.set(key, row);
       }
       csvRows.push([
-        input.chargesGst ? "Invoice" : "Bill of supply",
+        who.chargesGst ? "Invoice" : "Bill of supply",
         inv.invoice_no,
         inv.invoice_date,
         inv.order_no,
@@ -175,8 +188,9 @@ export function buildGstStatement(input: StatementInput): GstStatement {
   });
 
   const noteRows = notes.map(cn => {
+    const who = cn.supplier ?? current;
     const lines = cn.lines.map(l => ({ line_total: l.amount, gst_rate_pct: l.gst_rate_pct }));
-    const sum = summaryHeads(lines, 1, input, cn.pos_code);
+    const sum = summaryHeads(lines, 1, who, cn.pos_code);
     add(credit, sum.heads);
     for (const r of sum.perRate) {
       const key = `${cn.pos_code ?? ""}|${r.rate}`;
@@ -185,8 +199,8 @@ export function buildGstStatement(input: StatementInput): GstStatement {
       creditPlaceRate.set(key, row);
     }
     for (const l of cn.lines) {
-      const rate = input.chargesGst ? lineGstPct(l.gst_rate_pct) : 0;
-      const h = lineHeads(l.amount, rate, input.chargesGst, input.supplierState, cn.pos_code);
+      const rate = who.chargesGst ? lineGstPct(l.gst_rate_pct) : 0;
+      const h = lineHeads(l.amount, rate, who.chargesGst, who.state, cn.pos_code);
       csvRows.push([
         "Credit note",
         cn.credit_note_no,

@@ -1,7 +1,7 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
 import { resolveSalesDateRange, type SaleChannel, type SalesDateRangePreset } from "@/features/admin/server/salesMasterSheet";
-import { getLineHsn, getParcelDocuments, type ParcelDocument } from "@/features/orders/documents";
+import { getLineHsn, getParcelDocuments, type ParcelDocument, type SupplierSnapshot } from "@/features/orders/documents";
 import { parcelMoney } from "@/features/shipping/consignments";
 import type { ConsignmentMoney } from "@/lib/shipment-booking";
 
@@ -212,6 +212,10 @@ export type SellerInvoiceOrder = {
   invoice_no: string | null;
   invoice_date: string | null;
   parcel_status: string | null;
+  /** The supplier block frozen with invoice_no (107); null until accepted, and for B2B. */
+  supplier: SupplierSnapshot | null;
+  /** B2B: the buyer's GSTIN as it was when the order was placed (107). */
+  buyer_gstin: string | null;
 };
 
 export async function getSellerInvoiceOrder(
@@ -266,6 +270,15 @@ export async function getSellerInvoiceOrder(
       ? await Promise.all([getLineHsn(rows), getParcelDocuments(orderId, sellerId), parcelMoney([orderId], sellerId)])
       : [new Map<string, string | null>(), new Map<string, ParcelDocument>(), new Map<string, ConsignmentMoney>()];
   const parcel = parcels.get(sellerId);
+
+  // B2B: the buyer's GSTIN frozen on the order (107) — this seller's lines in
+  // it were just found above. A separate read, so the invoice still renders on
+  // a database without the column.
+  let buyerGstin: string | null = null;
+  if (channel === "b2b") {
+    const { data: b2b, error: b2bErr } = await sb.from("b2b_orders").select("buyer_gstin").eq("id", orderId).maybeSingle();
+    if (!b2bErr) buyerGstin = ((b2b as { buyer_gstin: string | null } | null)?.buyer_gstin ?? null) || null;
+  }
 
   // GSTIN comes from the live seller record first so an admin-verified change
   // (migration 061) appears on the next invoice; the approved application is
@@ -322,6 +335,8 @@ export async function getSellerInvoiceOrder(
     net_to_seller: rows.reduce((s, r) => s + (r.net_to_seller ?? r.line_total), 0),
     invoice_no: parcel?.invoice_no ?? null,
     invoice_date: parcel?.invoice_date ?? null,
-    parcel_status: parcel?.status ?? null
+    parcel_status: parcel?.status ?? null,
+    supplier: parcel?.supplier ?? null,
+    buyer_gstin: buyerGstin
   };
 }

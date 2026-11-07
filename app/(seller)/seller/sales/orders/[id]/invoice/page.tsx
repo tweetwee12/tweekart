@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { requireSeller } from "@/features/seller/auth";
 import { getSellerInvoiceOrder } from "@/features/seller/salesMasterSheet";
-import { getSellerIdentities, listOrderCreditNotes } from "@/features/orders/documents";
+import { documentSupplier, listOrderCreditNotes } from "@/features/orders/documents";
 import {
   DocumentNumberLine,
   PlaceOfSupply,
@@ -47,12 +47,13 @@ export default async function SellerInvoicePage({
   const order = await getSellerInvoiceOrder(auth.userId, id, channel);
   if (!order) notFound();
 
-  const [identities, creditNotes] = await Promise.all([
-    getSellerIdentities([auth.userId]),
+  // A numbered invoice prints the supplier block frozen with its number (107);
+  // one not yet accepted shows the seller as they are now.
+  const [me, creditNotes] = await Promise.all([
+    documentSupplier(auth.userId, order.supplier),
     channel === "b2c" ? listOrderCreditNotes(order.order_id, auth.userId) : Promise.resolve([])
   ]);
-  const me = identities.get(auth.userId);
-  const gstin = me?.gstin ?? order.seller_gstin ?? null;
+  const gstin = order.supplier ? me?.gstin ?? null : me?.gstin ?? order.seller_gstin ?? null;
   const composition = !!me?.composition;
   // A seller with no GSTIN, or a composition one, may not charge GST: their
   // sale is a BILL OF SUPPLY with no GST on it (migration 102). B2B is
@@ -133,6 +134,11 @@ export default async function SellerInvoicePage({
                     {a.line2 ? `, ${a.line2}` : ""}
                     <br />
                     {a.city}, {a.state} {a.pincode}
+                  </div>
+                )}
+                {isB2B && order.buyer_gstin && (
+                  <div className="text-ink-600">
+                    GSTIN <span className="font-mono">{order.buyer_gstin}</span>
                   </div>
                 )}
                 <div className="mt-1 text-[12px]">
