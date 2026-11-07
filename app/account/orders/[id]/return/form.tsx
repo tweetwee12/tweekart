@@ -59,12 +59,17 @@ export function ReturnForm({
   const reason = RETURN_REASONS.find(r => r.code === code);
   const needsPhotos = !!reason?.needsPhotos;
 
-  async function addPhotos(files: FileList | null) {
-    if (!files) return;
+  async function addPhotos(input: HTMLInputElement) {
+    // Copy the files out, then clear the picker. A file input remembers its
+    // last choice and fires no change event when the same photo is picked
+    // again, so without this a photo removed by mistake could never be re-added.
+    const files = Array.from(input.files ?? []);
+    input.value = "";
+    if (files.length === 0) return;
     setError(null);
     setUploading(true);
     try {
-      for (const file of Array.from(files).slice(0, RETURN_PHOTO_MAX - photos.length)) {
+      for (const file of files.slice(0, RETURN_PHOTO_MAX - photos.length)) {
         if (!(RETURN_PHOTO_TYPES as readonly string[]).includes(file.type)) throw new Error("Use JPG, PNG, WebP or HEIC photos.");
         if (file.size > RETURN_PHOTO_MAX_BYTES) throw new Error("Each photo must be under 8 MB.");
         const presign = await fetch("/api/returns/upload-url", {
@@ -226,7 +231,10 @@ export function ReturnForm({
               <button
                 type="button"
                 aria-label="Remove photo"
-                onClick={() => setPhotos(ps => ps.filter(x => x.key !== p.key))}
+                onClick={() => {
+                  URL.revokeObjectURL(p.preview);
+                  setPhotos(ps => ps.filter(x => x.key !== p.key));
+                }}
                 className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-white border border-ink-300 flex items-center justify-center"
               >
                 <X size={12} />
@@ -243,7 +251,7 @@ export function ReturnForm({
                 multiple
                 className="sr-only"
                 disabled={uploading}
-                onChange={e => void addPhotos(e.target.files)}
+                onChange={e => void addPhotos(e.currentTarget)}
               />
             </label>
           )}

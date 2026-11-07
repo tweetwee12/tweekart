@@ -1,5 +1,5 @@
 "use client";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { RotateCcw, X, Loader2, LifeBuoy } from "lucide-react";
@@ -35,6 +35,12 @@ export function OrderActions({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  // Set the moment a cancel starts, before React re-renders: a second tap in
+  // that gap would send a second request, which the server refuses ("can no
+  // longer be cancelled") right after the first one succeeded.
+  const inFlight = useRef(false);
+  const [cancelling, setCancelling] = useState(false);
+  const busy = cancelling || isPending;
 
   // What cancelling does to the money, said before the customer confirms.
   const refundNote =
@@ -45,15 +51,25 @@ export function OrderActions({
         : "No payment has been taken for this order.";
 
   async function cancel() {
+    if (inFlight.current) return;
     if (!confirm(`Cancel this order?\n\n${refundNote}\n\nThis can't be undone.`)) return;
+    inFlight.current = true;
+    setCancelling(true);
     setError(null);
-    const res = await fetch(`/api/orders/${orderId}/cancel`, { method: "POST" });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok || !body.ok) {
-      setError(CANCEL_ERRORS[body.reason] ?? "Could not cancel this order. Please try again or contact support.");
-      return;
+    try {
+      const res = await fetch(`/api/orders/${orderId}/cancel`, { method: "POST" });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || !body.ok) {
+        setError(CANCEL_ERRORS[body.reason] ?? "Could not cancel this order. Please try again or contact support.");
+        return;
+      }
+      startTransition(() => router.refresh());
+    } catch {
+      setError("Couldn't reach Tweekart. Check your connection and try again.");
+    } finally {
+      inFlight.current = false;
+      setCancelling(false);
     }
-    startTransition(() => router.refresh());
   }
 
   return (
@@ -62,11 +78,12 @@ export function OrderActions({
         <button
           type="button"
           onClick={cancel}
-          disabled={isPending}
+          disabled={busy}
+          aria-busy={busy}
           className="h-10 px-4 inline-flex items-center gap-1.5 rounded-md border border-danger-500 text-danger-700 text-sm font-bold hover:bg-danger-50 disabled:opacity-50"
         >
-          {isPending ? <Loader2 size={14} className="animate-spin" /> : <X size={14} strokeWidth={2} />}
-          Cancel order
+          {busy ? <Loader2 size={14} className="animate-spin" /> : <X size={14} strokeWidth={2} />}
+          {busy ? "Cancelling…" : "Cancel order"}
         </button>
       )}
 
