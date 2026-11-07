@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireSeller } from "@/features/seller/auth";
 import { createSellerProduct, listSellerProducts } from "@/features/seller/server";
 import { validateProductDraft } from "@/features/seller/types";
+import { hsnMasterError } from "@/features/hsn/master";
 import { pickupBlockFor } from "@/features/shipping/pickup";
 
 export async function GET() {
@@ -17,6 +18,9 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
   const result = validateProductDraft(body);
   if (!result.ok) return NextResponse.json({ ok: false, errors: result.errors }, { status: 400 });
+  // Only a code from the CBIC master: it prints on tax invoices.
+  const hsnError = await hsnMasterError(result.value.hsn_code);
+  if (hsnError) return NextResponse.json({ ok: false, errors: { hsn_code: hsnError } }, { status: 400 });
   // A listing nobody can collect is not a listing. Checked after the cheap
   // field validation so a seller with form errors hears about those first.
   const blocked = await pickupBlockFor(auth.userId);

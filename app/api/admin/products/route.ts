@@ -3,6 +3,7 @@ import { requireAdmin } from "@/features/admin/auth";
 import { createAdminProduct } from "@/features/admin/server";
 import { writeAuditLog } from "@/features/admin/audit";
 import { validateProductDraft } from "@/features/seller/types";
+import { hsnMasterError } from "@/features/hsn/master";
 
 export async function POST(req: Request) {
   const auth = await requireAdmin();
@@ -11,6 +12,9 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
   const result = validateProductDraft(body);
   if (!result.ok) return NextResponse.json({ ok: false, errors: result.errors }, { status: 400 });
+  // Only a code from the CBIC master: it prints on tax invoices.
+  const hsnError = await hsnMasterError(result.value.hsn_code);
+  if (hsnError) return NextResponse.json({ ok: false, errors: { hsn_code: hsnError } }, { status: 400 });
 
   const created = await createAdminProduct(auth.userId, result.value);
   await writeAuditLog({

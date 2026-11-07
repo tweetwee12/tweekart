@@ -3,6 +3,7 @@ import { requireAdmin } from "@/features/admin/auth";
 import { softDeleteAdminProduct, updateAdminProduct } from "@/features/admin/server";
 import { writeAuditLog } from "@/features/admin/audit";
 import { validateProductDraft } from "@/features/seller/types";
+import { hsnMasterError } from "@/features/hsn/master";
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireAdmin();
@@ -12,6 +13,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const body = await req.json().catch(() => ({}));
   const result = validateProductDraft(body);
   if (!result.ok) return NextResponse.json({ ok: false, errors: result.errors }, { status: 400 });
+  // Only a code from the CBIC master: it prints on tax invoices.
+  const hsnError = await hsnMasterError(result.value.hsn_code);
+  if (hsnError) return NextResponse.json({ ok: false, errors: { hsn_code: hsnError } }, { status: 400 });
 
   const flags = {
     cod_available: typeof body?.cod_available === "boolean" ? body.cod_available : undefined,
