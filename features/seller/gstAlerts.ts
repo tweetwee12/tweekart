@@ -88,7 +88,7 @@ export async function getSellerGstAlerts(sellerId: string, now = new Date()): Pr
       out.push({
         id: "warehouse-out-of-state",
         level: "danger",
-        title: `${outside.length === 1 ? `Your "${outside[0].label}"` : `${outside.length} of your warehouses are`} outside ${registered}`,
+        title: `${outside.length === 1 ? `Your warehouse "${outside[0].label}" is` : `${outside.length} of your warehouses are`} outside ${registered}`,
         detail: `Your GSTIN is registered in ${registered}, so goods may only be sent from ${registered}. Move the address to ${registered}, or register for GST in ${stateNameFromCode(stateCodeFromName(outside[0].state)) ?? outside[0].state} (a separate seller account).`,
         href: "/seller/account",
         action: "Warehouses"
@@ -118,7 +118,7 @@ export async function getSellerGstAlerts(sellerId: string, now = new Date()): Pr
         id: "hsn",
         level: "warning",
         title: `${missing + invalid} listing${missing + invalid === 1 ? "" : "s"} without a valid HSN code`,
-        detail: `${missing ? `${missing} have none` : ""}${missing && invalid ? "; " : ""}${invalid ? `${invalid} have a code that is not in the government's HSN list` : ""}. The HSN code decides the GST rate on your invoices — set the right one on each listing.`,
+        detail: `${missing ? `${missing} ${missing === 1 ? "has" : "have"} none` : ""}${missing && invalid ? "; " : ""}${invalid ? `${invalid} ${invalid === 1 ? "has a code that is" : "have codes that are"} not in the government's HSN list` : ""}. The HSN code decides the GST rate on your invoices — set the right one on each listing.`,
         href: "/seller/products",
         action: "Products"
       });
@@ -129,10 +129,13 @@ export async function getSellerGstAlerts(sellerId: string, now = new Date()): Pr
   const kind = scope?.composition ? "composition" : "regular";
   if (gstin) {
     for (const d of upcomingSellerDates(today, kind)) {
+      // GSTR-2B is not filed: it becomes available. Everything else is due.
+      const ready = d.id.startsWith("gstr2b");
+      const when = d.daysLeft === 0 ? "today" : `in ${d.daysLeft} day${d.daysLeft === 1 ? "" : "s"}`;
       out.push({
         id: d.id,
-        level: d.daysLeft <= 2 ? "warning" : "info",
-        title: `${d.title} — ${d.daysLeft === 0 ? "due today" : `due in ${d.daysLeft} day${d.daysLeft === 1 ? "" : "s"}`}`,
+        level: !ready && d.daysLeft <= 2 ? "warning" : "info",
+        title: ready ? `${d.title} — ${d.daysLeft === 0 ? "out today" : `out ${when}`}` : `${d.title} — due ${when}`,
         detail: d.detail,
         href: d.id.startsWith("gstr2b") || d.id.startsWith("gstr1") ? "/seller/gst" : undefined,
         action: d.id.startsWith("gstr2b") || d.id.startsWith("gstr1") ? "GST statement" : undefined

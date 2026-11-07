@@ -40,7 +40,7 @@ export function upcomingSellerDates(today: string, kind: SellerKind, windowDays 
     );
     add(
       `gstr2b-${key(last)}`,
-      `GSTR-2B for ${periodLabel(last)} is ready`,
+      `GSTR-2B for ${periodLabel(last)}`,
       "Check the TCS Tweekart withheld under \"TDS/TCS credit received\" and accept it, so it reaches your cash ledger. If a figure is wrong, report it on your GST statement page.",
       ymd(current.year, current.month, 14)
     );
