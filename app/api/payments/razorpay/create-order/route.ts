@@ -2,12 +2,18 @@ import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase/server";
 import { getAuthUserIdFromRequest, attachRazorpayOrderId } from "@/features/checkout/server";
 import { createRazorpayOrder } from "@/lib/razorpay";
+import { PENDING_ORDER_TTL_MIN } from "@/lib/pricing";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 
 // POST /api/payments/razorpay/create-order { order_id }
 // Reads the locked total from the DB order — never trust a client-supplied amount.
 // Idempotent: if a Razorpay order has already been created for this internal
 // order and it's still unpaid, return the existing one instead of minting a new
 // one (which would orphan the first and break in-flight signature checks).
+//
+// Starting (or retrying) a payment renews the order's 15-minute hold on its
+// stock, so a customer who is actually paying is never cancelled out from
+// under the payment (migration 113 cancels unpaid orders shortly after expiry).
 export async function POST(req: Request) {
   const userId = await getAuthUserIdFromRequest(req);
   if (!userId) return NextResponse.json({ ok: false, reason: "not_authenticated" }, { status: 401 });
@@ -33,6 +39,20 @@ export async function POST(req: Request) {
   }
   if (order.status === "cancelled") {
     return NextResponse.json({ ok: false, reason: "order_cancelled" }, { status: 409 });
+  }
+
+  if (order.status === "pending_payment") {
+    // Only ever pushes the expiry forward, and only on an unpaid order.
+    const renewed = new Date(Date.now() + PENDING_ORDER_TTL_MIN * 60_000).toISOString();
+    const { error: renewErr } = await supabaseAdmin()
+      .from("orders")
+      .update({ expires_at: renewed })
+      .eq("id", order.id)
+      .eq("user_id", userId)
+      .eq("status", "pending_payment")
+      .eq("payment_status", "pending")
+      .lt("expires_at", renewed);
+    if (renewErr) console.error("[create-order] could not renew the order's hold:", renewErr.message);
   }
 
   let rzpOrderId = order.razorpay_order_id as string | null;

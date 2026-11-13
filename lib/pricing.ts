@@ -23,6 +23,14 @@ export const COD_MAX = 30000;
 export const GST_RATE = 0.18;
 export const GST_DEFAULT_PCT = 18;
 export const PENDING_ORDER_TTL_MIN = 15;
+/**
+ * How long past its expiry an unpaid order keeps its stock before it is
+ * cancelled (migration 113's cancel_expired_orders, every 5 minutes): room for
+ * a payment already under way when the 15 minutes ran out. Starting a payment
+ * renews the expiry (create-order), so only orders nobody is paying for go.
+ * Must match the interval in the SQL.
+ */
+export const EXPIRY_GRACE_MIN = 15;
 
 // Extract the GST component from a tax-inclusive amount, at `ratePct`
 // (default: the platform rate). Example at 18%: 1180 → 180; at 5%: 1050 → 50.

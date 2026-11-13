@@ -2,6 +2,7 @@ import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import type { AppliedCoupon, Coupon, CouponError } from "./types";
+import { EXPIRY_GRACE_MIN } from "@/lib/pricing";
 
 /**
  * A coupon use stops counting when its order gave the customer nothing: the
@@ -24,7 +25,9 @@ export async function releaseDeadCouponUses(scope: { userId?: string | null; cou
   if (error || !uses?.length) return;
   const orderIds = [...new Set((uses as Array<{ order_id: string }>).map(u => u.order_id))];
   const { data: orders } = await sb.from("orders").select("id, status, expires_at").in("id", orderIds);
-  const now = Date.now();
+  // An unpaid order counts as dead only once it is past the grace a payment
+  // under way gets (113) — the same moment cancel_expired_orders takes it.
+  const now = Date.now() - EXPIRY_GRACE_MIN * 60_000;
   const dead = new Set(
     ((orders ?? []) as Array<{ id: string; status: string; expires_at: string | null }>)
       .filter(

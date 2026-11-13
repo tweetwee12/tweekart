@@ -1,20 +1,23 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { notifyPaymentExpired } from "@/features/notifications/order-push";
+import { EXPIRY_GRACE_MIN } from "@/lib/pricing";
 
 // POST /api/cron/cancel-expired-orders
-// Cancels pending_payment orders whose expires_at has elapsed and restores
-// their reserved stock, then tells each customer by push. Scheduled daily in
-// vercel.json (Hobby allows no more often); guarded with CRON_SECRET, which
-// Vercel Cron sends as a bearer token.
+// Cancels pending_payment orders more than EXPIRY_GRACE_MIN past their
+// expires_at and restores their reserved stock, then tells each customer by
+// push. Called every 5 minutes by pg_cron through pg_net when an order is due
+// (migration 113, PUSH_SCHEDULER_SECRET from Supabase Vault), and daily by
+// Vercel Cron (CRON_SECRET) as a backup — it used to run only daily, so an
+// abandoned checkout held its stock for up to a day.
 
 export const runtime = "nodejs";
 
 export async function POST(req: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return NextResponse.json({ ok: false, reason: "not_configured" }, { status: 500 });
+  const secrets = [process.env.CRON_SECRET, process.env.PUSH_SCHEDULER_SECRET].filter((s): s is string => !!s);
+  if (secrets.length === 0) return NextResponse.json({ ok: false, reason: "not_configured" }, { status: 500 });
   const auth = req.headers.get("authorization") ?? "";
-  if (auth !== `Bearer ${secret}`) {
+  if (!secrets.some(s => auth === `Bearer ${s}`)) {
     return NextResponse.json({ ok: false, reason: "unauthorized" }, { status: 401 });
   }
 
@@ -26,7 +29,7 @@ export async function POST(req: Request) {
     .select("id")
     .eq("status", "pending_payment")
     .eq("payment_status", "pending")
-    .lt("expires_at", new Date().toISOString());
+    .lt("expires_at", new Date(Date.now() - EXPIRY_GRACE_MIN * 60_000).toISOString());
   const dueIds = ((due ?? []) as Array<{ id: string }>).map(r => r.id);
 
   const { data, error } = await sb.rpc("cancel_expired_orders");
