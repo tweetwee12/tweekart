@@ -4,7 +4,7 @@ import { requireAdmin } from "@/features/admin/auth";
 import { writeAuditLog } from "@/features/admin/audit";
 import { notifyRefund, notifyReturnDecision } from "@/features/notifications/order-push";
 import { refundPayment } from "@/lib/razorpay";
-import { recordRefund } from "@/features/refunds/server";
+import { markOrderRefundedIfFull, recordRefund } from "@/features/refunds/server";
 import { returnRefundLimit } from "@/features/refunds/limit";
 
 // POST /api/admin/returns/[id]
@@ -63,7 +63,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           message:
             `At most ${limit.max} for the returned items` +
             (limit.alreadyRefunded > 0 ? ` (${limit.alreadyRefunded} already refunded or promised on this order)` : "") +
-            ". Refund delivery separately with Issue refund."
+            ". A return refunds goods only, never delivery or items the customer kept."
         },
         { status: 400 }
       );
@@ -125,9 +125,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { error: updErr } = await sb.from("returns").update(patch).eq("id", id);
   if (updErr) return NextResponse.json({ ok: false, reason: updErr.message }, { status: 500 });
 
-  // Mark the order itself refunded so the buyer can see it.
+  // The order shows "refunded" only once refunds cover all of it — a partial
+  // return leaves the rest of the order paid for.
   if (action === "refund") {
-    await sb.from("orders").update({ payment_status: "refunded" }).eq("id", ret.order_id);
+    await markOrderRefundedIfFull(ret.order_id);
     notifyRefund(ret.order_id, ret.refund_amount ?? null);
   } else {
     notifyReturnDecision(ret.order_id, patch.status as "approved" | "rejected" | "received");

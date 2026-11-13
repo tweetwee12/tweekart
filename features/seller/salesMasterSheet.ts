@@ -28,6 +28,12 @@ export type SellerSaleRow = {
   unit_price: number;
   billing_price: number; // line_total
   platform_charge: number; // commission_amount snapshot at checkout
+  /**
+   * B2C: this line's share of the parcel's settlement (083) — commission,
+   * fees, delivery the seller pays, TCS and TDS all taken off; 0 for a line a
+   * refunded return took back (110). Before a settlement exists, and for B2B,
+   * the checkout stamp (price − platform charge).
+   */
   net_to_seller: number;
   customer_name: string | null;
   shipping_address: SellerShippingAddress | null;
@@ -50,6 +56,45 @@ export type SellerSalesFilter = {
   channel?: SaleChannel | "all";
   q?: string;
 };
+
+type ParcelSettlementRow = { settlement: number; gross: number; lines: Array<{ order_item_id?: string }> };
+
+/** The seller's settlement snapshot per order (083), for "Net to you". */
+async function parcelSettlements(sellerId: string, orderIds: string[]): Promise<Map<string, ParcelSettlementRow>> {
+  const out = new Map<string, ParcelSettlementRow>();
+  for (let i = 0; i < orderIds.length; i += 200) {
+    const { data, error } = await supabaseAdmin()
+      .from("order_financial_snapshots")
+      .select("order_id, settlement, gross, lines")
+      .eq("seller_id", sellerId)
+      .in("order_id", orderIds.slice(i, i + 200));
+    if (error) {
+      console.error("[seller-sales] settlement read failed:", error.message);
+      return out;
+    }
+    for (const r of (data ?? []) as Array<{ order_id: string; settlement: number | string; gross: number | string; lines: unknown }>) {
+      out.set(r.order_id, {
+        settlement: Number(r.settlement),
+        gross: Number(r.gross),
+        lines: Array.isArray(r.lines) ? (r.lines as Array<{ order_item_id?: string }>) : []
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * One line's share of its parcel's settlement, by value. A settlement whose
+ * lines carry their order-line ids (111) and lacks this one: a refunded return
+ * took it back, so it earns nothing. Null when there is no settlement to read.
+ */
+function lineSettlement(s: ParcelSettlementRow | undefined, lineId: string, lineTotal: number): number | null {
+  if (!s) return null;
+  const keyed = s.lines.some(l => l && typeof l === "object" && "order_item_id" in l);
+  if (keyed && !s.lines.some(l => l.order_item_id === lineId)) return 0;
+  if (!(s.gross > 0)) return keyed ? 0 : null;
+  return Math.round(((s.settlement * lineTotal) / s.gross) * 100) / 100;
+}
 
 export async function getSellerSalesMasterSheet(sellerId: string, opts: SellerSalesFilter = {}): Promise<SellerSaleRow[]> {
   const sb = await supabaseServer();
@@ -90,7 +135,9 @@ export async function getSellerSalesMasterSheet(sellerId: string, opts: SellerSa
     const { data, error } = await q;
     if (error) throw error;
 
-    for (const it of (data ?? []) as unknown as B2CItemRow[]) {
+    const items = (data ?? []) as unknown as B2CItemRow[];
+    const settlements = await parcelSettlements(sellerId, [...new Set(items.map(i => i.order_id))]);
+    for (const it of items) {
       const order = Array.isArray(it.order) ? it.order[0] : it.order;
       if (!order) continue;
       rows.push({
@@ -107,7 +154,7 @@ export async function getSellerSalesMasterSheet(sellerId: string, opts: SellerSa
         unit_price: it.unit_price,
         billing_price: it.line_total,
         platform_charge: it.commission_amount ?? 0,
-        net_to_seller: it.net_to_seller ?? it.line_total,
+        net_to_seller: lineSettlement(settlements.get(it.order_id), it.id, it.line_total) ?? it.net_to_seller ?? it.line_total,
         customer_name: order.address_snapshot?.name ?? null,
         shipping_address: order.address_snapshot ?? null
       });

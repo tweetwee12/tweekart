@@ -146,7 +146,7 @@ export function ReturnsWorkflow({ rows }: { rows: AdminReturnRow[] }) {
                       const limit = r.refund_limit;
                       const amt = prompt(
                         limit != null
-                          ? `Refund for the returned items, in ₹ (at most ${rupees(limit)}; delivery is refunded separately with Issue refund)`
+                          ? `Refund for the returned items, in ₹ (at most ${rupees(limit)} — the items after the coupon; delivery is not refunded with a return)`
                           : `Refund amount in ₹ (order total: ${rupees(orderTotal)})`,
                         String(limit ?? orderTotal)
                       );

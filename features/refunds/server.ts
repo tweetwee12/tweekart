@@ -98,3 +98,35 @@ export async function listOrderRefunds(orderId: string): Promise<OrderRefund[]> 
     reference: r.reference ?? razorpay_refund_id
   }));
 }
+
+/**
+ * Mark an order "refunded" only once its refunds (failed ones aside) cover the
+ * whole order total. A partial refund — one returned item, part of an order —
+ * leaves the payment status as it was: the customer still paid for, and kept,
+ * the rest. (payment_status has no "partially refunded" value; reports derive
+ * that from the refunds table.) Every path that refunds used to set
+ * "refunded" outright, so one returned item marked the whole order refunded
+ * and blocked any further admin refund on it.
+ */
+export async function markOrderRefundedIfFull(orderId: string): Promise<boolean> {
+  const sb = supabaseAdmin();
+  const [{ data: order }, { data: refunds }] = await Promise.all([
+    sb.from("orders").select("total").eq("id", orderId).maybeSingle(),
+    sb.from("refunds").select("amount, status").eq("order_id", orderId)
+  ]);
+  const total = Number((order as { total: number } | null)?.total ?? 0);
+  const refunded = ((refunds ?? []) as Array<{ amount: number; status: string }>)
+    .filter(r => r.status !== "failed")
+    .reduce((t, r) => t + Number(r.amount), 0);
+  if (total <= 0 || refunded < total) return false;
+  await sb.from("orders").update({ payment_status: "refunded" }).eq("id", orderId);
+  return true;
+}
+
+/** Rupees already refunded (or on their way) on an order, failed refunds aside. */
+export async function refundedSoFar(orderId: string): Promise<number> {
+  const { data } = await supabaseAdmin().from("refunds").select("amount, status").eq("order_id", orderId);
+  return ((data ?? []) as Array<{ amount: number; status: string }>)
+    .filter(r => r.status !== "failed")
+    .reduce((t, r) => t + Number(r.amount), 0);
+}

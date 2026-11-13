@@ -6,7 +6,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { promisedDeliveryAt } from "@/lib/order-journey";
 import { getAuthUserId, getAuthUserIdFromRequest } from "@/features/cart/server";
 import { getAddress } from "@/features/addresses/server";
-import { resolveStoredCoupon, validateCoupon, errorCopy } from "@/features/coupons/server";
+import { releaseDeadCouponUses, resolveStoredCoupon, validateCoupon, errorCopy } from "@/features/coupons/server";
 import { COD_MAX, PENDING_ORDER_TTL_MIN, computeTax, lineGstPct } from "@/lib/pricing";
 import { checkoutPincode, quoteDelivery, type DeliveryQuote } from "@/features/shipping/pricing";
 import { getSellerSupplyScopes, intrastateViolations } from "@/features/seller/supply-scope";
@@ -528,6 +528,9 @@ export async function createBuyNowOrder(
   const ownState = await ownStateIssues([productId], address.state);
   if (ownState.length) return { ok: false, reason: "own_state_only", issues: ownState };
 
+  // place_buy_now_order counts coupon uses itself: free the dead ones first.
+  if (couponCode) await releaseDeadCouponUses({ userId });
+
   // Priced here, from the order's own address and payment method — never
   // taken from the client (067).
   const delivery = await quoteDelivery(
@@ -595,6 +598,9 @@ export async function createOrderFromCart(
   // their own state (migration 102). Checked against THIS order's address.
   const ownState = await ownStateIssues(lines.map(l => l.product_id), address.state);
   if (ownState.length) return { ok: false, reason: "own_state_only", issues: ownState };
+
+  // place_order counts coupon uses itself: free the dead ones first.
+  if (couponCode) await releaseDeadCouponUses({ userId });
 
   const delivery = await quoteDelivery(
     lines.map(l => ({ product_id: l.product_id, qty: l.qty })),

@@ -8,9 +8,8 @@
  * seller's credit note (return_items_fill → issue_return_credit_notes), and a
  * credit note can only reduce what its invoice charged — refunding the whole
  * order total for one returned item used to issue a credit note larger than
- * the item's invoice line, and pay the customer back for goods they kept. A
- * delivery refund, when deserved, goes through the admin's own refund, which
- * issues no credit note.
+ * the item's invoice line, and pay the customer back for goods they kept.
+ * Delivery is not refunded with a return.
  *
  * It is also never more than the customer has left to get back on the order.
  */

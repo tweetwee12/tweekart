@@ -1,6 +1,45 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 import type { AppliedCoupon, Coupon, CouponError } from "./types";
+
+/**
+ * A coupon use stops counting when its order gave the customer nothing: the
+ * order was cancelled or rejected, or it was never paid and has expired.
+ * place_order records the use the moment the order is created — before
+ * payment — and nothing ever released it, so a failed payment or a
+ * cancellation used the coupon up for good, and abandoned checkouts ran
+ * limited coupons out. The database releases it when an order is cancelled
+ * (migration 111); this also covers an unpaid order between expiring and the
+ * daily cron cancelling it. Run before counting uses, and before placing an
+ * order (place_order counts them itself).
+ */
+export async function releaseDeadCouponUses(scope: { userId?: string | null; couponId?: string | null }): Promise<void> {
+  if (!scope.userId && !scope.couponId) return;
+  const sb = supabaseAdmin();
+  let q = sb.from("coupon_redemptions").select("id, order_id").not("order_id", "is", null);
+  if (scope.userId) q = q.eq("user_id", scope.userId);
+  if (scope.couponId) q = q.eq("coupon_id", scope.couponId);
+  const { data: uses, error } = await q.limit(1000);
+  if (error || !uses?.length) return;
+  const orderIds = [...new Set((uses as Array<{ order_id: string }>).map(u => u.order_id))];
+  const { data: orders } = await sb.from("orders").select("id, status, expires_at").in("id", orderIds);
+  const now = Date.now();
+  const dead = new Set(
+    ((orders ?? []) as Array<{ id: string; status: string; expires_at: string | null }>)
+      .filter(
+        o =>
+          o.status === "cancelled" ||
+          o.status === "rejected" ||
+          (o.status === "pending_payment" && !!o.expires_at && Date.parse(o.expires_at) < now)
+      )
+      .map(o => o.id)
+  );
+  const ids = (uses as Array<{ id: string; order_id: string }>).filter(u => dead.has(u.order_id)).map(u => u.id);
+  if (ids.length === 0) return;
+  const { error: delErr } = await sb.from("coupon_redemptions").delete().in("id", ids);
+  if (delErr) console.error("[coupons] could not release dead coupon uses:", delErr.message);
+}
 
 function describe(c: Coupon): string {
   if (c.kind === "percent") return `${c.code} · ${c.value}% off`;
@@ -52,6 +91,9 @@ export async function validateCoupon(
   if (coupon.valid_to && now > new Date(coupon.valid_to).getTime()) return { ok: false, reason: "expired" };
   if (subtotal < coupon.min_subtotal) return { ok: false, reason: "below_min" };
 
+  // Uses on cancelled or expired orders do not count against any limit.
+  await releaseDeadCouponUses({ userId, couponId: coupon.usage_limit != null ? coupon.id : null });
+
   if (coupon.usage_limit != null) {
     const { count } = await sb
       .from("coupon_redemptions")
@@ -69,11 +111,13 @@ export async function validateCoupon(
     if ((userCount ?? 0) >= coupon.per_user_limit) return { ok: false, reason: "user_limit" };
 
     if (coupon.first_order_only) {
+      // Any order that went through counts — a COD order included (its
+      // payment_status stays "pending" until delivery), not only a paid one.
       const { count: orderCount } = await sb
         .from("orders")
         .select("id", { count: "exact", head: true })
         .eq("user_id", userId)
-        .eq("payment_status", "paid");
+        .not("status", "in", "(pending_payment,cancelled,rejected)");
       if ((orderCount ?? 0) > 0) return { ok: false, reason: "first_order_only" };
     }
   }
