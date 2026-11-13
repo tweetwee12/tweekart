@@ -108,13 +108,20 @@ export type ParcelFacts = {
   tcs_amount: number;
   /** Σ taxable of the parcel's order lines today; null if the lines could not be read. */
   recomputed_taxable: number | null;
-  snapshot: { tcs: number; posted_at: string | null; posted_txn: string | null } | null;
+  /** `gross` 0 = nothing to post (a free order, or every line returned — 110). */
+  snapshot: { tcs: number; posted_at: string | null; posted_txn: string | null; gross?: number } | null;
   /** A ledger 'sale' transaction exists for the snapshot's posted_txn. */
   sale_txn_exists: boolean;
   /** A ledger 'reversal' transaction exists for this order and seller. */
   reversal_exists: boolean;
-  /** Any return on the order touching this seller that is not rejected. */
+  /** A return touching this seller still in progress (requested, approved or received) — it holds the settlement (110). */
   has_return: boolean;
+  /**
+   * Taxable value of this seller's lines a refunded return took back (they got
+   * a credit note). Since 110 the settlement leaves them out, so its TCS is the
+   * kept lines' only. 0/undefined: nothing returned.
+   */
+  returned_taxable?: number;
   /** Refunded returns with this seller's goods and no credit note; undefined when 106 is absent. */
   refunds_without_note?: number;
 };
@@ -165,7 +172,14 @@ export function checkParcel(p: ParcelFacts, opts: { now: Date; holdDays: number 
       );
     }
 
-    if (p.snapshot && Math.abs(p.snapshot.tcs - p.tcs_amount) > 0.01) {
+    // After a partial return the settlement withholds TCS on the kept lines
+    // only (110); before it posts it may still show the whole parcel's.
+    const keptTcs = (p.returned_taxable ?? 0) > 0 ? round2((p.tcs_taxable_value - (p.returned_taxable ?? 0)) * p.tcs_rate) : null;
+    if (
+      p.snapshot &&
+      Math.abs(p.snapshot.tcs - p.tcs_amount) > 0.01 &&
+      (keptTcs === null || Math.abs(p.snapshot.tcs - keptTcs) > 0.01)
+    ) {
       push(
         "snapshot_tcs",
         "danger",
@@ -184,7 +198,7 @@ export function checkParcel(p: ParcelFacts, opts: { now: Date; holdDays: number 
         push(
           "held_by_return",
           "info",
-          `Delivered ${days} days ago; a return on the order holds the whole parcel's settlement, even for items not returned.`
+          `Delivered ${days} days ago; a return still being processed holds this parcel's settlement until it is refunded or rejected.`
         );
       } else {
         push("not_settled", "warning", `Delivered ${days} days ago and still not posted to the seller's ledger.`);
@@ -192,7 +206,8 @@ export function checkParcel(p: ParcelFacts, opts: { now: Date; holdDays: number 
     }
   }
 
-  if (p.snapshot?.posted_at && !p.sale_txn_exists) {
+  // A Rs 0 settlement (a free order, or every line returned) posts nothing by design.
+  if (p.snapshot?.posted_at && !p.sale_txn_exists && p.snapshot.gross !== 0) {
     push("posted_without_sale", "danger", "The settlement says it was posted, but the ledger has no sale transaction for it.");
   }
   if (cancelled && p.snapshot?.posted_at && !p.reversal_exists) {

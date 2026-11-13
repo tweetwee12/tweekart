@@ -82,6 +82,21 @@ test.describe("parcel checks", () => {
     expect(codes(clean({ snapshot: { tcs: 4, posted_at: null, posted_txn: null } }))).toContain("snapshot_tcs");
   });
 
+  test("after a partial return the settlement withholds TCS on the kept lines only (110)", () => {
+    // Rs 1,000 taxable, Rs 400 of it returned and refunded: 0.5% of Rs 600 = Rs 3.
+    const kept = { returned_taxable: 400, snapshot: { tcs: 3, posted_at: "2026-10-13T10:00:00Z", posted_txn: "t1", gross: 708 } };
+    expect(codes(clean(kept))).not.toContain("snapshot_tcs");
+    // Not posted yet, still the whole parcel's: also fine.
+    expect(codes(clean({ returned_taxable: 400, snapshot: { tcs: 5, posted_at: null, posted_txn: null } }))).not.toContain("snapshot_tcs");
+    // Anything else is still wrong.
+    expect(codes(clean({ returned_taxable: 400, snapshot: { tcs: 4, posted_at: null, posted_txn: null } }))).toContain("snapshot_tcs");
+  });
+
+  test("a Rs 0 settlement (every line returned) posts nothing, and that is not an error", () => {
+    const zero = { snapshot: { tcs: 0, posted_at: "2026-10-13T10:00:00Z", posted_txn: null, gross: 0 }, sale_txn_exists: false, returned_taxable: 1000 };
+    expect(codes(clean(zero))).not.toContain("posted_without_sale");
+  });
+
   test("a cancelled parcel's TCS stamp is not checked", () => {
     expect(codes(clean({ status: "cancelled", tcs_amount: 99, snapshot: null }))).toEqual([]);
   });

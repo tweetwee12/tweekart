@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { estimatePackageDelivery } from "@/features/shipping/estimate";
 import { FLAT_DELIVERY_FEE } from "@/lib/pricing";
+import { getSellerSupplyScopes } from "@/features/seller/supply-scope";
 
 /**
  * The seller financial system (migration 083). Every number comes from
@@ -434,25 +435,97 @@ export type TaxRow = {
   gst_on_fees: number;
 };
 
+/**
+ * TDS (194-O) and TCS (section 52) per seller per month, for Form 26Q and to
+ * check the TCS ledger: from settlements POSTED to the seller ledger, by the
+ * India-time month they posted. That is when both are actually deducted —
+ * finance_post_eligible() credits tds_payable and tcs_payable as it credits
+ * the seller. (It used to sum every parcel by the month it was ORDERED,
+ * delivered or not, and parcels that were returned — counting TDS that was
+ * never deducted, in the wrong month.) GSTR-8 itself counts supplies by
+ * delivery month: use Admin → GST for that return.
+ *
+ * Sums posted snapshots here rather than in SQL: a read-only report, so no
+ * migration is needed to correct it.
+ */
 export async function getTaxReport(days: number): Promise<TaxRow[]> {
   const since = new Date(Date.now() - days * 86_400_000).toISOString();
-  const { data, error } = await supabaseAdmin().rpc("admin_finance_tax_report", { p_since: since });
-  if (error) throw new Error(`admin_finance_tax_report failed: ${error.message}`);
-  return ((data ?? []) as Array<Record<string, unknown>>).map(r => ({
-    month: String(r.month),
-    seller_id: String(r.seller_id),
-    business_name: (r.business_name as string | null) ?? null,
-    pan_number: (r.pan_number as string | null) ?? null,
-    gst_number: (r.gst_number as string | null) ?? null,
-    parcels: num(r.parcels),
-    gross: num(r.gross),
-    taxable: num(r.taxable),
-    tcs: num(r.tcs),
-    tds: num(r.tds),
-    commission: num(r.commission),
-    gst_on_fees: num(r.gst_on_fees)
-  }));
+  const sb = supabaseAdmin();
+  type Snap = {
+    seller_id: string;
+    gross: number | string;
+    taxable: number | string;
+    tcs: number | string;
+    tds: number | string;
+    commission: number | string;
+    gst_on_fees: number | string;
+    posted_at: string;
+  };
+  const snaps: Snap[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb
+      .from("order_financial_snapshots")
+      .select("seller_id, gross, taxable, tcs, tds, commission, gst_on_fees, posted_at")
+      .not("posted_at", "is", null)
+      .gte("posted_at", since)
+      .order("posted_at")
+      .order("order_id")
+      .order("seller_id")
+      .range(from, from + 999);
+    if (error) throw new Error(`tax report read failed: ${error.message}`);
+    const page = (data ?? []) as Snap[];
+    snaps.push(...page);
+    if (page.length < 1000) break;
+  }
+  // A ₹0 parcel (a free test order) is marked posted with nothing posted.
+  const posted = snaps.filter(s => num(s.gross) !== 0);
+  const sellerIds = [...new Set(posted.map(s => s.seller_id))];
+  const [{ data: sellers }, scopes] = await Promise.all([
+    sellerIds.length
+      ? sb.from("sellers").select("user_id, business_name, pan_number").in("user_id", sellerIds)
+      : Promise.resolve({ data: [] as Array<{ user_id: string; business_name: string | null; pan_number: string | null }> }),
+    getSellerSupplyScopes(sellerIds)
+  ]);
+  const sellerById = new Map(
+    ((sellers ?? []) as Array<{ user_id: string; business_name: string | null; pan_number: string | null }>).map(s => [s.user_id, s])
+  );
+
+  const istMonth = (iso: string) => new Date(Date.parse(iso) + 330 * 60_000).toISOString().slice(0, 7);
+  const rows = new Map<string, TaxRow>();
+  for (const s of posted) {
+    const month = istMonth(s.posted_at);
+    const key = `${month}|${s.seller_id}`;
+    let r = rows.get(key);
+    if (!r) {
+      const who = sellerById.get(s.seller_id);
+      r = {
+        month,
+        seller_id: s.seller_id,
+        business_name: who?.business_name ?? null,
+        pan_number: who?.pan_number?.trim() || null,
+        gst_number: scopes.get(s.seller_id)?.gstin ?? null,
+        parcels: 0,
+        gross: 0,
+        taxable: 0,
+        tcs: 0,
+        tds: 0,
+        commission: 0,
+        gst_on_fees: 0
+      };
+      rows.set(key, r);
+    }
+    r.parcels += 1;
+    r.gross = round2(r.gross + num(s.gross));
+    r.taxable = round2(r.taxable + num(s.taxable));
+    r.tcs = round2(r.tcs + num(s.tcs));
+    r.tds = round2(r.tds + num(s.tds));
+    r.commission = round2(r.commission + num(s.commission));
+    r.gst_on_fees = round2(r.gst_on_fees + num(s.gst_on_fees));
+  }
+  return [...rows.values()].sort((a, b) => b.month.localeCompare(a.month) || (a.business_name ?? "").localeCompare(b.business_name ?? ""));
 }
+
+const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 export type LedgerTxn = {
   id: string;

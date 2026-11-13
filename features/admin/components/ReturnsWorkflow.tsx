@@ -30,7 +30,7 @@ export function ReturnsWorkflow({ rows }: { rows: AdminReturnRow[] }) {
         body: JSON.stringify({ action, ...extra })
       });
       const out = await res.json().catch(() => ({}));
-      if (!res.ok || !out.ok) alert(`Failed: ${out.reason ?? res.statusText}`);
+      if (!res.ok || !out.ok) alert(`Failed: ${out.message ?? out.reason ?? res.statusText}`);
       else startTransition(() => router.refresh());
     } finally { setBusyId(null); }
   }
@@ -141,7 +141,15 @@ export function ReturnsWorkflow({ rows }: { rows: AdminReturnRow[] }) {
                   <button
                     type="button"
                     onClick={() => {
-                      const amt = prompt(`Refund amount in ₹ (order total: ${rupees(orderTotal)})`, String(orderTotal));
+                      // The returned goods after the coupon — not the order total, which
+                      // also holds delivery and any items the customer is keeping.
+                      const limit = r.refund_limit;
+                      const amt = prompt(
+                        limit != null
+                          ? `Refund for the returned items, in ₹ (at most ${rupees(limit)}; delivery is refunded separately with Issue refund)`
+                          : `Refund amount in ₹ (order total: ${rupees(orderTotal)})`,
+                        String(limit ?? orderTotal)
+                      );
                       if (amt == null) return;
                       const n = Number(amt);
                       if (!Number.isFinite(n) || n < 0) { alert("Invalid amount"); return; }

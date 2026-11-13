@@ -11,7 +11,7 @@ import {
   SupplierLines,
   TaxSummaryRows
 } from "@/features/orders/components/GstDocumentParts";
-import { documentDate, taxSummary } from "@/lib/gst-invoice";
+import { documentDate, inr2, taxSummary } from "@/lib/gst-invoice";
 import { stateCodeFromName } from "@/lib/gst-state-codes";
 import { lineGstPct } from "@/lib/pricing";
 import { COMPANY } from "@/lib/company";
@@ -216,13 +216,32 @@ export default async function SellerInvoicePage({
             </div>
           )}
 
-          {/* Not part of the invoice: what this sale earns the seller. */}
+          {/* Not part of the invoice: what this sale earns the seller — the
+              settlement the ledger posts (083), so every deduction is shown,
+              not just the platform charge. B2B has no snapshot: the old figure. */}
           <div className="mt-6 ml-auto w-72 rounded-md bg-[var(--bg-page)] p-3 print:hidden">
             <div className="text-[11px] font-bold uppercase tracking-wider text-ink-500 mb-1">Your earnings (not on the invoice)</div>
-            <dl className="space-y-1 text-[13px]">
-              <Row label="Platform charge" value={`− ${rupees(order.platform_charge)}`} />
-              <Row label="Net to you" value={rupees(order.net_to_seller)} />
-            </dl>
+            {order.settlement ? (
+              <dl className="space-y-1 text-[13px]">
+                <Row label="Platform charge" value={`− ${inr2(order.settlement.commission)}`} />
+                {order.settlement.platform_fee > 0 && <Row label="Platform fee" value={`− ${inr2(order.settlement.platform_fee)}`} />}
+                {order.settlement.gst_on_fees > 0 && <Row label="GST on charges" value={`− ${inr2(order.settlement.gst_on_fees)}`} />}
+                {order.settlement.shipping > 0 && <Row label="Delivery you pay" value={`− ${inr2(order.settlement.shipping)}`} />}
+                {order.settlement.tcs > 0 && <Row label="GST TCS" value={`− ${inr2(order.settlement.tcs)}`} />}
+                {order.settlement.tds > 0 && <Row label="Income-tax TDS" value={`− ${inr2(order.settlement.tds)}`} />}
+                <Row label="Net to you" value={inr2(order.settlement.settlement)} />
+                <p className="pt-1 text-[11px] text-ink-500">
+                  {order.settlement.posted_at
+                    ? "Added to your balance."
+                    : "Added to your balance after delivery and the return window, if nothing is returned."}
+                </p>
+              </dl>
+            ) : (
+              <dl className="space-y-1 text-[13px]">
+                <Row label="Platform charge" value={`− ${rupees(order.platform_charge)}`} />
+                <Row label="Net to you" value={rupees(order.net_to_seller)} />
+              </dl>
+            )}
           </div>
 
           {creditNotes.length > 0 && (

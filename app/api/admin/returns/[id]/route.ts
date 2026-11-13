@@ -5,9 +5,13 @@ import { writeAuditLog } from "@/features/admin/audit";
 import { notifyRefund, notifyReturnDecision } from "@/features/notifications/order-push";
 import { refundPayment } from "@/lib/razorpay";
 import { recordRefund } from "@/features/refunds/server";
+import { returnRefundLimit } from "@/features/refunds/limit";
 
 // POST /api/admin/returns/[id]
 //   { action: "approve",  refund_amount: number, note?: string }
+//     refund_amount may not exceed the returned goods after the coupon, nor
+//     what is left of the order after other refunds (features/refunds/limit.ts):
+//     it becomes the seller's credit note, which cannot exceed the invoice.
 //   { action: "reject",   note: string }
 //   { action: "receive",  note?: string }
 //   { action: "refund",   note?: string, reference?: string }
@@ -26,7 +30,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const sb = await supabaseServer();
   const { data: ret, error: readErr } = await sb
     .from("returns")
-    .select("id, order_id, user_id, status, refund_amount, refund_upi")
+    .select("id, order_id, user_id, status, refund_amount, refund_upi, item_ids")
     .eq("id", id)
     .maybeSingle();
   if (readErr || !ret) return NextResponse.json({ ok: false, reason: "not_found" }, { status: 404 });
@@ -47,6 +51,22 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const amount = Math.round(Number(body?.refund_amount));
     if (!Number.isFinite(amount) || amount < 0) {
       return NextResponse.json({ ok: false, reason: "invalid_refund_amount" }, { status: 400 });
+    }
+    const limit = await returnRefundLimit(ret as { id: string; order_id: string; item_ids: string[] | null });
+    if (!limit) return NextResponse.json({ ok: false, reason: "not_found" }, { status: 404 });
+    if (amount > limit.max) {
+      return NextResponse.json(
+        {
+          ok: false,
+          reason: "refund_exceeds_returned_goods",
+          max: limit.max,
+          message:
+            `At most ${limit.max} for the returned items` +
+            (limit.alreadyRefunded > 0 ? ` (${limit.alreadyRefunded} already refunded or promised on this order)` : "") +
+            ". Refund delivery separately with Issue refund."
+        },
+        { status: 400 }
+      );
     }
     patch.status = "approved";
     patch.refund_amount = amount;

@@ -4,6 +4,7 @@ import { COMPANY } from "@/lib/company";
 import { GST_RATE } from "@/lib/pricing";
 import { stateCodeFromGstin, stateCodeFromName, stateNameFromCode } from "@/lib/gst-state-codes";
 import { round2 } from "@/lib/tcs";
+import { snapshotGstin } from "@/lib/gst/buyer-gstin";
 import { PAGE_SIZE, type SalesQuery } from "../sales-query";
 import { rpcFilter, type Paged } from "./sales";
 
@@ -196,7 +197,10 @@ export function toExecutionRow(r: RawRow): ExecutionRow {
     pickup_address: pickup,
     buyer_id: r.customer_id,
     buyer_name: r.customer_name ?? r.address?.name ?? null,
-    buyer_gstin: r.buyer_gstin,
+    // B2C: the GSTIN the customer gave at checkout for a GST invoice, frozen in
+    // the order's address snapshot — the one on the invoice. Their profile's
+    // GST number has nothing to do with a consumer order. B2B: the profile's.
+    buyer_gstin: r.channel === "b2c" ? snapshotGstin(r.address) : r.buyer_gstin,
     // Checkout takes one address; it is the buyer's address and the delivery address.
     buyer_address: delivery,
     delivery_address: delivery,

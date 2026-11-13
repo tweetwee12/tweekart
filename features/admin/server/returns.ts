@@ -2,6 +2,7 @@ import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
 import { getAuthEmailMap } from "./_auth-users";
 import { presignDownload } from "@/lib/r2";
+import { returnRefundLimit } from "@/features/refunds/limit";
 
 // ----------- Returns -----------------------------------------------------
 
@@ -32,6 +33,12 @@ export type AdminReturnRow = {
   photo_urls: string[];
   refund_upi: string | null;
   payment_method: string | null;
+  /**
+   * For a return still to be decided: the most it may refund — the returned
+   * goods after the coupon, within what is left of the order
+   * (features/refunds/limit.ts). Null once decided.
+   */
+  refund_limit: number | null;
 };
 
 export async function listAdminReturns(
@@ -75,6 +82,19 @@ export async function listAdminReturns(
       lineById.set(l.id, { name: l.name, qty: l.qty, variant: l.variant_attributes ? Object.values(l.variant_attributes).join(" · ") : null });
     }
   }
+  // The refund limit of each return still to be decided (the approve prompt's default).
+  const limits = new Map<string, number>();
+  await Promise.all(
+    rows
+      .filter(r => r.status === "requested")
+      .map(async r => {
+        const order = Array.isArray(r.order) ? r.order[0] ?? null : r.order;
+        if (!order) return;
+        const l = await returnRefundLimit({ id: r.id, order_id: order.id, item_ids: r.item_ids }).catch(() => null);
+        if (l) limits.set(r.id, l.max);
+      })
+  );
+
   // Evidence photos live in the private bucket: short-lived links, minted per view.
   const photoUrls = new Map<string, string[]>();
   await Promise.all(
@@ -105,7 +125,8 @@ export async function listAdminReturns(
         : null,
       photo_urls: photoUrls.get(r.id) ?? [],
       refund_upi: r.refund_upi,
-      payment_method: (order as { payment_method?: string } | null)?.payment_method ?? null
+      payment_method: (order as { payment_method?: string } | null)?.payment_method ?? null,
+      refund_limit: limits.get(r.id) ?? null
     };
   });
 }

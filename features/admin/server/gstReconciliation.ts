@@ -138,7 +138,11 @@ export async function getReconciliation(now = new Date()): Promise<Reconciliatio
   const orders = new Map<string, { order_no: string; placed_at: string | null }>();
   const taxable = new Map<string, number>();
   const linesRead = new Set<string>();
-  const snapshots = new Map<string, { tcs: number; posted_at: string | null; posted_txn: string | null }>();
+  const snapshots = new Map<string, { tcs: number; posted_at: string | null; posted_txn: string | null; gross: number }>();
+  /** Taxable value of each order line, by line id (for what a refunded return took back). */
+  const lineTaxableById = new Map<string, number>();
+  /** Lines a refunded return took back (amount > 0 — they got a credit note), per order|seller. */
+  const returnedLines = new Map<string, Set<string>>();
   const txns = new Map<string, { kind: string; order_id: string | null; seller_id: string | null }>();
   const returnsBy = new Map<string, { return_id: string; status: string }[]>();
   const notes = new Set<string>();
@@ -148,10 +152,10 @@ export async function getReconciliation(now = new Date()): Promise<Reconciliatio
     const part = orderIds.slice(i, i + 300);
     const [o, items, snaps, tx, rets, cn] = await Promise.all([
       sb.from("orders").select("id, order_no, placed_at, created_at").in("id", part),
-      sb.from("order_items").select("order_id, seller_id, line_total, gst_rate_pct").in("order_id", part),
-      sb.from("order_financial_snapshots").select("order_id, seller_id, tcs, posted_at, posted_txn").in("order_id", part),
+      sb.from("order_items").select("id, order_id, seller_id, line_total, gst_rate_pct").in("order_id", part),
+      sb.from("order_financial_snapshots").select("order_id, seller_id, tcs, posted_at, posted_txn, gross").in("order_id", part),
       sb.from("ledger_transactions").select("id, kind, order_id, seller_id").in("order_id", part),
-      sb.from("return_items").select("order_id, seller_id, return_id, returns!inner(status)").in("order_id", part).neq("returns.status", "rejected"),
+      sb.from("return_items").select("order_id, seller_id, return_id, order_item_id, amount, returns!inner(status)").in("order_id", part).neq("returns.status", "rejected"),
       sb.from("credit_notes").select("return_id, seller_id").in("order_id", part)
     ]);
     if (o.error) throw o.error;
@@ -162,21 +166,28 @@ export async function getReconciliation(now = new Date()): Promise<Reconciliatio
       orders.set(r.id, { order_no: r.order_no, placed_at: r.placed_at ?? r.created_at });
     }
     if (!items.error) {
-      for (const r of (items.data ?? []) as { order_id: string; seller_id: string; line_total: number; gst_rate_pct: number | string | null }[]) {
+      for (const r of (items.data ?? []) as { id: string; order_id: string; seller_id: string; line_total: number; gst_rate_pct: number | string | null }[]) {
         const k = `${r.order_id}|${r.seller_id}`;
         linesRead.add(k);
-        taxable.set(k, (taxable.get(k) ?? 0) + lineTaxable(Number(r.line_total), r.gst_rate_pct === null ? null : Number(r.gst_rate_pct)));
+        const t = lineTaxable(Number(r.line_total), r.gst_rate_pct === null ? null : Number(r.gst_rate_pct));
+        lineTaxableById.set(r.id, t);
+        taxable.set(k, (taxable.get(k) ?? 0) + t);
       }
     }
-    for (const r of (snaps.data ?? []) as { order_id: string; seller_id: string; tcs: number | string; posted_at: string | null; posted_txn: string | null }[]) {
-      snapshots.set(`${r.order_id}|${r.seller_id}`, { tcs: Number(r.tcs), posted_at: r.posted_at, posted_txn: r.posted_txn });
+    for (const r of (snaps.data ?? []) as { order_id: string; seller_id: string; tcs: number | string; posted_at: string | null; posted_txn: string | null; gross: number | string }[]) {
+      snapshots.set(`${r.order_id}|${r.seller_id}`, { tcs: Number(r.tcs), posted_at: r.posted_at, posted_txn: r.posted_txn, gross: Number(r.gross) });
     }
     for (const r of (tx.data ?? []) as { id: string; kind: string; order_id: string | null; seller_id: string | null }[]) {
       txns.set(r.id, r);
     }
-    for (const r of (rets.data ?? []) as unknown as { order_id: string; seller_id: string; return_id: string; returns: { status: string } | { status: string }[] }[]) {
+    for (const r of (rets.data ?? []) as unknown as { order_id: string; seller_id: string; return_id: string; order_item_id: string; amount: number | null; returns: { status: string } | { status: string }[] }[]) {
       const st = Array.isArray(r.returns) ? r.returns[0]?.status : r.returns?.status;
       const k = `${r.order_id}|${r.seller_id}`;
+      if (st === "refunded" && Number(r.amount ?? 0) > 0) {
+        const set = returnedLines.get(k) ?? new Set<string>();
+        set.add(r.order_item_id);
+        returnedLines.set(k, set);
+      }
       const list = returnsBy.get(k) ?? [];
       if (!list.some(x => x.return_id === r.return_id)) list.push({ return_id: r.return_id, status: st ?? "" });
       returnsBy.set(k, list);
@@ -221,7 +232,9 @@ export async function getReconciliation(now = new Date()): Promise<Reconciliatio
       snapshot: snap,
       sale_txn_exists: !!snap?.posted_txn && txns.get(snap.posted_txn)?.kind === "sale",
       reversal_exists: reversals.has(k),
-      has_return: rets.length > 0,
+      // Only a return still in progress holds the settlement (110).
+      has_return: rets.some(r => r.status === "requested" || r.status === "approved" || r.status === "received"),
+      returned_taxable: [...(returnedLines.get(k) ?? [])].reduce((s, id) => s + (lineTaxableById.get(id) ?? 0), 0),
       refunds_without_note: notesAvailable
         ? rets.filter(r => r.status === "refunded" && !notes.has(`${r.return_id}|${c.seller_id}`)).length
         : undefined

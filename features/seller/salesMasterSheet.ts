@@ -1,6 +1,7 @@
 import "server-only";
 import { snapshotGstin } from "@/lib/gst/buyer-gstin";
 import { supabaseServer } from "@/lib/supabase/server";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 import { resolveSalesDateRange, type SaleChannel, type SalesDateRangePreset } from "@/features/admin/server/salesMasterSheet";
 import { getLineHsn, getParcelDocuments, type ParcelDocument, type SupplierSnapshot } from "@/features/orders/documents";
 import { parcelMoney } from "@/features/shipping/consignments";
@@ -209,6 +210,12 @@ export type SellerInvoiceOrder = {
   discount: number;
   platform_charge: number;
   net_to_seller: number;
+  /**
+   * B2C: the parcel's settlement as the ledger will post it (migration 083's
+   * snapshot) — commission, fees, delivery the seller pays, TCS and TDS all
+   * taken off. Null for B2B, and before a snapshot exists.
+   */
+  settlement: SellerParcelSettlement | null;
   /** The seller's own invoice number for this parcel (migration 106); null until accepted, and for B2B. */
   invoice_no: string | null;
   invoice_date: string | null;
@@ -220,6 +227,41 @@ export type SellerInvoiceOrder = {
   /** B2C: the registered business name given with the GSTIN at checkout. */
   buyer_business_name: string | null;
 };
+
+export type SellerParcelSettlement = {
+  commission: number;
+  platform_fee: number;
+  gst_on_fees: number;
+  shipping: number;
+  tcs: number;
+  tds: number;
+  settlement: number;
+  /** When it reached the seller's balance; null while pending or on hold. */
+  posted_at: string | null;
+};
+
+/** One parcel's settlement snapshot, read for the seller who owns it. */
+async function parcelSettlement(orderId: string, sellerId: string): Promise<SellerParcelSettlement | null> {
+  const { data, error } = await supabaseAdmin()
+    .from("order_financial_snapshots")
+    .select("commission, platform_fee, gst_on_fees, shipping, tcs, tds, settlement, posted_at")
+    .eq("order_id", orderId)
+    .eq("seller_id", sellerId)
+    .maybeSingle();
+  if (error || !data) return null;
+  const n = (v: unknown) => Number(v ?? 0);
+  const r = data as Record<string, unknown>;
+  return {
+    commission: n(r.commission),
+    platform_fee: n(r.platform_fee),
+    gst_on_fees: n(r.gst_on_fees),
+    shipping: n(r.shipping),
+    tcs: n(r.tcs),
+    tds: n(r.tds),
+    settlement: n(r.settlement),
+    posted_at: (r.posted_at as string | null) ?? null
+  };
+}
 
 export async function getSellerInvoiceOrder(
   sellerId: string,
@@ -268,10 +310,15 @@ export async function getSellerInvoiceOrder(
     ? await sb.from("products").select("id, hsn_code").in("id", productIds)
     : { data: [] as Array<{ id: string; hsn_code: string | null }> };
   const hsnByProduct = new Map((products ?? []).map(p => [p.id, p.hsn_code]));
-  const [lineHsn, parcels, money] =
+  const [lineHsn, parcels, money, settlement] =
     channel === "b2c"
-      ? await Promise.all([getLineHsn(rows), getParcelDocuments(orderId, sellerId), parcelMoney([orderId], sellerId)])
-      : [new Map<string, string | null>(), new Map<string, ParcelDocument>(), new Map<string, ConsignmentMoney>()];
+      ? await Promise.all([
+          getLineHsn(rows),
+          getParcelDocuments(orderId, sellerId),
+          parcelMoney([orderId], sellerId),
+          parcelSettlement(orderId, sellerId)
+        ])
+      : [new Map<string, string | null>(), new Map<string, ParcelDocument>(), new Map<string, ConsignmentMoney>(), null];
   const parcel = parcels.get(sellerId);
 
   // B2B: the buyer's GSTIN frozen on the order (107) — this seller's lines in
@@ -339,6 +386,7 @@ export async function getSellerInvoiceOrder(
     discount: money.get(orderId)?.discount ?? 0,
     platform_charge: rows.reduce((s, r) => s + (r.commission_amount ?? 0), 0),
     net_to_seller: rows.reduce((s, r) => s + (r.net_to_seller ?? r.line_total), 0),
+    settlement,
     invoice_no: parcel?.invoice_no ?? null,
     invoice_date: parcel?.invoice_date ?? null,
     parcel_status: parcel?.status ?? null,
