@@ -27,6 +27,7 @@ export type IssueCode =
   | "posted_without_sale"
   | "posted_cancelled"
   | "credit_note_missing"
+  | "refunded_after_settlement"
   | "payout_no_utr"
   | "payout_no_ledger"
   | "payout_ledger_amount"
@@ -46,6 +47,7 @@ export const ISSUE_LABEL: Record<IssueCode, string> = {
   posted_without_sale: "Settlement marked posted, no ledger sale entry",
   posted_cancelled: "Cancelled parcel was settled and not reversed",
   credit_note_missing: "Refunded return has no credit note",
+  refunded_after_settlement: "Refunded after the seller was paid — recover it",
   payout_no_utr: "Payout marked paid without a UTR",
   payout_no_ledger: "Payout marked paid, no ledger entry",
   payout_ledger_amount: "Ledger payout amount differs from the payout",
@@ -124,6 +126,18 @@ export type ParcelFacts = {
   returned_taxable?: number;
   /** Refunded returns with this seller's goods and no credit note; undefined when 106 is absent. */
   refunds_without_note?: number;
+  /**
+   * The order's return window in days (114: order_return_window_days). A
+   * settlement waits for the later of the hold and this, so "not settled"
+   * counts from that.
+   */
+  return_window_days?: number;
+  /**
+   * Rupees refunded on this seller's goods by returns refunded AFTER the
+   * settlement posted — paid to the seller, refunded to the customer, not
+   * recovered unless an adjustment was made.
+   */
+  refunded_after_posting?: number;
 };
 
 export function checkParcel(p: ParcelFacts, opts: { now: Date; holdDays: number }): Issue[] {
@@ -193,7 +207,7 @@ export function checkParcel(p: ParcelFacts, opts: { now: Date; holdDays: number 
     const days = Math.floor((opts.now.getTime() - Date.parse(p.delivered_at)) / DAY_MS);
     // Two days' grace beyond the hold: posting runs every 15 minutes, but a
     // return window that ends at midnight should not flash red at 00:01.
-    if (days > opts.holdDays + 2) {
+    if (days > Math.max(opts.holdDays, p.return_window_days ?? 0) + 2) {
       if (p.has_return) {
         push(
           "held_by_return",
@@ -212,6 +226,14 @@ export function checkParcel(p: ParcelFacts, opts: { now: Date; holdDays: number 
   }
   if (cancelled && p.snapshot?.posted_at && !p.reversal_exists) {
     push("posted_cancelled", "danger", "The parcel was cancelled after its settlement was posted, and no reversal was posted.");
+  }
+  if ((p.refunded_after_posting ?? 0) > 0) {
+    push(
+      "refunded_after_settlement",
+      "danger",
+      `${rs(p.refunded_after_posting ?? 0)} was refunded on this seller's goods after their settlement posted. Recover it with a seller adjustment (Admin → Finance) unless that was done.`,
+      p.refunded_after_posting
+    );
   }
   if ((p.refunds_without_note ?? 0) > 0) {
     push(

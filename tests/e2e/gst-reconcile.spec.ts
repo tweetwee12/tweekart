@@ -97,6 +97,22 @@ test.describe("parcel checks", () => {
     expect(codes(clean(zero))).not.toContain("posted_without_sale");
   });
 
+  test("a settlement waits out the order's return window before it is late (114)", () => {
+    const unposted = { snapshot: { tcs: 5, posted_at: null, posted_txn: null } };
+    // Delivered 5 Oct, checked 8 Nov: 34 days. A 30-day window + 2 days' grace is past.
+    expect(codes(clean({ ...unposted, return_window_days: 30 }))).toContain("not_settled");
+    // Delivered 20 Oct (19 days ago): late for a 7-day hold, not for a 30-day window.
+    expect(codes(clean({ ...unposted, delivered_at: "2026-10-20T10:00:00Z" }))).toContain("not_settled");
+    expect(codes(clean({ ...unposted, delivered_at: "2026-10-20T10:00:00Z", return_window_days: 30 }))).not.toContain("not_settled");
+  });
+
+  test("a refund after the seller was paid is flagged with the amount to recover", () => {
+    const i = checkParcel(clean({ refunded_after_posting: 450 }), opts).find(x => x.code === "refunded_after_settlement");
+    expect(i?.level).toBe("danger");
+    expect(i?.amount).toBe(450);
+    expect(codes(clean({ refunded_after_posting: 0 }))).not.toContain("refunded_after_settlement");
+  });
+
   test("a cancelled parcel's TCS stamp is not checked", () => {
     expect(codes(clean({ status: "cancelled", tcs_amount: 99, snapshot: null }))).toEqual([]);
   });

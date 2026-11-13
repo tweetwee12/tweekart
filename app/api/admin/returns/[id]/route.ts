@@ -6,6 +6,7 @@ import { notifyRefund, notifyReturnDecision } from "@/features/notifications/ord
 import { refundPayment } from "@/lib/razorpay";
 import { markOrderRefundedIfFull, recordRefund } from "@/features/refunds/server";
 import { returnRefundLimit } from "@/features/refunds/limit";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 
 // POST /api/admin/returns/[id]
 //   { action: "approve",  refund_amount: number, note?: string }
@@ -13,7 +14,11 @@ import { returnRefundLimit } from "@/features/refunds/limit";
 //     what is left of the order after other refunds (features/refunds/limit.ts):
 //     it becomes the seller's credit note, which cannot exceed the invoice.
 //   { action: "reject",   note: string }
-//   { action: "receive",  note?: string }
+//   { action: "receive",  note?: string, return_shipping?: [{ seller_id, amount }] }
+//     return_shipping: what the return courier cost, per seller the goods go
+//     back to (whole rupees, 1–10000; 0 or absent = none). The seller pays it
+//     on every return (policy); migration 114 takes it off their settlement,
+//     or their balance when the settlement has already posted.
 //   { action: "refund",   note?: string, reference?: string }
 //
 // "refund" moves the money (094): a prepaid order is refunded through Razorpay
@@ -37,6 +42,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   const now = new Date().toISOString();
   const patch: Record<string, unknown> = {};
+  const returnShipping: Array<{ seller_id: string; amount: number }> = [];
   const auditAction: "approve" | "reject" | "return_received" | "refund_initiated" =
     action === "approve" ? "approve" :
     action === "reject"  ? "reject" :
@@ -84,6 +90,25 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (ret.status !== "approved") {
       return NextResponse.json({ ok: false, reason: "wrong_state" }, { status: 400 });
     }
+    // Checked before anything changes: only sellers whose goods are in this
+    // return, whole rupees within the courier cap.
+    const raw: unknown[] = Array.isArray(body?.return_shipping) ? body.return_shipping : [];
+    const items = (ret as { item_ids: string[] | null }).item_ids;
+    const { data: lines } = await supabaseAdmin().from("order_items").select("id, seller_id").eq("order_id", ret.order_id);
+    const sellersInReturn = new Set(
+      ((lines ?? []) as Array<{ id: string; seller_id: string | null }>)
+        .filter(l => l.seller_id && (!items || items.includes(l.id)))
+        .map(l => l.seller_id as string)
+    );
+    for (const x of raw) {
+      const e = x as { seller_id?: unknown; amount?: unknown };
+      const amount = Number(e?.amount ?? 0);
+      if (amount === 0) continue;
+      if (typeof e?.seller_id !== "string" || !sellersInReturn.has(e.seller_id) || !Number.isInteger(amount) || amount < 0 || amount > 10000) {
+        return NextResponse.json({ ok: false, reason: "invalid_return_shipping", message: "Return courier: whole rupees up to 10,000, for a seller in this return." }, { status: 400 });
+      }
+      returnShipping.push({ seller_id: e.seller_id, amount });
+    }
     patch.status = "received";
     patch.received_at = now;
     if (note) patch.reviewer_note = note;
@@ -125,6 +150,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { error: updErr } = await sb.from("returns").update(patch).eq("id", id);
   if (updErr) return NextResponse.json({ ok: false, reason: updErr.message }, { status: 500 });
 
+  // The return courier, charged to the seller (114). Its trigger takes it off
+  // the parcel's settlement, or the seller's balance if that already posted.
+  if (action === "receive" && returnShipping.length > 0) {
+    const { error: shipErr } = await supabaseAdmin()
+      .from("return_shipping_charges")
+      .insert(returnShipping.map(r => ({ return_id: id, seller_id: r.seller_id, amount: r.amount, created_by: auth.userId, note: note ?? null })));
+    if (shipErr) console.error("[returns] return courier charge not recorded:", shipErr.message);
+  }
+
   // The order shows "refunded" only once refunds cover all of it — a partial
   // return leaves the rest of the order paid for.
   if (action === "refund") {
@@ -139,7 +173,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     entity_type: action === "refund" ? "refund" : "return",
     entity_id: id,
     action: auditAction,
-    payload: { order_id: ret.order_id, ...(note ? { note } : {}), ...(action === "approve" ? { refund_amount: patch.refund_amount } : {}) }
+    payload: {
+      order_id: ret.order_id,
+      ...(note ? { note } : {}),
+      ...(action === "approve" ? { refund_amount: patch.refund_amount } : {}),
+      ...(returnShipping.length ? { return_shipping: returnShipping } : {})
+    }
   });
 
   return NextResponse.json({ ok: true });

@@ -177,8 +177,22 @@ export function ReturnsWorkflow({ rows }: { rows: AdminReturnRow[] }) {
                 <button
                   type="button"
                   onClick={() => {
+                    // The return courier is the seller's on every return (policy):
+                    // what it cost, per seller the goods go back to — defaulting to
+                    // that parcel's forward courier rate. Blank or 0 = no charge.
+                    const return_shipping: Array<{ seller_id: string; amount: number }> = [];
+                    for (const p of r.return_parcels) {
+                      const v = prompt(
+                        `Return courier charge for ${p.seller_name}, in ₹ (the seller pays it; 0 for none)`,
+                        String(p.courier_quote ?? 0)
+                      );
+                      if (v == null) return;
+                      const n = Math.round(Number(v));
+                      if (!Number.isFinite(n) || n < 0 || n > 10000) { alert("Enter whole rupees, 0 to 10,000"); return; }
+                      if (n > 0) return_shipping.push({ seller_id: p.seller_id, amount: n });
+                    }
                     const note = prompt("Optional warehouse note:") ?? "";
-                    act(r.id, "receive", { note });
+                    act(r.id, "receive", { note, return_shipping });
                   }}
                   className="inline-flex items-center gap-1.5 h-8 px-3 rounded bg-navy-50 border border-navy-200 text-navy-800 text-[12px] font-bold hover:bg-navy-100"
                 >

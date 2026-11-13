@@ -3,6 +3,7 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { getAuthEmailMap } from "./_auth-users";
 import { presignDownload } from "@/lib/r2";
 import { returnRefundLimit } from "@/features/refunds/limit";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 
 // ----------- Returns -----------------------------------------------------
 
@@ -39,6 +40,12 @@ export type AdminReturnRow = {
    * (features/refunds/limit.ts). Null once decided.
    */
   refund_limit: number | null;
+  /**
+   * For a return approved and on its way back: the sellers it goes back to,
+   * with each parcel's forward courier rate — the default for the return
+   * courier charge recorded on "Mark received" (migration 114).
+   */
+  return_parcels: Array<{ seller_id: string; seller_name: string; courier_quote: number | null }>;
 };
 
 export async function listAdminReturns(
@@ -95,6 +102,38 @@ export async function listAdminReturns(
       })
   );
 
+  // The sellers each approved return goes back to, with their forward courier rate.
+  const parcelsByReturn = new Map<string, AdminReturnRow["return_parcels"]>();
+  const approved = rows.filter(r => r.status === "approved");
+  if (approved.length > 0) {
+    const orderIds = [...new Set(approved.map(r => (Array.isArray(r.order) ? r.order[0]?.id : r.order?.id)).filter((x): x is string => !!x))];
+    const admin = supabaseAdmin();
+    const [{ data: lines }, { data: parcels }] = await Promise.all([
+      admin.from("order_items").select("id, order_id, seller_id").in("order_id", orderIds),
+      admin.from("order_consignments").select("order_id, seller_id, courier_quote").in("order_id", orderIds)
+    ]);
+    const sellerIds = [...new Set(((lines ?? []) as Array<{ seller_id: string | null }>).map(l => l.seller_id).filter((x): x is string => !!x))];
+    const { data: sellers } = sellerIds.length
+      ? await admin.from("sellers").select("user_id, business_name").in("user_id", sellerIds)
+      : { data: [] as Array<{ user_id: string; business_name: string }> };
+    const nameOf = new Map(((sellers ?? []) as Array<{ user_id: string; business_name: string }>).map(s => [s.user_id, s.business_name]));
+    const quoteOf = new Map(
+      ((parcels ?? []) as Array<{ order_id: string; seller_id: string; courier_quote: number | null }>).map(p => [`${p.order_id}|${p.seller_id}`, p.courier_quote])
+    );
+    for (const r of approved) {
+      const orderId = Array.isArray(r.order) ? r.order[0]?.id : r.order?.id;
+      if (!orderId) continue;
+      const mine = ((lines ?? []) as Array<{ id: string; order_id: string; seller_id: string | null }>).filter(
+        l => l.order_id === orderId && l.seller_id && (!r.item_ids || r.item_ids.includes(l.id))
+      );
+      const ids = [...new Set(mine.map(l => l.seller_id as string))];
+      parcelsByReturn.set(
+        r.id,
+        ids.map(id => ({ seller_id: id, seller_name: nameOf.get(id) ?? "Seller", courier_quote: quoteOf.get(`${orderId}|${id}`) ?? null }))
+      );
+    }
+  }
+
   // Evidence photos live in the private bucket: short-lived links, minted per view.
   const photoUrls = new Map<string, string[]>();
   await Promise.all(
@@ -126,7 +165,8 @@ export async function listAdminReturns(
       photo_urls: photoUrls.get(r.id) ?? [],
       refund_upi: r.refund_upi,
       payment_method: (order as { payment_method?: string } | null)?.payment_method ?? null,
-      refund_limit: limits.get(r.id) ?? null
+      refund_limit: limits.get(r.id) ?? null,
+      return_parcels: parcelsByReturn.get(r.id) ?? []
     };
   });
 }

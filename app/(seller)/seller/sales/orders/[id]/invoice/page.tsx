@@ -226,7 +226,7 @@ export default async function SellerInvoicePage({
                 <Row label="Platform charge" value={`− ${inr2(order.settlement.commission)}`} />
                 {order.settlement.platform_fee > 0 && <Row label="Platform fee" value={`− ${inr2(order.settlement.platform_fee)}`} />}
                 {order.settlement.gst_on_fees > 0 && <Row label="GST on charges" value={`− ${inr2(order.settlement.gst_on_fees)}`} />}
-                {order.settlement.shipping > 0 && <Row label="Delivery you pay" value={`− ${inr2(order.settlement.shipping)}`} />}
+                {order.settlement.shipping > 0 && <Row label="Delivery and return courier" value={`− ${inr2(order.settlement.shipping)}`} />}
                 {order.settlement.tcs > 0 && <Row label="GST TCS" value={`− ${inr2(order.settlement.tcs)}`} />}
                 {order.settlement.tds > 0 && <Row label="Income-tax TDS" value={`− ${inr2(order.settlement.tds)}`} />}
                 <Row label="Net to you" value={inr2(order.settlement.settlement)} />
