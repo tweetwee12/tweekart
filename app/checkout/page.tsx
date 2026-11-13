@@ -415,6 +415,7 @@ function CheckoutInner() {
             totals={totals}
             deliveryPending={reval?.delivery_pending ?? true}
             parcels={reval?.delivery_parcels ?? 0}
+            taxSplit={reval?.tax_split}
             className="order-1 lg:order-2"
           />
         </div>

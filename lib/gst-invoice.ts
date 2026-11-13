@@ -69,6 +69,71 @@ export function taxSummary(
 }
 
 /**
+ * Checkout's GST line before the order exists, split into the heads the
+ * sellers' invoices will charge it under. Prices include GST, so this is shown
+ * for information and never added to the total.
+ *
+ * `total` is the whole-rupee GST the order will carry (order_recompute_tax
+ * rounds once). It is shared across the heads in proportion to each line's
+ * exact GST, the last head taking the remainder, so the heads add up to it
+ * exactly. Each invoice still taxes its own lines to the paisa, so a head here
+ * can differ from the invoices' by a few paise.
+ */
+export type CheckoutTaxSplit = {
+  total: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  /** GST whose head can't be told yet: no delivery state, or the seller's state is unknown. */
+  unsplit: number;
+  /** The one rate every GST-charging line carries; null when they differ or none charges GST. */
+  rate_pct: number | null;
+  /** Every line is from a seller who charges no GST (no GSTIN, or composition): a bill of supply. */
+  no_gst: boolean;
+};
+
+export function checkoutTaxSplit(
+  lines: Array<{ gst: number; rate_pct: number; supplier_state: string | null; charges_gst: boolean }>,
+  posState: string | null,
+  total: number
+): CheckoutTaxSplit {
+  const charging = lines.filter(l => l.charges_gst);
+  const rates = new Set(charging.map(l => l.rate_pct));
+  const rate_pct = rates.size === 1 ? [...rates][0] : null;
+  const no_gst = lines.length > 0 && charging.length === 0;
+
+  const exact = { inter: 0, unknown: 0, intra: 0 };
+  for (const l of charging) {
+    if (l.gst > 0) exact[taxHeads(0, l.supplier_state, posState).kind] += l.gst;
+  }
+  const exactTotal = exact.inter + exact.unknown + exact.intra;
+  const shared = { inter: 0, unknown: 0, intra: 0 };
+  if (total > 0 && exactTotal <= 0) {
+    // GST with nothing to apportion it by (the rate lookup failed): one figure.
+    shared.unknown = round2(total);
+  } else if (total > 0) {
+    const order = ["inter", "unknown", "intra"] as const;
+    const last = [...order].reverse().find(k => exact[k] > 0);
+    let given = 0;
+    for (const k of order) {
+      if (!(exact[k] > 0)) continue;
+      shared[k] = k === last ? round2(total - given) : round2((total * exact[k]) / exactTotal);
+      given += shared[k];
+    }
+  }
+  const cgst = round2(shared.intra / 2);
+  return {
+    total: Math.max(0, total),
+    cgst,
+    sgst: round2(shared.intra - cgst),
+    igst: shared.inter,
+    unsplit: shared.unknown,
+    rate_pct,
+    no_gst
+  };
+}
+
+/**
  * The supplier's state for GST: the state of its GSTIN when it has one, else
  * the state it ships from. Null when neither is recognisable.
  */

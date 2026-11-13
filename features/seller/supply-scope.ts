@@ -1,6 +1,7 @@
 import "server-only";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { stateCodeFromName, stateNameFromCode } from "@/lib/gst-state-codes";
+import { lookupPincode } from "@/lib/pincodeLookup";
 
 /**
  * Where a seller may sell to, under GST law.
@@ -84,6 +85,46 @@ export async function getSellerSupplyScopes(sellerIds: string[]): Promise<Map<st
     });
   }
   return out;
+}
+
+/** Longest the product page waits on India Post before it stops asking. */
+const PINCODE_STATE_TIMEOUT_MS = 3_000;
+
+/**
+ * The product page's pincode check, for a seller who may sell only within
+ * their own state: is this pincode in another state? Checkout refuses that sale
+ * (intrastateViolations) — this says so before the buyer gets there.
+ *
+ * The pincode's state comes from India Post, the same lookup that saves an
+ * address's state (lib/address-state.ts), so the two cannot disagree. Like
+ * checkout, only a definite mismatch counts: a regular seller, an unknown
+ * seller state, an unknown pincode, India Post slow or down, or our own read
+ * failing all answer null (allowed) — checkout still enforces the rule on the
+ * saved address.
+ */
+export async function ownStateRefusalForPincode(
+  sellerId: string | null,
+  pincode: string
+): Promise<{ seller_state: string | null } | null> {
+  if (!sellerId) return null;
+  try {
+    const scope = (await getSellerSupplyScopes([sellerId])).get(sellerId);
+    if (!scope?.own_state_only || !scope.state_code) return null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const looked = await Promise.race([
+      lookupPincode(pincode),
+      new Promise<null>(resolve => {
+        timer = setTimeout(() => resolve(null), PINCODE_STATE_TIMEOUT_MS);
+      })
+    ]).finally(() => clearTimeout(timer));
+    if (!looked?.ok) return null;
+    const buyerCode = stateCodeFromName(looked.state);
+    if (!buyerCode || buyerCode === scope.state_code) return null;
+    return { seller_state: scope.state_name };
+  } catch (e) {
+    console.error("[supply-scope] own-state pincode check failed; allowing:", e instanceof Error ? e.message : e);
+    return null;
+  }
 }
 
 export type IntrastateViolation = { product_id: string; seller_id: string; seller_state: string | null };

@@ -1,3 +1,5 @@
+import type { CheckoutTaxSplit } from "@/lib/gst-invoice";
+
 export type OrderStatus =
   | "pending_payment"
   | "placed"
@@ -72,6 +74,12 @@ export type CouponResult =
 export type CheckoutRevalidation = {
   valid: boolean;
   totals: OrderTotals;
+  /**
+   * totals.tax split into CGST + SGST / IGST by each seller's state against the
+   * delivery state, with the rate to label it by. Absent when the rate lookup
+   * failed (the line then shows the GST alone).
+   */
+  tax_split?: CheckoutTaxSplit;
   issues: RevalidationIssue[];
   cod_eligible: boolean;
   cod_reason?: string;

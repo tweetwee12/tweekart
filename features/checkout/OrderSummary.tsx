@@ -3,6 +3,7 @@ import { useState } from "react";
 import Image from "next/image";
 import { ChevronDown } from "lucide-react";
 import { rupees, variantSummary } from "@/lib/format";
+import { inr2, type CheckoutTaxSplit } from "@/lib/gst-invoice";
 import type { OrderItem, OrderTotals } from "@/features/orders/types";
 
 export function CheckoutOrderSummary({
@@ -10,6 +11,7 @@ export function CheckoutOrderSummary({
   totals,
   deliveryPending = false,
   parcels = 0,
+  taxSplit,
   className = ""
 }: {
   items: OrderItem[];
@@ -18,6 +20,8 @@ export function CheckoutOrderSummary({
   deliveryPending?: boolean;
   /** One parcel per seller; each is charged at its own courier rate. */
   parcels?: number;
+  /** The GST line's rate and its CGST + SGST / IGST split (checkoutTaxSplit). */
+  taxSplit?: CheckoutTaxSplit;
   className?: string;
 }) {
   // On mobile the summary is collapsible (total stays visible in the header);
@@ -83,7 +87,7 @@ export function CheckoutOrderSummary({
           <Row label="Subtotal" value={rupees(totals.subtotal)} />
           {totals.discount > 0 && <Row label="Discount" value={`−${rupees(totals.discount)}`} accent="success" />}
           {/* Prices include GST; shown for information, not added to the total. */}
-          <Row label="Incl. GST (18%)" value={rupees(totals.tax)} />
+          <GstRows tax={totals.tax} split={taxSplit} />
           <Row
             label={parcels > 1 ? `Delivery · ${parcels} parcels` : "Delivery"}
             value={deliveryPending ? "Added after address" : totals.delivery_fee === 0 ? "FREE" : rupees(totals.delivery_fee)}
@@ -102,6 +106,41 @@ export function CheckoutOrderSummary({
         </div>
       </div>
     </aside>
+  );
+}
+
+/**
+ * The GST inside the prices: labelled with its rate when every line shares one
+ * (lines are taxed per product since migration 103, so 18% is not a given),
+ * and split into CGST + SGST or IGST once the delivery state is known — what
+ * the sellers' invoices will show. A basket only from sellers who charge no GST
+ * (no GSTIN, or composition) says so rather than showing "GST ₹0".
+ */
+function GstRows({ tax, split }: { tax: number; split?: CheckoutTaxSplit }) {
+  if (split?.no_gst) return <Row label="GST" value="Not charged" />;
+  const label = split && split.rate_pct !== null ? `Incl. GST (${split.rate_pct}%)` : "Incl. GST";
+  const heads: Array<[string, number]> = split
+    ? ([
+        ["CGST", split.cgst],
+        ["SGST", split.sgst],
+        ["IGST", split.igst]
+      ] as Array<[string, number]>).filter(([, v]) => v > 0)
+    : [];
+  // A seller whose state can't be told keeps their GST as one figure, so the
+  // heads shown still add up to the line above.
+  if (heads.length > 0 && split && split.unsplit > 0) heads.push(["Other GST", split.unsplit]);
+  return (
+    <>
+      <Row label={label} value={rupees(tax)} />
+      {heads.map(([head, value]) => (
+        <div key={head} className="flex justify-between pl-3 text-[12px]">
+          <dt className="text-ink-500">{head}</dt>
+          <dd className="text-ink-600" style={{ fontVariantNumeric: "tabular-nums" }}>
+            {inr2(value)}
+          </dd>
+        </div>
+      ))}
+    </>
   );
 }
 

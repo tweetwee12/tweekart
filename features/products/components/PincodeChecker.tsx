@@ -19,13 +19,22 @@ type Result = {
     | "lookup_failed"
     | "not_serviceable"
     | "product_not_found"
-    | "package_not_stated";
+    | "package_not_stated"
+    | "own_state_only";
+  /** With own_state_only: the one state this seller delivers within. */
+  seller_state?: string | null;
 };
 
 const STORAGE_KEY = "tweekart_pincode";
 
-function reasonCopy(reason: Result["reason"]): string {
-  switch (reason) {
+function reasonCopy(result: Result): string {
+  switch (result.reason) {
+    // GST law: a seller with no GSTIN (or a composition one) sells only within
+    // their own state (migration 102). Checkout would refuse it, so say it here.
+    case "own_state_only":
+      return result.seller_state
+        ? `This seller delivers only within ${result.seller_state}`
+        : "This seller does not deliver to this pincode";
     case "invalid_pincode":
       return "Enter a valid 6-digit pincode";
     case "not_serviceable":
@@ -172,7 +181,7 @@ export function PincodeChecker({ productSlug }: { productSlug?: string }) {
       )}
 
       {!loading && result && !result.serviceable && (
-        <div className="mt-1.5 text-[12px] text-danger-700 font-semibold pl-6">{reasonCopy(result.reason)}</div>
+        <div className="mt-1.5 text-[12px] text-danger-700 font-semibold pl-6">{reasonCopy(result)}</div>
       )}
     </div>
   );

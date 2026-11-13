@@ -9,7 +9,9 @@ import { getAddress } from "@/features/addresses/server";
 import { resolveStoredCoupon, validateCoupon, errorCopy } from "@/features/coupons/server";
 import { COD_MAX, PENDING_ORDER_TTL_MIN, computeTax, lineGstPct } from "@/lib/pricing";
 import { checkoutPincode, quoteDelivery, type DeliveryQuote } from "@/features/shipping/pricing";
-import { intrastateViolations } from "@/features/seller/supply-scope";
+import { getSellerSupplyScopes, intrastateViolations } from "@/features/seller/supply-scope";
+import { checkoutTaxSplit, type CheckoutTaxSplit } from "@/lib/gst-invoice";
+import { stateCodeFromName } from "@/lib/gst-state-codes";
 import type {
   CheckoutRevalidation,
   CouponResult,
@@ -35,6 +37,7 @@ type ProductRow = {
   visible: boolean;
   b2c_available: boolean;
   cod_available: boolean;
+  seller_id: string | null;
   brand: { name: string } | null;
 };
 
@@ -88,7 +91,7 @@ async function fetchProducts(ids: string[]): Promise<Map<string, ProductRow>> {
     .from("products")
     .select(`
       id, slug, name, condition, price, mrp, stock, images,
-      approval_status, visible, b2c_available, cod_available,
+      approval_status, visible, b2c_available, cod_available, seller_id,
       brand:brands(name)
     `)
     .in("id", ids);
@@ -145,27 +148,60 @@ function toRpcDelivery(quote: DeliveryQuote) {
  * price slab, HSN), the coupon apportioned by value, rounded once — the same
  * sum order_recompute_tax() writes after placement. Display only. Falls back to
  * the platform rate if the lookup fails, rather than failing the checkout.
+ *
+ * Also split into CGST + SGST or IGST (checkoutTaxSplit) by each seller's state
+ * against the delivery state — the same rule the sellers' invoices use. No
+ * split when the rate lookup failed: there is nothing true to split.
  */
 async function previewTax(
   items: Array<{ product_id: string; unit_price: number; line_total: number }>,
   subtotal: number,
-  discount: number
-): Promise<number> {
+  discount: number,
+  sellerOf: Map<string, string | null>,
+  deliveryState: string | null
+): Promise<{ tax: number; split?: CheckoutTaxSplit }> {
   const factor = subtotal > 0 ? Math.max(0, subtotal - discount) / subtotal : 1;
-  if (items.length === 0) return 0;
+  if (items.length === 0) return { tax: 0 };
   const { data, error } = await supabaseAdmin().rpc("gst_rates_for_lines", {
     p_lines: items.map(i => ({ product_id: i.product_id, unit_price: i.unit_price }))
   });
   if (error) {
     console.error("[checkout] gst_rates_for_lines failed:", error.message);
-    return computeTax(Math.round(subtotal * factor));
+    return { tax: computeTax(Math.round(subtotal * factor)) };
   }
-  const rates = (data ?? []) as Array<{ rate_pct: number | string | null }>;
-  const gst = items.reduce((s, it, i) => {
+  const rates = (data ?? []) as Array<{ rate_pct: number | string | null; source?: string | null }>;
+  const lines = items.map((it, i) => {
     const rate = lineGstPct(rates[i]?.rate_pct);
-    return s + (it.line_total * factor * rate) / (100 + rate);
-  }, 0);
-  return Math.round(gst);
+    return {
+      gst: (it.line_total * factor * rate) / (100 + rate),
+      rate_pct: rate,
+      seller_id: sellerOf.get(it.product_id) ?? null,
+      // No GSTIN / composition: a bill of supply, no GST at all (migration 102).
+      charges_gst: rates[i]?.source !== "unregistered" && rates[i]?.source !== "composition"
+    };
+  });
+  const tax = Math.round(lines.reduce((s, l) => s + l.gst, 0));
+
+  let stateOf = new Map<string, string | null>();
+  try {
+    const sellerIds = lines.map(l => l.seller_id).filter((id): id is string => !!id);
+    const scopes = await getSellerSupplyScopes(sellerIds);
+    stateOf = new Map([...scopes].map(([id, sc]) => [id, sc.state_code]));
+  } catch (e) {
+    // Display only: the GST shows as one figure rather than failing checkout.
+    console.error("[checkout] supply scopes for the tax split failed:", e instanceof Error ? e.message : e);
+  }
+  const split = checkoutTaxSplit(
+    lines.map(l => ({
+      gst: l.gst,
+      rate_pct: l.rate_pct,
+      supplier_state: l.seller_id ? stateOf.get(l.seller_id) ?? null : null,
+      charges_gst: l.charges_gst
+    })),
+    stateCodeFromName(deliveryState),
+    tax
+  );
+  return { tax, split };
 }
 
 /**
@@ -200,18 +236,22 @@ export async function revalidateForCheckout(
   buyNow?: BuyNowInput,
   ctx: DeliveryContext = {}
 ): Promise<CheckoutRevalidation> {
-  const result = await revalidateCore(userId, buyNow, ctx);
+  // One read of the delivery state: it decides both the own-state rule and the
+  // CGST + SGST / IGST split of the GST line.
+  const deliveryState = userId ? await checkoutState(userId, ctx.addressId) : null;
+  const result = await revalidateCore(userId, buyNow, ctx, deliveryState);
   if (!userId) return result;
   const productIds = buyNow ? [buyNow.productId] : (await readUserCart(userId)).lines.map(l => l.product_id);
-  const extra = await ownStateIssues(productIds, await checkoutState(userId, ctx.addressId));
+  const extra = await ownStateIssues(productIds, deliveryState);
   if (extra.length === 0) return result;
   return { ...result, valid: false, issues: [...result.issues, ...extra] };
 }
 
 async function revalidateCore(
   userId: string | null,
-  buyNow?: BuyNowInput,
-  ctx: DeliveryContext = {}
+  buyNow: BuyNowInput | undefined,
+  ctx: DeliveryContext,
+  deliveryState: string | null
 ): Promise<CheckoutRevalidation> {
   if (!userId) {
     return {
@@ -222,7 +262,7 @@ async function revalidateCore(
       cod_reason: "Sign in to check out"
     };
   }
-  if (buyNow) return revalidateBuyNow(userId, buyNow, ctx);
+  if (buyNow) return revalidateBuyNow(userId, buyNow, ctx, deliveryState);
   const { cartId, lines, couponCode } = await readUserCart(userId);
   if (!cartId || lines.length === 0) {
     return {
@@ -318,7 +358,8 @@ async function revalidateCore(
   const delivery_fee = delivery.fee;
   // Prices are GST-inclusive — extract the embedded tax for display, do NOT
   // add it on top of afterDiscount. At each line's own rate (migration 103).
-  const tax = await previewTax(items, subtotal, discount);
+  const sellerOf = new Map([...productMap.values()].map(p => [p.id, p.seller_id] as const));
+  const { tax, split: tax_split } = await previewTax(items, subtotal, discount, sellerOf, deliveryState);
   const total = afterDiscount + delivery_fee;
   const totals: OrderTotals = { subtotal, discount, delivery_fee, tax, total };
 
@@ -334,6 +375,7 @@ async function revalidateCore(
   return {
     valid,
     totals,
+    tax_split,
     issues,
     cod_eligible,
     cod_reason,
@@ -346,7 +388,12 @@ async function revalidateCore(
 // Buy-now revalidation: validates a single product (no cart) and returns the
 // same shape as cart revalidation, plus the single line item and an explicit
 // coupon outcome the buy-now checkout can surface.
-async function revalidateBuyNow(userId: string, input: BuyNowInput, ctx: DeliveryContext): Promise<CheckoutRevalidation> {
+async function revalidateBuyNow(
+  userId: string,
+  input: BuyNowInput,
+  ctx: DeliveryContext,
+  deliveryState: string | null
+): Promise<CheckoutRevalidation> {
   const empty: OrderTotals = { subtotal: 0, discount: 0, delivery_fee: 0, tax: 0, total: 0 };
   const product = (await fetchProducts([input.productId])).get(input.productId);
   const issues: RevalidationIssue[] = [];
@@ -411,7 +458,13 @@ async function revalidateBuyNow(userId: string, input: BuyNowInput, ctx: Deliver
   const delivery = await priceDelivery(userId, [item], ctx, freeShipping);
   const delivery_fee = delivery.fee;
   // GST-inclusive — extract embedded tax, do not add on top. At the line's own rate (103).
-  const tax = await previewTax([item], subtotal, discount);
+  const { tax, split: tax_split } = await previewTax(
+    [item],
+    subtotal,
+    discount,
+    new Map([[product.id, product.seller_id]]),
+    deliveryState
+  );
   const total = afterDiscount + delivery_fee;
   const totals: OrderTotals = { subtotal, discount, delivery_fee, tax, total };
 
@@ -425,6 +478,7 @@ async function revalidateBuyNow(userId: string, input: BuyNowInput, ctx: Deliver
   return {
     valid: true,
     totals,
+    tax_split,
     issues,
     items: [item],
     coupon,

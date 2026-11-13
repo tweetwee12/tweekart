@@ -5,6 +5,7 @@ import { getCourierRates, pincodeServiceability, type RateResult } from "@/lib/e
 import { isValidPincode } from "@/lib/pincode";
 import { COD_MAX, FLAT_DELIVERY_FEE, MAX_PARCEL_DELIVERY_FEE } from "@/lib/pricing";
 import { deriveShipmentSize } from "@/lib/shipment-size";
+import { ownStateRefusalForPincode } from "@/features/seller/supply-scope";
 
 /**
  * "Can I get THIS product, to THIS pincode?" — the question the PDP box asks.
@@ -51,7 +52,12 @@ export type ProductAvailability = {
     | "not_serviceable"
     | "product_not_found"
     | "package_not_stated"
-    | "no_pickup_location";
+    | "no_pickup_location"
+    // The seller may sell only within their own state (no GSTIN, or composition;
+    // migration 102) and this pincode is in another one.
+    | "own_state_only";
+  /** With own_state_only: the state the seller may deliver within. */
+  seller_state?: string | null;
 };
 
 const NOT_AVAILABLE = (pincode: string, reason: ProductAvailability["reason"]): ProductAvailability => ({
@@ -102,6 +108,15 @@ export async function checkProductAvailability(slug: string, pincode: string): P
   };
 
   const inStock = p.stock > 0;
+
+  // GST law, not the courier: a seller with no GSTIN (or a composition one)
+  // may not sell to another state, and checkout refuses it — so the answer
+  // here is "no" whatever Ekart says. Asked first: it ends the check.
+  const ownState = await ownStateRefusalForPincode(p.seller_id, pin);
+  if (ownState) {
+    return { ...NOT_AVAILABLE(pin, "own_state_only"), in_stock: inStock, seller_state: ownState.seller_state };
+  }
+
   // Until a rate is known: free if the seller pays, else the flat fallback —
   // the same rules checkout applies (features/shipping/pricing.ts).
   const unquotedFee = p.free_delivery ? 0 : FLAT_DELIVERY_FEE;
