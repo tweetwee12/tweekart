@@ -1,5 +1,7 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
+import { supabaseAdmin } from "@/lib/supabase/admin";
+import { lineGstPct } from "@/lib/pricing";
 import { findActiveTier, sortTiers } from "./pricing";
 import type { B2BCart, B2BLine, B2BLineIssue, PriceTier } from "./types";
 
@@ -153,14 +155,39 @@ export async function buildB2BCart(rawLines: { product_id: string; qty: number }
   // GST-inclusive, matching the storefront (place_order) and the B2B RPC
   // (place_b2b_order, migration 028): tier prices already include GST, so the
   // tax is *extracted* from the subtotal — never added on top — and the total
-  // is subtotal + delivery. Keep in lockstep with the SQL.
+  // is subtotal + delivery. Each line at the rate the database will stamp on
+  // it (112, b2b_gst_rates_for_lines), summed and rounded once, as
+  // b2b_order_recompute_tax does after the order is placed.
   const subtotal = lines.reduce((s, l) => s + l.line_total, 0);
-  const tax = subtotal === 0 ? 0 : Math.round((subtotal * GST_RATE) / (1 + GST_RATE));
+  const { tax, rate } = await previewB2BTax(lines.filter(l => l.line_total > 0), subtotal);
   const delivery_fee = subtotal === 0 || subtotal >= FREE_DELIVERY_THRESHOLD ? 0 : DELIVERY_FEE;
   const total = subtotal + delivery_fee;
   const can_checkout = lines.length > 0 && lines.every(l => !l.blocks_checkout);
 
-  return { lines, totals: { subtotal, delivery_fee, tax, total }, can_checkout };
+  return { lines, totals: { subtotal, delivery_fee, tax, total, gst_rate_pct: rate }, can_checkout };
+}
+
+/**
+ * The GST inside a B2B cart at each line's own rate (112). Falls back to the
+ * flat platform rate when the lookup is unavailable (a database without 112),
+ * rather than failing the cart.
+ */
+async function previewB2BTax(
+  lines: Array<{ product_id: string; unit_price: number; line_total: number }>,
+  subtotal: number
+): Promise<{ tax: number; rate: number | null }> {
+  if (subtotal === 0 || lines.length === 0) return { tax: 0, rate: null };
+  const { data, error } = await supabaseAdmin().rpc("b2b_gst_rates_for_lines", {
+    p_lines: lines.map(l => ({ product_id: l.product_id, unit_price: l.unit_price }))
+  });
+  if (error) {
+    console.error("[b2b-cart] b2b_gst_rates_for_lines failed:", error.message);
+    return { tax: Math.round((subtotal * GST_RATE) / (1 + GST_RATE)), rate: null };
+  }
+  const rates = ((data ?? []) as Array<{ rate_pct: number | string | null }>).map(r => lineGstPct(r.rate_pct));
+  const gst = lines.reduce((s, l, i) => s + (l.line_total * (rates[i] ?? 18)) / (100 + (rates[i] ?? 18)), 0);
+  const distinct = new Set(rates);
+  return { tax: Math.round(gst), rate: distinct.size === 1 ? [...distinct][0] : null };
 }
 
 export async function readB2BCart(userId: string): Promise<B2BCart> {

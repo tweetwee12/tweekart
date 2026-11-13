@@ -53,9 +53,8 @@ export async function getB2BOrder(userId: string, orderId: string): Promise<B2BO
   const sb = await supabaseServer();
   const { data: row } = await sb.from("b2b_orders").select("*").eq("user_id", userId).eq("id", orderId).maybeSingle();
   if (!row) return null;
-  // HSN is read live from products (not snapshotted into b2b_order_items):
-  // it is a stable product classification, so the live value is correct for
-  // the tax invoice and also covers orders placed before HSN existed.
+  // HSN and GST rate are frozen on each line since 112; lines from before it
+  // fall back to the listing's HSN and read as 18%.
   const { data: items } = await sb
     .from("b2b_order_items")
     .select("*, product:products(hsn_code)")
@@ -70,6 +69,8 @@ export async function getB2BOrder(userId: string, orderId: string): Promise<B2BO
     tier_label: string;
     unit_price: number;
     line_total: number;
+    hsn_code?: string | null;
+    gst_rate_pct?: number | string | null;
     product: { hsn_code: string | null } | null;
   };
   return {
@@ -77,7 +78,11 @@ export async function getB2BOrder(userId: string, orderId: string): Promise<B2BO
     order_no: row.order_no,
     status: row.status,
     totals: { subtotal: row.subtotal, delivery_fee: row.delivery_fee, tax: row.tax, total: row.total },
-    items: ((items ?? []) as Item[]).map(({ product, ...it }) => ({ ...it, hsn_code: product?.hsn_code ?? null })),
+    items: ((items ?? []) as Item[]).map(({ product, hsn_code, gst_rate_pct, ...it }) => ({
+      ...it,
+      hsn_code: hsn_code ?? product?.hsn_code ?? null,
+      gst_rate_pct: gst_rate_pct == null ? null : Number(gst_rate_pct)
+    })),
     address_snapshot: row.address_snapshot,
     // select("*"): absent (undefined) on a database without migration 107.
     buyer_gstin: (row.buyer_gstin as string | null | undefined) || null

@@ -37,6 +37,11 @@ export type B2BTotals = {
   delivery_fee: number;
   tax: number;
   total: number;
+  /**
+   * The one GST rate every line carries (112: each line at its product's own
+   * rate); null when they differ. Absent on totals read back from an order.
+   */
+  gst_rate_pct?: number | null;
 };
 
 export type B2BCart = {
@@ -80,6 +85,8 @@ export type B2BOrder = {
     unit_price: number;
     line_total: number;
     hsn_code: string | null;
+    /** Frozen on the line when ordered (112); null before it — read as 18%. */
+    gst_rate_pct: number | null;
   }>;
   address_snapshot: {
     name: string;

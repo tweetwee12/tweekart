@@ -394,12 +394,12 @@ export async function getSellerInvoiceOrder(
       .maybeSingle()
   ]);
 
-  // Each B2C line's frozen GST rate (103). A separate read, so the invoice still
-  // renders on a database without the column (every line then reads as 18%).
+  // Each line's frozen GST rate (B2C 103, B2B 112). A separate read, so the
+  // invoice still renders on a database without the column (lines read as 18%).
   const rateById = new Map<string, number | null>();
-  if (channel === "b2c") {
+  {
     const { data: rates, error: ratesErr } = await sb
-      .from("order_items")
+      .from(table)
       .select("id, gst_rate_pct")
       .in("id", rows.map(r => r.id));
     if (!ratesErr) {

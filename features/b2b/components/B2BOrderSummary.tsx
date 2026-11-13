@@ -30,7 +30,11 @@ export function B2BOrderSummary({ cart }: { cart: B2BCart }) {
       </ul>
       <dl className="border-t border-ink-100 pt-3 flex flex-col gap-1.5 text-[13px]">
         <Row label="Subtotal" value={rupees(cart.totals.subtotal)} />
-        <Row label="GST (18%)" value={rupees(cart.totals.tax)} />
+        {/* Each line at its product's own rate (112); the rate shown when they share one. */}
+        <Row
+          label={cart.totals.gst_rate_pct != null ? `Incl. GST (${cart.totals.gst_rate_pct}%)` : "Incl. GST"}
+          value={rupees(cart.totals.tax)}
+        />
         <Row label="Delivery" value={cart.totals.delivery_fee === 0 ? "FREE" : rupees(cart.totals.delivery_fee)} />
       </dl>
       <div className="border-t border-ink-100 mt-3 pt-3 flex justify-between items-baseline">
@@ -43,7 +47,7 @@ export function B2BOrderSummary({ cart }: { cart: B2BCart }) {
         </span>
       </div>
       <p className="text-[11px] text-ink-500 mt-2.5 leading-snug">
-        Prices are inclusive of GST; the 18% shown is the tax component already in the total.
+        Prices are inclusive of GST; the GST shown is the tax already in the total, at each product&apos;s own rate.
       </p>
     </aside>
   );

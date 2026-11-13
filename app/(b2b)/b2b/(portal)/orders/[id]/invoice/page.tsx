@@ -3,6 +3,10 @@ import { rupees } from "@/lib/format";
 import { requireB2BUser } from "@/features/b2b/auth";
 import { getB2BOrder } from "@/features/b2b/checkout";
 import { COMPANY } from "@/lib/company";
+import { lineGstPct } from "@/lib/pricing";
+import { placeOfSupplyLabel, taxSummary } from "@/lib/gst-invoice";
+import { stateCodeFromGstin, stateCodeFromName } from "@/lib/gst-state-codes";
+import { TaxSummaryRows } from "@/features/orders/components/GstDocumentParts";
 import { PrintTrigger } from "./PrintTrigger";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +17,11 @@ export default async function B2BInvoicePage({ params }: { params: Promise<{ id:
   const { id } = await params;
   const order = await getB2BOrder(auth.userId, id);
   if (!order) notFound();
+  // Tweekart is the supplier: its GSTIN's state against the delivery state
+  // decides CGST + SGST or IGST; unset or unreadable, the GST stays one figure.
+  const posCode = stateCodeFromName(order.address_snapshot.state ?? null);
+  const summary = taxSummary(order.items, 1, stateCodeFromGstin(COMPANY.platformGstin), posCode);
+  const pos = placeOfSupplyLabel(order.address_snapshot.state);
 
   return (
     <div className="space-y-5">
@@ -84,9 +93,9 @@ export default async function B2BInvoicePage({ params }: { params: Promise<{ id:
                   <div className="text-[12px] text-ink-500">
                     {it.brand} · {it.condition === "refurbished" ? "Refurbished" : "New"}
                   </div>
-                  {it.hsn_code && (
-                    <div className="text-[11px] text-ink-500 font-mono">HSN {it.hsn_code}</div>
-                  )}
+                  <div className="text-[11px] text-ink-500 font-mono">
+                    {[it.hsn_code ? `HSN ${it.hsn_code}` : null, `GST ${lineGstPct(it.gst_rate_pct)}%`].filter(Boolean).join(" · ")}
+                  </div>
                 </td>
                 <td className="py-2.5 px-3 text-ink-700">{it.tier_label}</td>
                 <td className="py-2.5 px-3 text-right" style={{ fontVariantNumeric: "tabular-nums" }}>
@@ -108,7 +117,7 @@ export default async function B2BInvoicePage({ params }: { params: Promise<{ id:
 
         <dl className="mt-4 ml-auto w-72 space-y-1 text-sm">
           <Row label="Subtotal" value={rupees(order.totals.subtotal)} />
-          <Row label="GST (18%)" value={rupees(order.totals.tax)} />
+          <Row label="Incl. GST" value={rupees(order.totals.tax)} />
           <Row label="Delivery" value={order.totals.delivery_fee === 0 ? "FREE" : rupees(order.totals.delivery_fee)} />
         </dl>
         <div className="ml-auto w-72 border-t border-ink-200 mt-2 pt-2 flex justify-between text-base">
@@ -119,6 +128,12 @@ export default async function B2BInvoicePage({ params }: { params: Promise<{ id:
           >
             {rupees(order.totals.total)}
           </span>
+        </div>
+
+        {/* GST is included in the prices above; split by rate and head. */}
+        <div className="ml-auto w-72 mt-3 pt-3 border-t border-ink-100">
+          {pos && <p className="text-[12px] text-ink-500 mb-1">Place of supply: {pos}</p>}
+          <TaxSummaryRows summary={summary} />
         </div>
 
         <p className="text-[11px] text-ink-500 mt-8 print:mt-12">
