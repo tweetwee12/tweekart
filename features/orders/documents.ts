@@ -273,3 +273,30 @@ export async function getCreditNote(id: string): Promise<CreditNote | null> {
   }
   return data ? toCreditNote(data as Parameters<typeof toCreditNote>[0]) : null;
 }
+
+/** One seller's credit notes, newest first, with their order numbers. Empty before migration 106. */
+export async function listSellerCreditNotes(sellerId: string, limit = 200): Promise<Array<CreditNote & { order_no: string | null }>> {
+  const sb = supabaseAdmin();
+  const { data, error } = await selectWithSupplier(
+    columns =>
+      sb
+        .from("credit_notes")
+        .select(columns)
+        .eq("seller_id", sellerId)
+        .order("credit_note_date", { ascending: false })
+        .order("created_at", { ascending: false })
+        .limit(limit),
+    CREDIT_NOTE_COLUMNS
+  );
+  if (error) {
+    console.error("[documents] could not list credit notes:", error.message);
+    return [];
+  }
+  const notes = ((data ?? []) as Parameters<typeof toCreditNote>[0][]).map(toCreditNote);
+  const orderIds = [...new Set(notes.map(n => n.order_id))];
+  const { data: orders } = orderIds.length
+    ? await sb.from("orders").select("id, order_no").in("id", orderIds)
+    : { data: [] as Array<{ id: string; order_no: string }> };
+  const orderNo = new Map(((orders ?? []) as Array<{ id: string; order_no: string }>).map(o => [o.id, o.order_no]));
+  return notes.map(n => ({ ...n, order_no: orderNo.get(n.order_id) ?? null }));
+}

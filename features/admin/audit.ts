@@ -38,7 +38,9 @@ export type AuditEntity =
   | "gst_challan"
   | "tcs_ledger"
   // A seller's TCS/GST mismatch complaint (108).
-  | "gst_dispute";
+  | "gst_dispute"
+  // Admin → GST → Invoice register CSV: every seller's documents and buyers' GSTINs.
+  | "invoice_register";
 
 export type AuditAction =
   | "push_send"

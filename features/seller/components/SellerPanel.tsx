@@ -3,6 +3,7 @@
 import {
   Box,
   ClipboardList,
+  FileMinus,
   FileSpreadsheet,
   ImagePlus,
   Landmark,
@@ -44,6 +45,7 @@ const SECTIONS: PanelNavSection[] = [
       { href: "/seller/payments", label: "Payments", Icon: Wallet },
       { href: "/seller/sales/master-sheet", label: "Sales master sheet", Icon: Receipt },
       { href: "/seller/gst", label: "GST statement", Icon: Landmark },
+      { href: "/seller/sales/credit-notes", label: "Credit notes", Icon: FileMinus },
       { href: "/seller/reports", label: "Reports", Icon: TrendingUp }
     ]
   },

@@ -12,6 +12,7 @@ const TABS = [
   { href: "/admin/gst", label: "GSTR-8 working" },
   { href: "/admin/gst/utility", label: "GSTR-8 utility" },
   { href: "/admin/gst/tcs", label: "TCS ledger" },
+  { href: "/admin/gst/invoices", label: "Invoice register" },
   { href: "/admin/gst/reconciliation", label: "Reconciliation" },
   { href: "/admin/gst/sellers", label: "Seller GST" },
   { href: "/admin/gst/products", label: "Product tax" },
