@@ -49,6 +49,8 @@ export type Estimate = Breakdown & {
   gst_source: string;
   commission_pct: number;
   has_pan: boolean;
+  /** No TDS: an individual/HUF seller whose sales this financial year stay within the threshold (115). */
+  tds_exempt: boolean;
   rules: FinanceRules;
   shipping_note: string;
   /** What the buyer pays for delivery, when the seller does not — for information. */
@@ -201,6 +203,7 @@ export async function estimateEarnings(
     gst_source: r.gst_source ?? "default",
     commission_pct: num(r.commission_pct),
     has_pan: breakdown.tds_pct === Number(rules.tds_pct),
+    tds_exempt: (r as { tds_exempt?: unknown }).tds_exempt === true,
     rules,
     shipping_note: shippingNote,
     buyer_delivery: buyerDelivery
@@ -322,6 +325,8 @@ export type FinanceSettings = {
   fee_gst_pct: number;
   tds_pct: number;
   tds_no_pan_pct: number;
+  /** 115: an individual/HUF seller's yearly sales (excl. GST) free of TDS; 0 = no exemption. */
+  tds_exempt_threshold: number;
   tcs_pct: number;
   settlement_hold_days: number;
   min_payout: number;
@@ -351,6 +356,8 @@ export async function getFinanceSettings(): Promise<FinanceSettings> {
     fee_gst_pct: num(s.fee_gst_pct),
     tds_pct: num(s.tds_pct),
     tds_no_pan_pct: num(s.tds_no_pan_pct),
+    // Absent before 115: the statutory ₹5 lakh.
+    tds_exempt_threshold: s.tds_exempt_threshold === undefined ? 500000 : num(s.tds_exempt_threshold),
     tcs_pct: num(s.tcs_pct),
     settlement_hold_days: num(s.settlement_hold_days),
     min_payout: num(s.min_payout),
@@ -433,6 +440,8 @@ export type TaxRow = {
   tds: number;
   commission: number;
   gst_on_fees: number;
+  /** Taxable value posted with no TDS under the small-seller exemption (115) — for the TDS return. */
+  tds_exempt_taxable: number;
 };
 
 /**
@@ -460,12 +469,13 @@ export async function getTaxReport(days: number): Promise<TaxRow[]> {
     commission: number | string;
     gst_on_fees: number | string;
     posted_at: string;
+    tds_exempt?: boolean | null;
   };
   const snaps: Snap[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await sb
       .from("order_financial_snapshots")
-      .select("seller_id, gross, taxable, tcs, tds, commission, gst_on_fees, posted_at")
+      .select("seller_id, gross, taxable, tcs, tds, commission, gst_on_fees, posted_at, tds_exempt")
       .not("posted_at", "is", null)
       .gte("posted_at", since)
       .order("posted_at")
@@ -510,7 +520,8 @@ export async function getTaxReport(days: number): Promise<TaxRow[]> {
         tcs: 0,
         tds: 0,
         commission: 0,
-        gst_on_fees: 0
+        gst_on_fees: 0,
+        tds_exempt_taxable: 0
       };
       rows.set(key, r);
     }
@@ -521,6 +532,7 @@ export async function getTaxReport(days: number): Promise<TaxRow[]> {
     r.tds = round2(r.tds + num(s.tds));
     r.commission = round2(r.commission + num(s.commission));
     r.gst_on_fees = round2(r.gst_on_fees + num(s.gst_on_fees));
+    if (s.tds_exempt) r.tds_exempt_taxable = round2(r.tds_exempt_taxable + num(s.taxable));
   }
   return [...rows.values()].sort((a, b) => b.month.localeCompare(a.month) || (a.business_name ?? "").localeCompare(b.business_name ?? ""));
 }

@@ -9,6 +9,7 @@ const FIELDS: Record<string, [number, number]> = {
   fee_gst_pct: [0, 40],
   tds_pct: [0, 10],
   tds_no_pan_pct: [0, 20],
+  tds_exempt_threshold: [0, 100_000_000],
   tcs_pct: [0, 5],
   settlement_hold_days: [0, 60],
   min_payout: [1, 1_000_000]
@@ -28,7 +29,7 @@ export async function POST(req: Request) {
     if (body[k] === undefined) continue;
     const v = Number(body[k]);
     if (!Number.isFinite(v) || v < min || v > max) errors[k] = `Between ${min} and ${max}`;
-    else patch[k] = k === "settlement_hold_days" || k === "min_payout" ? Math.round(v) : v;
+    else patch[k] = k === "settlement_hold_days" || k === "min_payout" || k === "tds_exempt_threshold" ? Math.round(v) : v;
   }
   if (body.commission_basis !== undefined) {
     if (body.commission_basis === "exclusive" || body.commission_basis === "inclusive") patch.commission_basis = body.commission_basis;

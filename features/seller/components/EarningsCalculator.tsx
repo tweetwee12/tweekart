@@ -18,6 +18,8 @@ type Estimate = {
   tds_pct: number;
   settlement: number;
   has_pan: boolean;
+  /** No TDS while the seller's sales this financial year stay within ₹5 lakh (115). Absent from older servers. */
+  tds_exempt?: boolean;
   /** The GST rate this listing will be sold at, and why (migration 103). */
   gst_pct?: number;
   gst_source?: string;
@@ -137,7 +139,11 @@ export function EarningsCalculator({
             {est.gst_on_fees > 0 && <Row label={`GST on platform charge (${est.rules.fee_gst_pct}%)`} value={inr(-est.gst_on_fees)} />}
             <Row label={est.shipping > 0 ? "Delivery charge (you pay)" : "Delivery charge"} value={est.shipping > 0 ? inr(-est.shipping) : "Paid by buyer"} strong />
             <Row label={`GST TCS (${est.rules.tcs_pct}%)`} value={inr(-est.tcs)} />
-            <Row label={`Income-tax TDS (${est.tds_pct}%${est.has_pan ? "" : ", no PAN"})`} value={inr(-est.tds)} />
+            {est.tds_exempt ? (
+              <Row label="Income-tax TDS — none while your sales this year stay under ₹5 lakh" value={inr(0)} />
+            ) : (
+              <Row label={`Income-tax TDS (${est.tds_pct}%${est.has_pan ? "" : ", no PAN"})`} value={inr(-est.tds)} />
+            )}
             <div className="border-t border-ink-200 my-2" />
             <div className="flex items-baseline justify-between gap-3">
               <dt className="font-bold text-ink-900">You get in your wallet</dt>

@@ -14,8 +14,8 @@ export async function GET(req: Request) {
   const days = Math.min(1095, Math.max(1, Number(new URL(req.url).searchParams.get("days")) || 365));
   const rows = await getTaxReport(days);
   const out: unknown[][] = [
-    ["Month posted (IST)", "Seller", "PAN", "GSTIN", "Parcels", "Gross (incl. GST)", "Taxable value", "GST TCS withheld", "Income-tax TDS deducted (194-O)", "Commission", "GST on commission & fees"],
-    ...rows.map(r => [r.month, r.business_name ?? r.seller_id, r.pan_number ?? "NO PAN", r.gst_number ?? "", r.parcels, r.gross, r.taxable, r.tcs, r.tds, r.commission, r.gst_on_fees])
+    ["Month posted (IST)", "Seller", "PAN", "GSTIN", "Parcels", "Gross (incl. GST)", "Taxable value", "GST TCS withheld", "Income-tax TDS deducted (194-O)", "No TDS: within ₹5 lakh (individual/HUF)", "Commission", "GST on commission & fees"],
+    ...rows.map(r => [r.month, r.business_name ?? r.seller_id, r.pan_number ?? "NO PAN", r.gst_number ?? "", r.parcels, r.gross, r.taxable, r.tcs, r.tds, r.tds_exempt_taxable, r.commission, r.gst_on_fees])
   ];
   const csv = "﻿" + out.map(r => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
   return new NextResponse(csv, {

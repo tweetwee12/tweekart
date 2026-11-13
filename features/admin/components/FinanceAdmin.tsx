@@ -170,6 +170,7 @@ type Settings = {
   fee_gst_pct: number;
   tds_pct: number;
   tds_no_pan_pct: number;
+  tds_exempt_threshold: number;
   tcs_pct: number;
   settlement_hold_days: number;
   min_payout: number;
@@ -180,9 +181,10 @@ const SETTING_FIELDS: Array<{ key: keyof Settings; label: string; hint: string; 
   { key: "fee_gst_pct", label: "GST on commission & fees (%)", hint: "Charged on Tweekart's service; input credit for GST-registered sellers.", step: "0.01" },
   { key: "tds_pct", label: "Income-tax TDS, 194-O (%)", hint: "On the value excl. GST, when the seller has a PAN.", step: "0.001" },
   { key: "tds_no_pan_pct", label: "TDS without PAN (%)", hint: "Section 206AA rate.", step: "0.001" },
+  { key: "tds_exempt_threshold", label: "TDS-free sales a year, individuals/HUF (₹)", hint: "No TDS while a seller with a PAN stays within it (excl. GST). Crossing it deducts the year's skipped TDS. 0 = off.", step: "1" },
   { key: "tcs_pct", label: "GST TCS (%)", hint: "Section 52; stamped on each parcel.", step: "0.001" },
   { key: "product_gst_pct", label: "Product GST in prices (%)", hint: "Used to take GST out of GST-inclusive prices.", step: "0.01" },
-  { key: "settlement_hold_days", label: "Return window hold (days)", hint: "After delivery, before money reaches the balance.", step: "1" },
+  { key: "settlement_hold_days", label: "Return window hold (days)", hint: "At least this long after delivery before money reaches the balance — longer when the order's return window is.", step: "1" },
   { key: "min_payout", label: "Minimum payout (₹)", hint: "Smaller balances roll into the next run.", step: "1" }
 ];
 
