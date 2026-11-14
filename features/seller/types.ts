@@ -162,6 +162,11 @@ export type SellerOrder = {
 export type SellerOrderDetail = SellerOrder & {
   delivered_at: string | null;
   estimated_delivery_at: string | null;
+  /** Paid online (Razorpay), so cancelling refunds the customer. */
+  paid_online: boolean;
+  /** Who cancelled this parcel on its own, and why (117). */
+  cancelled_by: string | null;
+  cancel_reason: string | null;
 };
 
 // Kept as an alias so existing callers (transitionOrderStatus signature) compile.

@@ -212,6 +212,15 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                       {order.parcels.length > 1 ? `Parcel ${i + 1} · ` : ""}Sold by {p.seller_name}
                     </div>
                     <div className="text-[12px] text-ink-500 mt-0.5 line-clamp-2">{p.item_names.join(", ")}</div>
+                    {p.cancelled_by_seller && (
+                      <div className="text-[12px] font-semibold text-danger-700 mt-1">
+                        Cancelled by the seller
+                        {order.payment_method === "razorpay" && order.payment_status !== "pending"
+                          ? " — your refund for it goes back to how you paid"
+                          : ""}
+                        .
+                      </div>
+                    )}
                   </div>
                   <span
                     className={`shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-pill ${statusBadge[p.status] ?? "bg-ink-100 text-ink-700"}`}

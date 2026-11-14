@@ -2,7 +2,7 @@ import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
 import { RETURN_WINDOW_DAYS } from "@/lib/policies";
 import { refundPayment } from "@/lib/razorpay";
-import { recordRefund, listOrderRefunds, type OrderRefund } from "@/features/refunds/server";
+import { recordRefund, listOrderRefunds, refundedSoFar, type OrderRefund } from "@/features/refunds/server";
 import { notifyRefund } from "@/features/notifications/order-push";
 import { isReturnPolicy } from "@/lib/return-policy";
 import { isReturnReasonCode, isSellerFault, RETURN_PHOTO_MAX, RETURN_REASON_LABEL, RETURN_REASONS, UPI_RE } from "@/lib/return-reasons";
@@ -275,6 +275,8 @@ export type UserOrderParcel = {
   delivered_at: string | null;
   /** The courier booking and its full tracking history, once booked. */
   tracking: ParcelTracking | null;
+  /** The seller cancelled this parcel themselves (117). */
+  cancelled_by_seller: boolean;
 };
 
 export async function listUserOrders(userId: string, limit = 30): Promise<UserOrder[]> {
@@ -374,7 +376,8 @@ export async function getUserOrderDetail(
       tracking_status: booking?.tracking_status ?? null,
       etd: booking?.etd ?? null,
       delivered_at: c.delivered_at,
-      tracking: parcelTracking
+      tracking: parcelTracking,
+      cancelled_by_seller: status === "cancelled" && c.cancelled_by === "seller"
     };
   });
   // Lets the page link each line back to the full product listing, where the
@@ -492,12 +495,22 @@ export async function cancelPlacedOrder(
   if (o.payment_method !== "razorpay" || o.payment_status !== "paid" || !o.razorpay_payment_id) {
     return { ok: true, refunded: null };
   }
-  const refund = await refundPayment(o.razorpay_payment_id, { notes: { reason: "customer_cancelled", order_id: orderId } });
+  // What is left to refund: a seller may already have cancelled their parcel
+  // and refunded it (117). Asked for by amount, so Razorpay never refunds more.
+  const left = Math.max(0, Math.round((Number(o.total) - (await refundedSoFar(orderId))) * 100) / 100);
+  if (left <= 0) {
+    await sb.from("orders").update({ payment_status: "refunded" }).eq("id", orderId);
+    return { ok: true, refunded: null };
+  }
+  const refund = await refundPayment(o.razorpay_payment_id, {
+    amountPaise: Math.round(left * 100),
+    notes: { reason: "customer_cancelled", order_id: orderId }
+  });
   await recordRefund({
     order_id: orderId,
     user_id: userId,
     cause: "cancellation",
-    amount: o.total,
+    amount: left,
     method: "razorpay",
     status: refund.ok ? "initiated" : "failed",
     razorpay_payment_id: o.razorpay_payment_id,
@@ -506,11 +519,11 @@ export async function cancelPlacedOrder(
   });
   if (refund.ok) {
     await sb.from("orders").update({ payment_status: "refunded" }).eq("id", orderId);
-    notifyRefund(orderId, o.total);
+    notifyRefund(orderId, left);
   } else {
     console.error("cancel_refund_failed", { orderId, message: refund.message });
   }
-  return { ok: true, refunded: o.total };
+  return { ok: true, refunded: left };
 }
 
 // Customer-initiated return request. Guarded by status + window + dedupe.

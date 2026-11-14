@@ -203,7 +203,15 @@ export default async function AdminOrderDetailPage({
                         <TrackingTimeline tracking={t} showEtd={c.status !== "delivered"} />
                       ) : (
                         <p className="text-[12px] text-ink-500">
-                          {c.status === "placed"
+                          {c.status === "cancelled"
+                            ? c.cancelled_by === "seller"
+                              ? `Cancelled by the seller${c.cancel_reason ? `: ${c.cancel_reason}` : ""}${
+                                  c.cancelled_at
+                                    ? ` (${new Date(c.cancelled_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })})`
+                                    : ""
+                                }.`
+                              : "Cancelled."
+                            : c.status === "placed"
                             ? "Waiting for the seller to accept."
                             : c.status === "confirmed"
                               ? "Accepted. Waiting for the seller to press “Ready to ship” (books Ekart)."

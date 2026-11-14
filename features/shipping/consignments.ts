@@ -86,17 +86,43 @@ export async function getConsignment(orderId: string, sellerId: string): Promise
   return (data as Consignment | null) ?? null;
 }
 
-export async function listConsignments(orderId: string): Promise<Array<Consignment & { seller_name: string }>> {
+/** Who cancelled a parcel on its own, and why (117). */
+export type ParcelCancellation = {
+  cancelled_by: "seller" | "customer" | "admin" | "system" | null;
+  cancel_reason: string | null;
+  cancelled_at: string | null;
+};
+
+/**
+ * Each parcel's cancellation stamp, by seller. Read on its own, and an error
+ * reads as none, so the parcel lists never depend on 117's columns.
+ */
+export async function parcelCancellations(orderId: string): Promise<Map<string, ParcelCancellation>> {
+  const { data, error } = await supabaseAdmin()
+    .from("order_consignments")
+    .select("seller_id, cancelled_by, cancel_reason, cancelled_at")
+    .eq("order_id", orderId)
+    .not("cancelled_at", "is", null);
+  if (error) return new Map();
+  return new Map(((data ?? []) as Array<ParcelCancellation & { seller_id: string }>).map(({ seller_id, ...c }) => [seller_id, c]));
+}
+
+export async function listConsignments(
+  orderId: string
+): Promise<Array<Consignment & Partial<ParcelCancellation> & { seller_name: string }>> {
   const sb = supabaseAdmin();
   const { data } = await sb.from("order_consignments").select(COLUMNS).eq("order_id", orderId).order("seller_id");
   const rows = (data ?? []) as Consignment[];
   if (rows.length === 0) return [];
-  const { data: sellers } = await sb
-    .from("sellers")
-    .select("user_id, business_name")
-    .in("user_id", rows.map(r => r.seller_id));
+  const [{ data: sellers }, cancels] = await Promise.all([
+    sb
+      .from("sellers")
+      .select("user_id, business_name")
+      .in("user_id", rows.map(r => r.seller_id)),
+    parcelCancellations(orderId)
+  ]);
   const names = new Map(((sellers ?? []) as Array<{ user_id: string; business_name: string }>).map(s => [s.user_id, s.business_name]));
-  return rows.map(r => ({ ...r, seller_name: names.get(r.seller_id) ?? "Seller" }));
+  return rows.map(r => ({ ...r, ...cancels.get(r.seller_id), seller_name: names.get(r.seller_id) ?? "Seller" }));
 }
 
 /**

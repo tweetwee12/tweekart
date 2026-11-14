@@ -6,6 +6,7 @@ import { getSellerOrderDetail } from "@/features/seller/server";
 import { OrderStatusBadge } from "@/features/seller/components/StatusBadge";
 import { OrderTimeline } from "@/features/seller/components/OrderTimeline";
 import { OrderFulfillButton } from "@/features/seller/components/OrderFulfillButton";
+import { SellerCancelParcel } from "@/features/seller/components/SellerCancelParcel";
 import { ShippingInfoCard } from "@/features/seller/components/ShippingInfoCard";
 import { ShipmentBookingCard } from "@/features/seller/components/ShipmentBookingCard";
 import { getOrderShippingQuote } from "@/features/shipping/server";
@@ -130,6 +131,17 @@ export default async function SellerOrderDetailPage({ params }: { params: Promis
               suspended={auth.suspended}
               courierManaged={courierManaged}
             />
+            {/* Until it is booked with the courier, the seller can cancel
+                their own part (117). */}
+            {(order.status === "placed" || order.status === "confirmed") && !booking && !auth.suspended && (
+              <SellerCancelParcel orderId={order.order_id} paidOnline={order.paid_online} />
+            )}
+            {order.status === "cancelled" && order.cancelled_by === "seller" && (
+              <p className="mt-3 text-[12px] text-ink-600">
+                You cancelled this{order.cancel_reason ? ` — ${order.cancel_reason}` : ""}.
+                {order.paid_online ? " The customer is refunded for your items." : ""}
+              </p>
+            )}
             {order.status !== "cancelled" &&
               (courierManaged ? (
                 // Ekart's label is the one to print (courier card below); our

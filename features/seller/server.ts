@@ -26,6 +26,7 @@ import { resolveAddressState } from "@/lib/address-state";
 import {
   effectiveStatus,
   getConsignment,
+  parcelCancellations,
   transitionConsignment,
   type FulfilmentStatus
 } from "@/features/shipping/consignments";
@@ -724,7 +725,7 @@ export async function getSellerOrderDetail(sellerId: string, orderId: string): P
     .from("order_items")
     .select(`
       id, qty, unit_price, line_total, name, variant_attributes, fulfilment_status,
-      order:orders!inner(id, order_no, status, placed_at, delivered_at, estimated_delivery_at, address_snapshot)
+      order:orders!inner(id, order_no, status, placed_at, delivered_at, estimated_delivery_at, address_snapshot, payment_method, payment_status)
     `)
     .eq("seller_id", sellerId)
     .eq("order_id", orderId);
@@ -746,14 +747,18 @@ export async function getSellerOrderDetail(sellerId: string, orderId: string): P
       delivered_at: string | null;
       estimated_delivery_at: string | null;
       address_snapshot: { city: string };
+      payment_method: string;
+      payment_status: string;
     };
   };
   const rows = (data ?? []) as unknown as Row[];
   if (rows.length === 0) return null;
 
   const order = rows[0].order;
-  // This seller's parcel: its own status and delivery date (067).
-  const parcel = await getConsignment(orderId, sellerId);
+  // This seller's parcel: its own status and delivery date (067), and who
+  // cancelled it, if it was cancelled on its own (117).
+  const [parcel, cancels] = await Promise.all([getConsignment(orderId, sellerId), parcelCancellations(orderId)]);
+  const cancel = cancels.get(sellerId);
   const items: SellerOrderItemLine[] = rows.map(r => ({
     id: r.id,
     product_name: r.name,
@@ -786,7 +791,10 @@ export async function getSellerOrderDetail(sellerId: string, orderId: string): P
     estimated_delivery_at: order.estimated_delivery_at,
     items,
     total_for_seller: items.reduce((s, i) => s + i.line_total, 0),
-    return_status
+    return_status,
+    paid_online: order.payment_method === "razorpay" && order.payment_status === "paid",
+    cancelled_by: cancel?.cancelled_by ?? null,
+    cancel_reason: cancel?.cancel_reason ?? null
   };
 }
 

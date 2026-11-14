@@ -59,6 +59,8 @@ export type AuditAction =
   | "suspend"
   | "unsuspend"
   | "status_override"
+  // A seller cancelling their own part of an order (117); the actor is the seller.
+  | "seller_cancel"
   | "commission_set"
   | "price_set"
   | "verify_payment"
