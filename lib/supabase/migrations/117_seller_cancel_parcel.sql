@@ -104,13 +104,15 @@ declare
 begin
   if coalesce(trim(p_reason), '') = '' then return 'reason_required'; end if;
 
+  -- Order first, then parcel (the lock order every writer uses); a seller
+  -- with no parcel in it learns nothing more about the order than not_found.
   select status into v_order from orders where id = p_order_id for update;
   if not found then return 'not_found'; end if;
-  if v_order in ('pending_payment', 'cancelled', 'rejected') then return 'not_cancellable'; end if;
-
   select status into v_parcel from order_consignments
    where order_id = p_order_id and seller_id = p_seller_id for update;
   if not found then return 'not_found'; end if;
+
+  if v_order in ('pending_payment', 'cancelled', 'rejected') then return 'not_cancellable'; end if;
   if v_parcel not in ('placed', 'confirmed') then return 'not_cancellable'; end if;
 
   if exists (select 1 from order_shipments
