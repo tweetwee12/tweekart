@@ -612,7 +612,7 @@ export function ProductForm({ existing, template, variationOf, createUrl, update
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body)
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({ ok: false, reason: `error_${res.status}` }));
     setPending(false);
     if (!data.ok) {
       if (data.errors) {

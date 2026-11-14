@@ -61,25 +61,29 @@ import type {
 export async function getDashboardSummary(sellerId: string): Promise<DashboardSummary> {
   const sb = await supabaseServer();
   const since30 = new Date(Date.now() - 30 * 86400 * 1000).toISOString();
-  const startToday = new Date();
-  startToday.setHours(0, 0, 0, 0);
+  // Midnight in India — the server's own midnight is UTC (5:30 am IST).
+  const IST_MS = 330 * 60_000;
+  const startToday = new Date(Date.now() + IST_MS);
+  startToday.setUTCHours(0, 0, 0, 0);
+  const startTodayIst = new Date(startToday.getTime() - IST_MS);
 
   const [revenueRes, ordersTodayRes, payoutsRes, lowStockRes, rejectionsRes] = await Promise.all([
     sb
       .from("order_items")
       .select("net_to_seller, orders!inner(placed_at)")
       .eq("seller_id", sellerId)
+      .neq("fulfilment_status", "cancelled")
       .gte("orders.placed_at", since30),
     sb
       .from("order_items")
       .select("id, orders!inner(placed_at, status)")
       .eq("seller_id", sellerId)
-      .gte("orders.placed_at", startToday.toISOString()),
-    sb
-      .from("payouts")
-      .select("net")
-      .eq("seller_id", sellerId)
-      .in("status", ["pending", "payable"]),
+      .neq("fulfilment_status", "cancelled")
+      .gte("orders.placed_at", startTodayIst.toISOString()),
+    // What Tweekart owes the seller now: the ledger balance (083) — the same
+    // figure as Payments. The old payouts-table sum dropped "processing" and
+    // ignored everything not yet put into a payout.
+    supabaseAdmin().rpc("seller_wallet", { p_seller_id: sellerId }),
     sb
       .from("products")
       .select("id, name, slug, stock")
@@ -102,7 +106,7 @@ export async function getDashboardSummary(sellerId: string): Promise<DashboardSu
     0
   );
   const orders_today = (ordersTodayRes.data ?? []).length;
-  const pending_payouts = (payoutsRes.data ?? []).reduce((s, r: { net: number }) => s + r.net, 0);
+  const pending_payouts = Number((payoutsRes.data as { balance?: number | string } | null)?.balance ?? 0);
 
   return {
     revenue_30d,
@@ -1235,15 +1239,19 @@ export async function getSellerGrowthReport(
     const orders = orderIds.size;
     return { revenue, gross, units, orders, aov: orders > 0 ? Math.round(gross / orders) : 0 };
   };
-  const cur = totals(current);
-  const prev = totals(previous);
+  // Sales figures leave cancelled parcels out; the status breakdown below
+  // still lists them.
+  const live = (set: typeof rows) => set.filter(r => r.fulfilment_status !== "cancelled");
+  const cur = totals(live(current));
+  const prev = totals(live(previous));
   const kpi = (a: number, b: number) => ({ current: a, previous: b, change_pct: pctChange(a, b) });
 
   // Daily revenue/orders series across the current window (one point per
   // calendar day, zero-filled where there were no sales that day).
-  const dayKey = (iso: string) => iso.slice(0, 10);
+  // India-time calendar days, not UTC.
+  const dayKey = (iso: string) => new Date(Date.parse(iso) + 330 * 60_000).toISOString().slice(0, 10);
   const byDay = new Map<string, { revenue: number; orders: Set<string> }>();
-  for (const r of current) {
+  for (const r of live(current)) {
     const k = dayKey(r.order.placed_at);
     const agg = byDay.get(k) ?? { revenue: 0, orders: new Set<string>() };
     agg.revenue += r.net_to_seller ?? 0;

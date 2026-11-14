@@ -101,7 +101,7 @@ export function OrdersTable({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ next })
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({ ok: false, reason: `error_${res.status}` }));
     setPendingId(null);
     if (!data.ok) {
       setError(data.reason === "transition_blocked" ? "That transition isn't allowed right now" : "Couldn't update");

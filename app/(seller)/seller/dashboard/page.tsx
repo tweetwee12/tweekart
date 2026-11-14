@@ -172,10 +172,10 @@ export default async function SellerDashboard({
         <MetricCard
           icon={Wallet}
           tone="success"
-          label="Pending payouts"
+          label="Balance to be paid"
           value={rupees(summary.pending_payouts)}
           previousLabel={previousLabel}
-          hint="Earned and awaiting transfer. Not affected by the range."
+          hint="Earned and not yet transferred — your Payments balance. Money still in a return window is on Payments. Not affected by the range."
         />
       </section>
 
@@ -247,8 +247,10 @@ export default async function SellerDashboard({
               ))}
               {summary.low_stock.map(p => (
                 <div key={p.id} className="px-5 py-3 flex items-center justify-between gap-3">
+                  {/* Inventory, not the full edit form: a full edit sends a live
+                      listing back to review just to restock it. */}
                   <Link
-                    href={`/seller/products/${p.id}`}
+                    href="/seller/inventory"
                     className="font-semibold text-sm hover:text-orange-600 min-w-0 truncate"
                   >
                     {p.name}

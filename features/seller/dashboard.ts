@@ -12,7 +12,9 @@ import type { DashboardRange, MetricDelta, SellerDashboardMetrics } from "./type
  * Window boundaries for a dashboard range, plus the equal-length window before
  * it that every delta is measured against.
  *
- * Boundaries are half-open [from, to) on whole local days. `yesterday` is a
+ * Boundaries are half-open [from, to) on whole INDIA-time days — the server
+ * runs in UTC, and local-midnight arithmetic there started "today" at 5:30 am
+ * IST. India has no daylight saving, so a day is always 24 hours. `yesterday` is a
  * closed day, not a rolling 24 hours — a seller checking at 9am wants
  * yesterday's finished number, not a window that is three-quarters last night.
  * The other ranges run to the end of today so today's traffic counts as it
@@ -22,31 +24,43 @@ export function dashboardWindow(
   range: DashboardRange,
   now = new Date()
 ): { from: Date; to: Date; prevFrom: Date; prevTo: Date; bucket: "day" | "month" } {
-  const startOfToday = new Date(now);
-  startOfToday.setHours(0, 0, 0, 0);
+  const startOfToday = istMidnight(now);
+  const days = (d: Date, n: number) => new Date(d.getTime() + n * DAY_MS);
 
   if (range === "yesterday") {
     const to = startOfToday;
-    const from = new Date(to);
-    from.setDate(from.getDate() - 1);
-    const prevTo = new Date(from);
-    const prevFrom = new Date(prevTo);
-    prevFrom.setDate(prevFrom.getDate() - 1);
+    const from = days(to, -1);
+    const prevTo = from;
+    const prevFrom = days(prevTo, -1);
     return { from, to, prevFrom, prevTo, bucket: "day" };
   }
 
-  const to = new Date(startOfToday);
-  to.setDate(to.getDate() + 1);
-  const from = new Date(to);
-  if (range === "7d") from.setDate(from.getDate() - 7);
-  else if (range === "30d") from.setDate(from.getDate() - 30);
-  else from.setFullYear(from.getFullYear() - 1);
+  const to = days(startOfToday, 1);
+  let from: Date;
+  if (range === "7d") from = days(to, -7);
+  else if (range === "30d") from = days(to, -30);
+  else {
+    // A year back on the India calendar.
+    const ist = new Date(to.getTime() + IST_MS);
+    ist.setUTCFullYear(ist.getUTCFullYear() - 1);
+    from = new Date(ist.getTime() - IST_MS);
+  }
 
   const spanMs = to.getTime() - from.getTime();
   const prevTo = new Date(from);
   const prevFrom = new Date(from.getTime() - spanMs);
   // 365 daily bars is unreadable at dashboard width, so a year charts by month.
   return { from, to, prevFrom, prevTo, bucket: range === "1y" ? "month" : "day" };
+}
+
+const IST_MS = 330 * 60_000;
+const DAY_MS = 86_400_000;
+
+/** 00:00 India time on the India day that contains `d`. */
+function istMidnight(d: Date): Date {
+  const shifted = new Date(d.getTime() + IST_MS);
+  shifted.setUTCHours(0, 0, 0, 0);
+  return new Date(shifted.getTime() - IST_MS);
 }
 
 function delta(current: number, previous: number): MetricDelta {
@@ -82,11 +96,12 @@ async function trafficCounts(sb: Supa, sellerId: string, from: Date, to: Date): 
   };
 }
 
-/** Local calendar key for bucketing, so chart buckets line up with the seller's day. */
+/**
+ * India-calendar key for bucketing, so order buckets line up with the traffic
+ * series (seller_traffic_series truncates in Asia/Kolkata since migration 116).
+ */
 function bucketKey(d: Date, bucket: "day" | "month"): string {
-  return bucket === "month"
-    ? new Date(d.getFullYear(), d.getMonth(), 1).toDateString()
-    : new Date(d.getFullYear(), d.getMonth(), d.getDate()).toDateString();
+  return new Date(d.getTime() + IST_MS).toISOString().slice(0, bucket === "month" ? 7 : 10);
 }
 
 /**
@@ -124,6 +139,8 @@ export async function getSellerDashboardMetrics(
       .from("order_items")
       .select("qty, net_to_seller, order:orders!inner(id, placed_at)")
       .eq("seller_id", sellerId)
+      // A cancelled parcel is not a sale (the order, or just this seller's part).
+      .neq("fulfilment_status", "cancelled")
       .gte("orders.placed_at", prevFrom.toISOString())
       .lt("orders.placed_at", to.toISOString())
   ]);

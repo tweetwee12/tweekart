@@ -24,6 +24,9 @@ type Parcel = {
   tcs: number;
   tds: number;
   tds_pct: number;
+  /** 115: no TDS under the small-seller exemption; the TDS base caught up when crossing it. */
+  tds_exempt?: boolean;
+  tds_catch_up_base?: number;
   settlement: number;
   lines: Array<{ name: string; qty: number; gross: number; commission_pct: number; commission: number }>;
 };
@@ -250,9 +253,16 @@ function Breakdown({ p }: { p: Parcel }) {
     [`Platform charge${p.commission_basis === "inclusive" ? " (on price incl. GST — ordered before 26 Sep 2026)" : " (on value excl. GST)"}`, -p.commission],
     ...(p.platform_fee > 0 ? ([["Platform fee", -p.platform_fee]] as Array<[string, number]>) : []),
     ...(p.gst_on_fees > 0 ? ([["GST on platform charge", -p.gst_on_fees]] as Array<[string, number]>) : []),
-    ...(p.shipping > 0 ? ([["Delivery charge", -p.shipping]] as Array<[string, number]>) : []),
+    ...(p.shipping > 0 ? ([["Delivery and return courier you pay", -p.shipping]] as Array<[string, number]>) : []),
     ["GST TCS", -p.tcs],
-    [`Income-tax TDS (${p.tds_pct}%)`, -p.tds]
+    [
+      p.tds_exempt
+        ? "Income-tax TDS — none: your sales this year are within ₹5 lakh"
+        : (p.tds_catch_up_base ?? 0) > 0
+          ? `Income-tax TDS (${p.tds_pct}%, with ${inr((p.tds_catch_up_base ?? 0) * p.tds_pct / 100)} not taken earlier this year — sales passed ₹5 lakh)`
+          : `Income-tax TDS (${p.tds_pct}%)`,
+      -p.tds
+    ]
   ];
   return (
     <div className="grid md:grid-cols-2 gap-4 text-[13px]">

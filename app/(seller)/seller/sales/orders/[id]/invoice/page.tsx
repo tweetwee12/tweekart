@@ -80,7 +80,7 @@ export default async function SellerInvoicePage({
   });
 
   return (
-    <main className="bg-[var(--bg-page)] min-h-screen">
+    <div className="bg-[var(--bg-page)] min-h-screen">
       <div className="max-w-[800px] mx-auto px-4 md:px-6 py-6">
         <header className="flex items-center justify-between mb-5 print:hidden">
           <Link
@@ -274,7 +274,7 @@ export default async function SellerInvoicePage({
           </p>
         </article>
       </div>
-    </main>
+    </div>
   );
 }
 

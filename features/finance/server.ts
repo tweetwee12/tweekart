@@ -68,6 +68,10 @@ export type Wallet = {
 };
 
 export type SellerParcel = Breakdown & {
+  /** No TDS under the small-seller exemption (115). */
+  tds_exempt: boolean;
+  /** Taxable value whose skipped TDS this settlement caught up (115). */
+  tds_catch_up_base: number;
   order_id: string;
   order_no: string;
   placed_at: string;
@@ -225,6 +229,29 @@ export async function getWallet(sellerId: string): Promise<Wallet> {
   };
 }
 
+/** Orders' return windows in days: the longest returnable/replacement listing, never under 7 (as order_return_window_days). */
+async function orderReturnWindows(orderIds: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (orderIds.length === 0) return out;
+  const sb = supabaseAdmin();
+  const { data: lines } = await sb.from("order_items").select("order_id, product_id").in("order_id", orderIds);
+  const productIds = [...new Set(((lines ?? []) as Array<{ product_id: string | null }>).map(l => l.product_id).filter((x): x is string => !!x))];
+  const { data: products } = productIds.length
+    ? await sb.from("products").select("id, return_policy, return_window_days").in("id", productIds)
+    : { data: [] as Array<{ id: string; return_policy: string | null; return_window_days: number | null }> };
+  const win = new Map(
+    ((products ?? []) as Array<{ id: string; return_policy: string | null; return_window_days: number | null }>).map(p => [
+      p.id,
+      p.return_policy === "non_returnable" ? 7 : Number(p.return_window_days ?? 7)
+    ])
+  );
+  for (const l of (lines ?? []) as Array<{ order_id: string; product_id: string | null }>) {
+    const w = l.product_id ? win.get(l.product_id) ?? 7 : 7;
+    out.set(l.order_id, Math.max(out.get(l.order_id) ?? 7, w));
+  }
+  return out;
+}
+
 /** Every parcel of this seller's, newest first, with its frozen breakdown. */
 export async function listSellerParcels(sellerId: string, limit = 100): Promise<SellerParcel[]> {
   const sb = supabaseAdmin();
@@ -244,6 +271,9 @@ export async function listSellerParcels(sellerId: string, limit = 100): Promise<
     : { data: [] };
   const byOrder = new Map(((cons ?? []) as Array<{ order_id: string; status: string; delivered_at: string | null }>).map(c => [c.order_id, c]));
   const hold = (settings as { settlement_hold_days: number } | null)?.settlement_hold_days ?? 7;
+  // Each order's return window — order_return_window_days() (114): the money
+  // is released after the later of the hold and this, not after the hold.
+  const windowByOrder = await orderReturnWindows(orderIds);
 
   return rows
     .map(r => {
@@ -260,7 +290,12 @@ export async function listSellerParcels(sellerId: string, limit = 100): Promise<
         parcel_status: status,
         state,
         posted_at: posted,
-        release_at: state === "on_hold" && deliveredAt ? new Date(Date.parse(deliveredAt) + hold * 86_400_000).toISOString() : null,
+        release_at:
+          state === "on_hold" && deliveredAt
+            ? new Date(Date.parse(deliveredAt) + Math.max(hold, windowByOrder.get(r.order_id as string) ?? 7) * 86_400_000).toISOString()
+            : null,
+        tds_exempt: r.tds_exempt === true,
+        tds_catch_up_base: num(r.tds_catch_up_base),
         commission_basis: String((r.rules as { commission_basis?: string })?.commission_basis ?? "exclusive"),
         lines: ((r.lines as Array<Record<string, unknown>>) ?? []).map(l => ({
           name: String(l.name ?? ""),

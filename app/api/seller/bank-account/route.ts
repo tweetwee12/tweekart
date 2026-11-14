@@ -9,6 +9,8 @@ const ACCT_RE = /^\d{6,18}$/;
 export async function POST(req: Request) {
   const auth = await requireSeller();
   if (!auth.ok) return NextResponse.json({ ok: false, reason: auth.reason }, { status: 403 });
+  // A suspended account cannot redirect its payouts (the change applies at once).
+  if (auth.suspended) return NextResponse.json({ ok: false, reason: "suspended" }, { status: 403 });
 
   const body = await req.json().catch(() => ({}));
   const beneficiary_name = String(body?.beneficiary_name ?? "").trim();
